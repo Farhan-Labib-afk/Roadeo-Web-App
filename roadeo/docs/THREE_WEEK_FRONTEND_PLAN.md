@@ -25,7 +25,7 @@ Build the frontend from scratch in a new folder, using the intended product beha
 
 ## Current Status Sync
 
-This plan is currently aligned with `IMPLEMENTATION_TRACKER.md`.
+This plan is currently aligned with `docs/IMPLEMENTATION_TRACKER.md`.
 
 - Completed phases: `7 / 21`
 - Current focus: `Ticket 8 - Rentee Flow Part 1`
