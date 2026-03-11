@@ -127,7 +127,7 @@ Status: Done
 - [x] Build `src/app/utils/mockData.ts` from scratch.
 - [x] Keep `localStorage` keys stable where the current frontend contracts depend on them.
 - [x] Add app startup mock-data initialization in `App.tsx`.
-- [x] Add a Postgres schema planning note under `frontend/docs`.
+- [x] Add a Postgres schema planning note under `docs`.
 - [x] Confirm initial users and cars seed correctly.
 
 Suggested commits:
