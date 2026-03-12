@@ -1,4 +1,5 @@
-import type { Car, CargoPreset } from "../types";
+
+import type { Car, CargoPreset } from '../types';
 
 export type CargoSpecs = {
   cargoVolumeL: number;
@@ -14,7 +15,7 @@ export type CargoFitFilters = {
   requiresSeatsFoldFlat?: boolean | null;
 };
 
-export type CargoFitStatus = "match" | "warning" | "no_match";
+export type CargoFitStatus = 'match' | 'warning' | 'no_match';
 
 export type CargoFitResult = {
   status: CargoFitStatus;
@@ -50,9 +51,9 @@ const MAX_DIMENSION_CM = 240;
 
 const CARGO_PRESETS: CargoPresetConfig[] = [
   {
-    preset: "carry_on_2",
-    label: "Fits 2 carry-ons",
-    helper: "Compact weekend luggage.",
+    preset: 'carry_on_2',
+    label: 'Fits 2 carry-ons',
+    helper: 'Compact weekend luggage.',
     suggested: {
       cargoVolumeL: 300,
       trunkDepthCm: 68,
@@ -68,9 +69,9 @@ const CARGO_PRESETS: CargoPresetConfig[] = [
     },
   },
   {
-    preset: "suitcase_large_3",
-    label: "Fits 3 large suitcases",
-    helper: "Airport-ready for longer trips.",
+    preset: 'suitcase_large_3',
+    label: 'Fits 3 large suitcases',
+    helper: 'Airport-ready for longer trips.',
     suggested: {
       cargoVolumeL: 500,
       trunkDepthCm: 94,
@@ -86,9 +87,9 @@ const CARGO_PRESETS: CargoPresetConfig[] = [
     },
   },
   {
-    preset: "stroller",
-    label: "Fits stroller",
-    helper: "Family gear and everyday essentials.",
+    preset: 'stroller',
+    label: 'Fits stroller',
+    helper: 'Family gear and everyday essentials.',
     suggested: {
       cargoVolumeL: 430,
       trunkDepthCm: 86,
@@ -105,11 +106,9 @@ const CARGO_PRESETS: CargoPresetConfig[] = [
   },
 ];
 
-const PRESET_MAP = new Map<CargoPreset, CargoPresetConfig>(
-  CARGO_PRESETS.map((entry) => [entry.preset, entry]),
-);
+const PRESET_MAP = new Map<CargoPreset, CargoPresetConfig>(CARGO_PRESETS.map((entry) => [entry.preset, entry]));
 
-export const CARGO_CONFIDENCE_TEXT = "Based on owner-provided trunk dimensions.";
+export const CARGO_CONFIDENCE_TEXT = 'Based on owner-provided trunk dimensions.';
 export const CARGO_PRESET_OPTIONS = CARGO_PRESETS;
 
 function clamp(value: number, min: number, max: number): number {
@@ -117,19 +116,19 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 function isPositiveNumber(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value > 0;
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }
 
 export function cargoPresetLabel(preset?: CargoPreset | null): string {
-  if (!preset) return "Cargo preset";
-  return PRESET_MAP.get(preset)?.label || "Cargo preset";
+  if (!preset) return 'Cargo preset';
+  return PRESET_MAP.get(preset)?.label || 'Cargo preset';
 }
 
 export function hasActiveCargoFilters(filters: CargoFitFilters): boolean {
   return Boolean(
     filters.cargoPreset ||
-      (typeof filters.minCargoVolumeL === "number" && filters.minCargoVolumeL > 0) ||
-      filters.requiresSeatsFoldFlat,
+      (typeof filters.minCargoVolumeL === 'number' && filters.minCargoVolumeL > 0) ||
+      filters.requiresSeatsFoldFlat
   );
 }
 
@@ -138,24 +137,22 @@ export function getCargoPresetConfig(preset?: CargoPreset | null): CargoPresetCo
   return PRESET_MAP.get(preset);
 }
 
-export function inferCargoSpecsFromCar(car: Pick<Car, "make" | "model" | "seats">): CargoSpecs {
+export function inferCargoSpecsFromCar(car: Pick<Car, 'make' | 'model' | 'seats'>): CargoSpecs {
   const fingerprint = `${car.make} ${car.model}`.toLowerCase();
-  const isVan =
-    fingerprint.includes("pacifica") || fingerprint.includes("odyssey") || fingerprint.includes("sienna");
-  const isTruck =
-    fingerprint.includes("f-150") || fingerprint.includes("f150") || fingerprint.includes("silverado");
+  const isVan = fingerprint.includes('pacifica') || fingerprint.includes('odyssey') || fingerprint.includes('sienna');
+  const isTruck = fingerprint.includes('f-150') || fingerprint.includes('f150') || fingerprint.includes('silverado');
   const isLargeSuv =
     car.seats >= 7 ||
-    fingerprint.includes("suv") ||
-    fingerprint.includes("telluride") ||
-    fingerprint.includes("tahoe") ||
-    fingerprint.includes("rav4") ||
-    fingerprint.includes("sportage") ||
-    fingerprint.includes("outback") ||
-    fingerprint.includes("rogue") ||
-    fingerprint.includes("wrangler") ||
-    fingerprint.includes("cr-v") ||
-    fingerprint.includes("q5");
+    fingerprint.includes('suv') ||
+    fingerprint.includes('telluride') ||
+    fingerprint.includes('tahoe') ||
+    fingerprint.includes('rav4') ||
+    fingerprint.includes('sportage') ||
+    fingerprint.includes('outback') ||
+    fingerprint.includes('rogue') ||
+    fingerprint.includes('wrangler') ||
+    fingerprint.includes('cr-v') ||
+    fingerprint.includes('q5');
 
   if (isVan) {
     return {
@@ -210,14 +207,11 @@ export function sanitizeCargoSpecs(specs: Partial<CargoSpecs>, fallback = DEFAUL
     trunkHeightCm: isPositiveNumber(specs.trunkHeightCm)
       ? clamp(specs.trunkHeightCm, MIN_DIMENSION_CM, MAX_DIMENSION_CM)
       : fallback.trunkHeightCm,
-    seatsFoldFlat:
-      typeof specs.seatsFoldFlat === "boolean" ? specs.seatsFoldFlat : fallback.seatsFoldFlat,
+    seatsFoldFlat: typeof specs.seatsFoldFlat === 'boolean' ? specs.seatsFoldFlat : fallback.seatsFoldFlat,
   };
 }
 
-export function deriveCargoPresetsForCar(
-  car: Pick<Car, "cargoVolumeL" | "trunkDepthCm" | "trunkWidthCm" | "trunkHeightCm">,
-): CargoPreset[] {
+export function deriveCargoPresetsForCar(car: Pick<Car, 'cargoVolumeL' | 'trunkDepthCm' | 'trunkWidthCm' | 'trunkHeightCm'>): CargoPreset[] {
   const specs = sanitizeCargoSpecs(car);
   return CARGO_PRESETS.filter((preset) => {
     const requirements = preset.requirements;
@@ -234,7 +228,7 @@ function evaluateNumericRequirement(
   actual: number,
   required: number,
   reason: string,
-  reasons: string[],
+  reasons: string[]
 ): { hardMismatch: boolean } {
   if (actual >= required) return { hardMismatch: false };
   reasons.push(reason);
@@ -242,12 +236,12 @@ function evaluateNumericRequirement(
 }
 
 export function evaluateCargoFit(
-  car: Pick<Car, "cargoVolumeL" | "trunkDepthCm" | "trunkWidthCm" | "trunkHeightCm" | "seatsFoldFlat">,
-  filters: CargoFitFilters,
+  car: Pick<Car, 'cargoVolumeL' | 'trunkDepthCm' | 'trunkWidthCm' | 'trunkHeightCm' | 'seatsFoldFlat'>,
+  filters: CargoFitFilters
 ): CargoFitResult {
   if (!hasActiveCargoFilters(filters)) {
     return {
-      status: "match",
+      status: 'match',
       reasons: [],
       confidenceText: CARGO_CONFIDENCE_TEXT,
     };
@@ -264,28 +258,28 @@ export function evaluateCargoFit(
         specs.cargoVolumeL,
         presetConfig.requirements.minCargoVolumeL,
         `Cargo volume below ${presetConfig.requirements.minCargoVolumeL}L for ${presetConfig.label.toLowerCase()}.`,
-        reasons,
+        reasons
       ).hardMismatch || hardMismatch;
     hardMismatch =
       evaluateNumericRequirement(
         specs.trunkDepthCm,
         presetConfig.requirements.minDepthCm,
         `Trunk depth below ${presetConfig.requirements.minDepthCm} cm for ${presetConfig.label.toLowerCase()}.`,
-        reasons,
+        reasons
       ).hardMismatch || hardMismatch;
     hardMismatch =
       evaluateNumericRequirement(
         specs.trunkWidthCm,
         presetConfig.requirements.minWidthCm,
         `Trunk width below ${presetConfig.requirements.minWidthCm} cm for ${presetConfig.label.toLowerCase()}.`,
-        reasons,
+        reasons
       ).hardMismatch || hardMismatch;
     hardMismatch =
       evaluateNumericRequirement(
         specs.trunkHeightCm,
         presetConfig.requirements.minHeightCm,
         `Trunk height below ${presetConfig.requirements.minHeightCm} cm for ${presetConfig.label.toLowerCase()}.`,
-        reasons,
+        reasons
       ).hardMismatch || hardMismatch;
   }
 
@@ -295,25 +289,25 @@ export function evaluateCargoFit(
         specs.cargoVolumeL,
         filters.minCargoVolumeL,
         `Cargo volume below ${filters.minCargoVolumeL}L.`,
-        reasons,
+        reasons
       ).hardMismatch || hardMismatch;
   }
 
   if (filters.requiresSeatsFoldFlat && !specs.seatsFoldFlat) {
-    reasons.push("Seats do not fold flat.");
+    reasons.push('Seats do not fold flat.');
     hardMismatch = true;
   }
 
   if (!reasons.length) {
     return {
-      status: "match",
+      status: 'match',
       reasons: [],
       confidenceText: CARGO_CONFIDENCE_TEXT,
     };
   }
 
   return {
-    status: hardMismatch ? "no_match" : "warning",
+    status: hardMismatch ? 'no_match' : 'warning',
     reasons,
     confidenceText: CARGO_CONFIDENCE_TEXT,
   };
