@@ -15,6 +15,7 @@ import { RenterBookings } from './pages/RenterBookings';
 import { InboxPage } from './pages/Inbox';
 import { UnifiedProfile } from './pages/UnifiedProfile';
 import { Root } from './Root';
+import { routerBasenameFromBaseUrl } from './routerBase';
 
 export const router = createBrowserRouter([
   {
@@ -53,4 +54,6 @@ export const router = createBrowserRouter([
       { path: '*', element: <Navigate to="/" replace /> },
     ],
   },
-]);
+], {
+  basename: routerBasenameFromBaseUrl(import.meta.env.BASE_URL),
+});

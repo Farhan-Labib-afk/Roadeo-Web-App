@@ -38,7 +38,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '../components/ui/alert-dialog';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/authShared';
 import type { Booking, Car as CarType, Conversation } from '../types';
 import { deleteCar, getBookings, getCars, getConversations, initializeMockData, saveCar } from '../utils/mockData';
 import { toast } from 'sonner';
@@ -108,6 +108,7 @@ export function RenterListings() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
   const { user, logout } = useAuth();
+  const userId = user?.id;
 
   const [cars, setCars] = useState<CarType[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
@@ -124,13 +125,13 @@ export function RenterListings() {
 
   const loadPageData = useCallback(
     (withSkeleton = false) => {
-      if (!user) return;
+      if (!userId) return;
       if (withSkeleton) setIsLoading(true);
 
       initializeMockData();
       setCars(getCars());
       setBookings(getBookings());
-      setOwnerConversations(getConversations(user.id, 'renter'));
+      setOwnerConversations(getConversations(userId, 'renter'));
 
       if (withSkeleton) {
         window.setTimeout(() => setIsLoading(false), 340);
@@ -138,21 +139,28 @@ export function RenterListings() {
         setIsLoading(false);
       }
     },
-    [user]
+    [userId]
   );
 
   useEffect(() => {
-    if (!user) return;
-    loadPageData(true);
-  }, [loadPageData, user]);
+    if (!userId) return;
+    const timer = window.setTimeout(() => loadPageData(true), 0);
+    return () => window.clearTimeout(timer);
+  }, [loadPageData, userId]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!userId) return;
+    const initialTimer = window.setTimeout(() => {
+      setOwnerConversations(getConversations(userId, 'renter'));
+    }, 0);
     const intervalId = window.setInterval(() => {
-      setOwnerConversations(getConversations(user.id, 'renter'));
+      setOwnerConversations(getConversations(userId, 'renter'));
     }, 5000);
-    return () => window.clearInterval(intervalId);
-  }, [user]);
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(intervalId);
+    };
+  }, [userId]);
 
   useEffect(() => {
     const onScroll = () => setIsScrolled(window.scrollY > 28);
@@ -161,8 +169,8 @@ export function RenterListings() {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  const ownerListings = useMemo(() => cars.filter((car) => car.ownerId === user?.id), [cars, user?.id]);
-  const ownerBookings = useMemo(() => bookings.filter((booking) => booking.ownerId === user?.id), [bookings, user?.id]);
+  const ownerListings = useMemo(() => cars.filter((car) => car.ownerId === userId), [cars, userId]);
+  const ownerBookings = useMemo(() => bookings.filter((booking) => booking.ownerId === userId), [bookings, userId]);
   const approvedBookings = useMemo(() => ownerBookings.filter((booking) => booking.status === 'approved'), [ownerBookings]);
   const today = useMemo(() => floorDay(new Date()), []);
 

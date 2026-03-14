@@ -4,7 +4,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { ArrowLeft, CalendarRange, Car, Check, ChevronDown, Gauge, MapPin, Route, ShoppingBag } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { gsap } from 'gsap';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/authShared';
 import type { CargoPreset } from '../types';
 import { CARGO_PRESET_OPTIONS, cargoPresetLabel } from '../utils/cargoFit';
 

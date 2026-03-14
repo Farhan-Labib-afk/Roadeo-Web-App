@@ -195,20 +195,18 @@ function toOwnerListing(car: CarType, index: number): OwnerListingCard {
   };
 }
 
+function getOwnerSeedListings(): OwnerListingCard[] {
+  const cars = getCars().filter((car) => car.available);
+  return cars.length > 0 ? cars.slice(0, 3).map(toOwnerListing) : FALLBACK_LISTINGS;
+}
+
 export function OwnerLanding() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const faqSectionRef = useRef<HTMLElement | null>(null);
 
   const [isNavSolid, setIsNavSolid] = useState(false);
-  const [listingStack, setListingStack] = useState<OwnerListingCard[]>(FALLBACK_LISTINGS);
+  const [listingStack, setListingStack] = useState<OwnerListingCard[]>(() => getOwnerSeedListings());
   const [showFaqs, setShowFaqs] = useState(false);
-
-  useEffect(() => {
-    const cars = getCars().filter((car) => car.available);
-    if (cars.length > 0) {
-      setListingStack(cars.slice(0, 3).map(toOwnerListing));
-    }
-  }, []);
 
   useEffect(() => {
     const onScroll = () => setIsNavSolid(window.scrollY > 50);

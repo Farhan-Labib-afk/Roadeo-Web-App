@@ -1,0 +1,77 @@
+default:
+  image: node:20-bookworm-slim
+  interruptible: true
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS'
+      when: never
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - when: never
+
+stages:
+  - verify
+  - deploy
+
+variables:
+  FRONTEND_DIR: roadeo/frontend
+  NPM_CONFIG_CACHE: $CI_PROJECT_DIR/roadeo/frontend/.npm
+
+cache:
+  key:
+    files:
+      - roadeo/frontend/package-lock.json
+  paths:
+    - roadeo/frontend/.npm/
+
+.frontend_rules: &frontend_rules
+  - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    changes: &frontend_changes
+      - .gitlab-ci.yml
+      - roadeo/frontend/**/*
+  - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    changes: *frontend_changes
+
+.frontend_job: &frontend_job
+  before_script:
+    - cd "$FRONTEND_DIR"
+    - npm ci --prefer-offline
+
+frontend:lint:
+  stage: verify
+  <<: *frontend_job
+  script:
+    - npm run lint
+  rules: *frontend_rules
+
+frontend:build:
+  stage: verify
+  <<: *frontend_job
+  script:
+    - npm run build
+  artifacts:
+    when: always
+    expire_in: 7 days
+    paths:
+      - roadeo/frontend/dist/
+  rules: *frontend_rules
+
+pages:
+  stage: deploy
+  <<: *frontend_job
+  script:
+    - npm run build:pages
+    - cd "$CI_PROJECT_DIR"
+    - rm -rf public
+    - mkdir public
+    - cp -r "$FRONTEND_DIR/dist/." public/
+  artifacts:
+    paths:
+      - public
+  environment:
+    name: production
+    url: $CI_PAGES_URL
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      changes: *frontend_changes

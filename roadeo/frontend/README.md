@@ -1,73 +1,77 @@
-# React + TypeScript + Vite
+# Roadeo Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Frontend-only Vite + React + TypeScript application for the Roadeo peer-to-peer car rental experience.
 
-Currently, two official plugins are available:
+Current scope:
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+- frontend only
+- mock data plus `localStorage`
+- no backend, Postgres, or Docker integration yet
 
-## React Compiler
+## Requirements
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- Node.js `20`
+- npm `10+`
 
-## Expanding the ESLint configuration
+The frontend includes [`./.nvmrc`](./.nvmrc) to keep the local Node version aligned with CI.
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+## Local Development
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+From `roadeo/frontend`:
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm ci
+npm run dev
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+Useful commands:
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm run lint
+npm run build
+npm run build:pages
+npm run preview
 ```
+
+`npm run build:pages` creates the normal production build and also copies `dist/index.html` to `dist/404.html` so GitLab Pages can serve deep links for the SPA.
+
+## GitLab CI/CD
+
+The root [`../../.gitlab-ci.yml`](../../.gitlab-ci.yml) defines a frontend-only pipeline for this phase.
+
+Pipeline behavior:
+
+- merge requests run `frontend:lint` and `frontend:build`
+- `main` runs `frontend:lint`, `frontend:build`, and `pages`
+- duplicate branch pipelines are suppressed when the branch already has an open merge request
+- frontend jobs only run when `.gitlab-ci.yml` or files under `roadeo/frontend` change
+
+## GitLab Pages Deployment
+
+Deployment is static GitLab Pages hosting from `main`.
+
+Important details:
+
+- the Vite base path is resolved from `VITE_BASE_PATH` first
+- if `VITE_BASE_PATH` is not set, the build falls back to the path portion of `CI_PAGES_URL`
+- if neither is set, the app builds with `/`
+- the router stays on `createBrowserRouter`; it does not switch to hash routing
+
+The deployed site URL is the GitLab Pages environment URL exposed by `CI_PAGES_URL`.
+
+## SPA Deep Links
+
+This frontend uses browser-history routing. For GitLab Pages:
+
+- `dist/404.html` is published alongside `index.html`
+- direct deep links such as `/owner` or `/rentee/dashboard` should still render the SPA
+- first-load deep links may still return an HTTP `404` status even though the page content loads correctly
+
+## Suggested Project Settings
+
+In GitLab:
+
+- protect `main`
+- require successful pipelines before merge
+- use merge requests as the path into `main`
+- verify GitLab Pages is enabled for the project and that a runner is available
