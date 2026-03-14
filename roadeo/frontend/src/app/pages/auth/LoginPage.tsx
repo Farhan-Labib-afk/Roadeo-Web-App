@@ -134,7 +134,7 @@ export function LoginPage() {
             </p>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form noValidate onSubmit={handleSubmit} className="space-y-4">
             {error ? (
               <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
                 {error}
@@ -153,7 +153,6 @@ export function LoginPage() {
                 autoComplete="email"
                 placeholder="you@example.com"
                 className="h-11 w-full rounded-xl border border-[#2C2F33]/20 bg-[#FFF7EF] px-4 text-sm text-[#121417] outline-none transition-colors placeholder:text-[#2C2F33]/55 focus:border-[#D85C2F]"
-                required
               />
             </div>
 
@@ -169,7 +168,6 @@ export function LoginPage() {
                 autoComplete="current-password"
                 placeholder="********"
                 className="h-11 w-full rounded-xl border border-[#2C2F33]/20 bg-[#FFF7EF] px-4 text-sm text-[#121417] outline-none transition-colors placeholder:text-[#2C2F33]/55 focus:border-[#D85C2F]"
-                required
               />
             </div>
 
