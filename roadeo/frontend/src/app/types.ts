@@ -1,6 +1,8 @@
-export type UserRole = "renter" | "rentee";
-export type DriverOption = "with" | "without" | "both";
-export type CargoPreset = "carry_on_2" | "suitcase_large_3" | "stroller";
+// Type definitions for Roadeo application
+
+export type UserRole = 'renter' | 'rentee';
+export type DriverOption = 'with' | 'without' | 'both';
+export type CargoPreset = 'carry_on_2' | 'suitcase_large_3' | 'stroller';
 
 export interface User {
   id: string;
@@ -23,8 +25,8 @@ export interface Car {
   pricePerDay: number;
   location: string;
   city: string;
-  transmission: "automatic" | "manual";
-  fuelType: "petrol" | "diesel" | "electric" | "hybrid";
+  transmission: 'automatic' | 'manual';
+  fuelType: 'petrol' | 'diesel' | 'electric' | 'hybrid';
   seats: number;
   driverOption?: DriverOption;
   cargoVolumeL: number;
@@ -38,7 +40,7 @@ export interface Car {
   createdAt: string;
 }
 
-export type BookingStatus = "pending" | "approved" | "rejected" | "completed" | "cancelled";
+export type BookingStatus = 'pending' | 'approved' | 'rejected' | 'completed' | 'cancelled';
 
 export interface Booking {
   id: string;
