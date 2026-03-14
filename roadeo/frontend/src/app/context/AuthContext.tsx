@@ -1,11 +1,22 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import type { User, UserRole } from '../types';
 import { AuthContext, type AuthActionResult, type RegisterData } from './authShared';
 
-export { useAuth } from './authShared';
-
 function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
+}
+
+function readStoredUser(): User | null {
+  const raw = localStorage.getItem('roadeo_user');
+  if (!raw) {
+    return null;
+  }
+
+  try {
+    return JSON.parse(raw) as User;
+  } catch {
+    return null;
+  }
 }
 
 function readUsersFromStorage(): User[] {
@@ -37,16 +48,10 @@ function fallbackUserForRole(role: UserRole, email: string): User {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<User | null>(() => readStoredUser());
 
-  const syncUserFromStorage = () => {
-    const storedUser = localStorage.getItem('roadeo_user');
-    setUser(storedUser ? JSON.parse(storedUser) : null);
-  };
-
-  useEffect(() => {
-    // Load user from localStorage on mount
-    syncUserFromStorage();
+  const syncUserFromStorage = useCallback(() => {
+    setUser(readStoredUser());
   }, []);
 
   const login = async (
@@ -78,7 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const register = async (data: RegisterData): Promise<AuthActionResult> => {
     const users = readUsersFromStorage();
-    
+
     // Check if user already exists
     if (users.find(u => normalizeEmail(u.email) === normalizeEmail(data.email))) {
       return { success: false, error: 'Email already registered' };
@@ -99,7 +104,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Registration should not auto-authenticate; user signs in explicitly.
     setUser(null);
     localStorage.removeItem('roadeo_user');
-    
+
     return { success: true };
   };
 

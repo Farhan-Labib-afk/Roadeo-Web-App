@@ -34,7 +34,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/authShared';
 import type { Booking, Car as CarType, Conversation } from '../types';
 import { getBookings, getCars, getConversations, initializeMockData, saveBooking, saveCar } from '../utils/mockData';
 import { toast } from 'sonner';
@@ -166,59 +166,91 @@ function zoneRank(zone: TravelZone): number {
   return 2;
 }
 
+function getOwnerDashboardSnapshot(): { cars: CarType[]; bookings: Booking[] } {
+  return {
+    cars: getCars(),
+    bookings: getBookings(),
+  };
+}
+
+function getOwnerConversationSnapshot(userId?: string): {
+  conversations: Conversation[];
+  unreadCount: number;
+} {
+  if (!userId) {
+    return {
+      conversations: [],
+      unreadCount: 0,
+    };
+  }
+
+  const conversations = getConversations(userId, 'renter');
+  const unreadCount = conversations.reduce((sum, item) => sum + item.unreadCount, 0);
+  return { conversations, unreadCount };
+}
+
 export function RenterDashboard() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
   const { user, logout } = useAuth();
+  const userId = user?.id;
+  const userName = user?.name ?? '';
 
   const [isScrolled, setIsScrolled] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [cars, setCars] = useState<CarType[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
-  const [ownerConversations, setOwnerConversations] = useState<Conversation[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [ownerConversations, setOwnerConversations] = useState<Conversation[]>(
+    () => getOwnerConversationSnapshot(userId).conversations
+  );
+  const [unreadCount, setUnreadCount] = useState(() => getOwnerConversationSnapshot(userId).unreadCount);
 
   useEffect(() => {
     if (!user) navigate('/login');
   }, [navigate, user]);
 
   useEffect(() => {
-    if (!user) {
-      setCars([]);
-      setBookings([]);
-      setIsLoading(false);
+    if (!userId) {
       return;
     }
 
     initializeMockData();
-    setIsLoading(true);
+    const resetTimer = window.setTimeout(() => setIsLoading(true), 0);
     const timer = window.setTimeout(() => {
-      setCars(getCars());
-      setBookings(getBookings());
+      const snapshot = getOwnerDashboardSnapshot();
+      setCars(snapshot.cars);
+      setBookings(snapshot.bookings);
       setIsLoading(false);
     }, 420);
 
-    return () => window.clearTimeout(timer);
-  }, [user?.id]);
+    return () => {
+      window.clearTimeout(resetTimer);
+      window.clearTimeout(timer);
+    };
+  }, [userId]);
 
   useEffect(() => {
-    if (!user) {
-      setOwnerConversations([]);
-      setUnreadCount(0);
+    if (!userId) {
       return;
     }
 
-    const updateUnread = () => {
-      const conversations = getConversations(user.id, 'renter');
-      setOwnerConversations(conversations);
-      const total = conversations.reduce((sum, item) => sum + item.unreadCount, 0);
-      setUnreadCount(total);
-    };
-
-    updateUnread();
+    const initialTimer = window.setTimeout(() => {
+      const snapshot = getOwnerConversationSnapshot(userId);
+      setOwnerConversations(snapshot.conversations);
+      setUnreadCount(snapshot.unreadCount);
+    }, 0);
     const intervalId = window.setInterval(updateUnread, 5000);
-    return () => window.clearInterval(intervalId);
-  }, [user]);
+    function updateUnread() {
+      const snapshot = getOwnerConversationSnapshot(userId);
+      setOwnerConversations(snapshot.conversations);
+      setUnreadCount(snapshot.unreadCount);
+    }
+
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(intervalId);
+    };
+  }, [userId]);
 
   useEffect(() => {
     const onScroll = () => setIsScrolled(window.scrollY > 36);
@@ -227,10 +259,10 @@ export function RenterDashboard() {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  const ownerListings = useMemo(() => cars.filter((car) => car.ownerId === user?.id), [cars, user?.id]);
+  const ownerListings = useMemo(() => cars.filter((car) => car.ownerId === userId), [cars, userId]);
   const ownerBookings = useMemo(
-    () => bookings.filter((booking) => booking.ownerId === user?.id),
-    [bookings, user?.id]
+    () => bookings.filter((booking) => booking.ownerId === userId),
+    [bookings, userId]
   );
 
   const pendingBookings = useMemo(
@@ -339,9 +371,9 @@ export function RenterDashboard() {
     [ownerConversations]
   );
 
-  const firstName = user?.name?.split(' ')[0] || 'Owner';
+  const firstName = userName.split(' ')[0] || 'Owner';
   const initials =
-    user?.name
+    userName
       ?.split(' ')
       .filter(Boolean)
       .slice(0, 2)

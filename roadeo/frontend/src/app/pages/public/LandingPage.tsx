@@ -192,21 +192,20 @@ function toFeaturedCard(car: CarType): FeaturedCardVM {
   };
 }
 
+function getAvailableCars(): CarType[] {
+  return getCars().filter((car) => car.available);
+}
+
 export function LandingPage() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const storyTextureRef = useRef<HTMLDivElement | null>(null);
 
   const [isNavSolid, setIsNavSolid] = useState(false);
-  const [fleet, setFleet] = useState<CarType[]>([]);
-  const [featuredStack, setFeaturedStack] = useState<FeaturedCardVM[]>(FALLBACK_FEATURED);
-
-  useEffect(() => {
-    const cars = getCars().filter((car) => car.available);
-    setFleet(cars);
-    if (cars.length > 0) {
-      setFeaturedStack(cars.slice(0, 3).map(toFeaturedCard));
-    }
-  }, []);
+  const availableCars = useMemo(() => getAvailableCars(), []);
+  const [featuredStack, setFeaturedStack] = useState<FeaturedCardVM[]>(() => {
+    const cars = getAvailableCars();
+    return cars.length > 0 ? cars.slice(0, 3).map(toFeaturedCard) : FALLBACK_FEATURED;
+  });
 
   useEffect(() => {
     const onScroll = () => {
@@ -311,9 +310,9 @@ export function LandingPage() {
   }, []);
 
   const stats = useMemo(() => {
-    const available = fleet.filter((car) => car.available).length || featuredStack.length || 247;
+    const available = availableCars.length || 247;
     return { available };
-  }, [featuredStack.length, fleet]);
+  }, [availableCars.length]);
 
   return (
     <div

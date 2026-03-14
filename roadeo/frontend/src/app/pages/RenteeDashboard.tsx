@@ -33,7 +33,7 @@ import {
 } from '../components/ui/dropdown-menu';
 import { Calendar } from '../components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/authShared';
 import { getBookings, getCars, getConversations } from '../utils/mockData';
 import type { Car as CarType } from '../types';
 
@@ -209,10 +209,54 @@ function formatTripWindow(startDate: string, endDate: string): string {
   return `${fmt.format(start)} - ${fmt.format(end)}`;
 }
 
+function getFeaturedCarsSnapshot(): FeaturedCar[] {
+  const availableCars = getCars().filter((car) => car.available);
+  return availableCars.length ? availableCars.map(toFeaturedCar) : FALLBACK_CARS;
+}
+
+function getTripStatusSnapshot(userId?: string): {
+  pendingCount: number;
+  approvedCount: number;
+  nextRideCopy: string;
+} {
+  if (!userId) {
+    return {
+      pendingCount: 0,
+      approvedCount: 0,
+      nextRideCopy: 'No approved ride yet',
+    };
+  }
+
+  const userBookings = getBookings().filter((booking) => booking.renteeId === userId);
+  const pendingCount = userBookings.filter((booking) => booking.status === 'pending').length;
+  const approvedBookings = userBookings
+    .filter((booking) => booking.status === 'approved')
+    .sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime());
+
+  return {
+    pendingCount,
+    approvedCount: approvedBookings.length,
+    nextRideCopy: approvedBookings.length
+      ? `Next pickup ${formatTripWindow(approvedBookings[0].startDate, approvedBookings[0].endDate)}`
+      : 'No approved ride yet',
+  };
+}
+
+function getUnreadMessageCount(userId?: string): number {
+  if (!userId) {
+    return 0;
+  }
+
+  const conversations = getConversations(userId, 'rentee');
+  return conversations.reduce((sum, conversation) => sum + conversation.unreadCount, 0);
+}
+
 export function RenteeDashboard() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
   const { user, logout } = useAuth();
+  const userId = user?.id;
+  const userName = user?.name ?? '';
 
   const [isScrolled, setIsScrolled] = useState(false);
   const [searchCity, setSearchCity] = useState('Calgary');
@@ -222,63 +266,53 @@ export function RenteeDashboard() {
   const [isFromPickerOpen, setIsFromPickerOpen] = useState(false);
   const [isToPickerOpen, setIsToPickerOpen] = useState(false);
 
-  const [featuredCars, setFeaturedCars] = useState<FeaturedCar[]>([]);
+  const [featuredCars, setFeaturedCars] = useState<FeaturedCar[]>(() => getFeaturedCarsSnapshot());
   const [featuredLoading, setFeaturedLoading] = useState(true);
   const featuredCarouselRef = useRef<HTMLDivElement | null>(null);
   const [canScrollPrev, setCanScrollPrev] = useState(false);
   const [canScrollNext, setCanScrollNext] = useState(false);
 
-  const [pendingCount, setPendingCount] = useState(0);
-  const [approvedCount, setApprovedCount] = useState(0);
-  const [nextRideCopy, setNextRideCopy] = useState('No approved ride yet');
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [pendingCount, setPendingCount] = useState(() => getTripStatusSnapshot(userId).pendingCount);
+  const [approvedCount, setApprovedCount] = useState(() => getTripStatusSnapshot(userId).approvedCount);
+  const [nextRideCopy, setNextRideCopy] = useState(() => getTripStatusSnapshot(userId).nextRideCopy);
+  const [unreadCount, setUnreadCount] = useState(() => getUnreadMessageCount(userId));
 
   useEffect(() => {
-    setFeaturedLoading(true);
-
-    const availableCars = getCars().filter((car) => car.available);
-    const mappedCars = availableCars.length
-      ? availableCars.map(toFeaturedCar)
-      : FALLBACK_CARS;
-
-    const userBookings = getBookings().filter((booking) => booking.renteeId === user?.id);
-    const pending = userBookings.filter((booking) => booking.status === 'pending').length;
-    const approved = userBookings
-      .filter((booking) => booking.status === 'approved')
-      .sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime());
-
-    setPendingCount(pending);
-    setApprovedCount(approved.length);
-    setNextRideCopy(
-      approved.length
-        ? `Next pickup ${formatTripWindow(approved[0].startDate, approved[0].endDate)}`
-        : 'No approved ride yet'
-    );
-
+    const featuredSnapshot = getFeaturedCarsSnapshot();
+    const tripStatusSnapshot = getTripStatusSnapshot(userId);
+    const resetTimer = window.setTimeout(() => setFeaturedLoading(true), 0);
     const loadingTimer = window.setTimeout(() => {
-      setFeaturedCars(mappedCars);
+      setFeaturedCars(featuredSnapshot);
+      setPendingCount(tripStatusSnapshot.pendingCount);
+      setApprovedCount(tripStatusSnapshot.approvedCount);
+      setNextRideCopy(tripStatusSnapshot.nextRideCopy);
       setFeaturedLoading(false);
     }, 420);
 
-    return () => window.clearTimeout(loadingTimer);
-  }, [user?.id]);
+    return () => {
+      window.clearTimeout(resetTimer);
+      window.clearTimeout(loadingTimer);
+    };
+  }, [userId]);
 
   useEffect(() => {
-    if (!user) {
-      setUnreadCount(0);
+    if (!userId) {
       return;
     }
 
-    const updateUnread = () => {
-      const conversations = getConversations(user.id, 'rentee');
-      const total = conversations.reduce((sum, conversation) => sum + conversation.unreadCount, 0);
-      setUnreadCount(total);
-    };
-
-    updateUnread();
+    const initialTimer = window.setTimeout(() => {
+      setUnreadCount(getUnreadMessageCount(userId));
+    }, 0);
     const intervalId = window.setInterval(updateUnread, 5000);
-    return () => window.clearInterval(intervalId);
-  }, [user]);
+    function updateUnread() {
+      setUnreadCount(getUnreadMessageCount(userId));
+    }
+
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(intervalId);
+    };
+  }, [userId]);
 
   useEffect(() => {
     const onScroll = () => setIsScrolled(window.scrollY > 40);
@@ -381,16 +415,15 @@ export function RenteeDashboard() {
   }, [featuredLoading, featuredCars.length]);
 
   const greeting = useMemo(() => greetingForTime(new Date()), []);
-  const displayName = useMemo(() => {
-    if (!user?.name) return 'Traveler';
-    return user.name.split(' ')[0];
-  }, [user?.name]);
-
-  const initials = useMemo(() => {
-    if (!user?.name) return 'RT';
-    const parts = user.name.split(' ').filter(Boolean).slice(0, 2);
-    return parts.map((part) => part[0].toUpperCase()).join('');
-  }, [user?.name]);
+  const displayName = userName ? userName.split(' ')[0] : 'Traveler';
+  const initials = userName
+    ? userName
+        .split(' ')
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((part) => part[0].toUpperCase())
+        .join('')
+    : 'RT';
 
   const todayDate = useMemo(() => startOfLocalDay(new Date()), []);
   const fromDateValue = useMemo(() => toDateFromInput(fromDate), [fromDate]);
