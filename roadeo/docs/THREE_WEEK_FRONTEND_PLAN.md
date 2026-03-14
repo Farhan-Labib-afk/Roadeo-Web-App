@@ -31,6 +31,7 @@ This plan is currently aligned with `docs/IMPLEMENTATION_TRACKER.md`.
 - Current focus: `Ticket 9 - Rentee Flow Part 2`
 - Ticket 8 completion state: `RenteeDashboard`, `TripDetailsFilters`, and the trip-details-to-search handoff are implemented.
 - Note: `Ticket 11` (`RenterDashboard` and `RenterListings`) is also already implemented out of the original sequence.
+- Note: frontend GitLab CI/CD and GitLab Pages deployment support are also implemented outside the route-ticket sequence.
 
 ## Ticket 1: Project Scaffold
 
@@ -446,10 +447,11 @@ Verification:
 
 ## Ticket 19: Documentation and Progress Evidence
 
-Status: Not started
+Status: In progress
 
-- [ ] Update the new project's README with setup and run instructions.
-- [ ] Document that the app is frontend-only and Postgres integration is still pending.
+- [x] Update the new project's README with setup and run instructions.
+- [x] Document that the app is frontend-only and Postgres integration is still pending.
+- [x] Add a repo-safe GitLab CI/CD document for the frontend build and deployment path.
 - [ ] Write a brief progress summary for yourself so your week-to-week work is easy to explain.
 - [ ] Clean up naming, comments, and obvious technical debt that hurts readability.
 
@@ -460,9 +462,9 @@ Suggested commits:
 
 Verification:
 
-- [ ] README is accurate.
-- [ ] The frontend app status is easy to explain.
-- [ ] Documentation matches the actual state of the app.
+- [x] README is accurate.
+- [x] The frontend app status is easy to explain.
+- [x] Documentation matches the actual state of the app.
 
 ## Ticket 20: Buffer and Cleanup
 

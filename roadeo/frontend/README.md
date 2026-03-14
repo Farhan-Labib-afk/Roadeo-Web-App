@@ -39,6 +39,8 @@ npm run preview
 
 The root [`../../.gitlab-ci.yml`](../../.gitlab-ci.yml) defines a frontend-only pipeline for this phase.
 
+For a fuller project-facing guide, see [`../docs/FRONTEND_GITLAB_CICD.md`](../docs/FRONTEND_GITLAB_CICD.md).
+
 Pipeline behavior:
 
 - merge requests run `frontend:lint` and `frontend:build`
