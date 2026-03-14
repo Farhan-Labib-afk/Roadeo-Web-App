@@ -17,10 +17,11 @@ export default function App() {
             refetchOnWindowFocus: false,
           },
         },
-      }),
+      })
   );
 
   useEffect(() => {
+    // Initialize mock data on first load
     initializeMockData();
   }, []);
 
