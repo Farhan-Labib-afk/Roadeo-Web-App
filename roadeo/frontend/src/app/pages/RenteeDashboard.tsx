@@ -224,8 +224,6 @@ export function RenteeDashboard() {
 
   const [featuredCars, setFeaturedCars] = useState<FeaturedCar[]>([]);
   const [featuredLoading, setFeaturedLoading] = useState(true);
-  const [availableCount, setAvailableCount] = useState(0);
-  const [averagePrice, setAveragePrice] = useState(72);
   const featuredCarouselRef = useRef<HTMLDivElement | null>(null);
   const [canScrollPrev, setCanScrollPrev] = useState(false);
   const [canScrollNext, setCanScrollNext] = useState(false);
@@ -242,15 +240,6 @@ export function RenteeDashboard() {
     const mappedCars = availableCars.length
       ? availableCars.map(toFeaturedCar)
       : FALLBACK_CARS;
-
-    setAvailableCount(availableCars.length || FALLBACK_CARS.length);
-    setAveragePrice(
-      availableCars.length
-        ? Math.round(
-            availableCars.reduce((sum, car) => sum + car.pricePerDay, 0) / availableCars.length
-          )
-        : 72
-    );
 
     const userBookings = getBookings().filter((booking) => booking.renteeId === user?.id);
     const pending = userBookings.filter((booking) => booking.status === 'pending').length;
@@ -984,15 +973,6 @@ function StatusChip({
       </div>
       <p className="mt-auto min-h-[2.25rem] pt-2 text-xs text-current/78">{helper}</p>
     </a>
-  );
-}
-
-function Metric({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-2xl border border-white/24 bg-white/12 px-4 py-3 backdrop-blur">
-      <p className="text-xs uppercase tracking-[0.14em] text-[#F4EFE8]/72">{label}</p>
-      <p className="text-lg font-semibold text-[#F4EFE8]">{value}</p>
-    </div>
   );
 }
 

@@ -3,6 +3,14 @@ import type { Car, Booking, User } from '../types'; // type
 import type { Message, Conversation, UserRole } from '../types';
 import { inferCargoSpecsFromCar, sanitizeCargoSpecs, type CargoSpecs } from './cargoFit';
 
+export const STORAGE_KEYS = {
+  users: 'roadeo_users',
+  user: 'roadeo_user',
+  cars: 'roadeo_cars',
+  bookings: 'roadeo_bookings',
+  messages: 'roadeo_messages',
+} as const;
+
 type CargoFieldKeys = 'cargoVolumeL' | 'trunkDepthCm' | 'trunkWidthCm' | 'trunkHeightCm' | 'seatsFoldFlat';
 type CarSeedInput = Omit<Car, CargoFieldKeys> & Partial<Pick<Car, CargoFieldKeys>>;
 

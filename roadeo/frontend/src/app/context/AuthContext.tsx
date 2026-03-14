@@ -1,38 +1,42 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import type { User } from '../types'; //type
+import { useEffect, useState, type ReactNode } from 'react';
+import type { User, UserRole } from '../types';
+import { AuthContext, type AuthActionResult, type RegisterData } from './authShared';
 
-interface AuthContextType {
-  user: User | null;
-  login: (
-    email: string,
-    password: string,
-    sessionRole?: 'renter' | 'rentee'
-  ) => Promise<{ success: boolean; error?: string }>;
-  register: (data: RegisterData) => Promise<{ success: boolean; error?: string }>;
-  logout: () => void;
-  syncUserFromStorage: () => void;
-  isAuthenticated: boolean;
+export { useAuth } from './authShared';
+
+function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
 }
 
-interface RegisterData {
-  email: string;
-  password: string;
-  name: string;
-  role: 'renter' | 'rentee';
-  phone?: string;
-}
-
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
-
-export const useAuth = () => {
-  const context = useContext(AuthContext);
-  if (!context) {
-    throw new Error('useAuth must be used within an AuthProvider');
+function readUsersFromStorage(): User[] {
+  const raw = localStorage.getItem('roadeo_users');
+  if (!raw) {
+    return [];
   }
-  return context;
-};
 
-export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as User[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeUsersToStorage(users: User[]): void {
+  localStorage.setItem('roadeo_users', JSON.stringify(users));
+}
+
+function fallbackUserForRole(role: UserRole, email: string): User {
+  return {
+    id: `temp_${role}_${Date.now()}`,
+    email: email || `${role}@roadeo.local`,
+    name: role === 'renter' ? 'Demo Owner' : 'Demo Driver',
+    role,
+    createdAt: new Date().toISOString(),
+  };
+}
+
+export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
 
   const syncUserFromStorage = () => {
@@ -47,32 +51,36 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const login = async (
     email: string,
-    password: string,
-    sessionRole?: 'renter' | 'rentee'
-  ): Promise<{ success: boolean; error?: string }> => {
-    // Mock login - check against stored users
-    const usersJson = localStorage.getItem('roadeo_users');
-    const users: User[] = usersJson ? JSON.parse(usersJson) : [];
-    
-    const foundUser = users.find(u => u.email === email);
-    
-    if (!foundUser) {
-      return { success: false, error: 'User not found. Please register first.' };
+    _password: string,
+    sessionRole?: UserRole
+  ): Promise<AuthActionResult> => {
+    const normalizedEmail = normalizeEmail(email);
+    const users = readUsersFromStorage();
+
+    const matchingUser =
+      (normalizedEmail ? users.find((candidate) => normalizeEmail(candidate.email) === normalizedEmail) : undefined) ||
+      (sessionRole ? users.find((candidate) => candidate.role === sessionRole) : undefined) ||
+      users[0];
+
+    let authenticatedUser: User;
+
+    if (matchingUser) {
+      authenticatedUser = sessionRole ? { ...matchingUser, role: sessionRole } : matchingUser;
+    } else {
+      authenticatedUser = fallbackUserForRole(sessionRole ?? 'rentee', normalizedEmail);
+      writeUsersToStorage([...users, authenticatedUser]);
     }
 
-    // In a real app, we'd verify password here
-    const authenticatedUser: User = sessionRole ? { ...foundUser, role: sessionRole } : foundUser;
     setUser(authenticatedUser);
     localStorage.setItem('roadeo_user', JSON.stringify(authenticatedUser));
     return { success: true };
   };
 
-  const register = async (data: RegisterData): Promise<{ success: boolean; error?: string }> => {
-    const usersJson = localStorage.getItem('roadeo_users');
-    const users: User[] = usersJson ? JSON.parse(usersJson) : [];
+  const register = async (data: RegisterData): Promise<AuthActionResult> => {
+    const users = readUsersFromStorage();
     
     // Check if user already exists
-    if (users.find(u => u.email === data.email)) {
+    if (users.find(u => normalizeEmail(u.email) === normalizeEmail(data.email))) {
       return { success: false, error: 'Email already registered' };
     }
 
@@ -86,7 +94,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     };
 
     users.push(newUser);
-    localStorage.setItem('roadeo_users', JSON.stringify(users));
+    writeUsersToStorage(users);
 
     // Registration should not auto-authenticate; user signs in explicitly.
     setUser(null);
@@ -114,4 +122,4 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       {children}
     </AuthContext.Provider>
   );
-};
+}

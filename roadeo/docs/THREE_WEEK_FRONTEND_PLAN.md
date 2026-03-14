@@ -27,9 +27,10 @@ Build the frontend from scratch in a new folder, using the intended product beha
 
 This plan is currently aligned with `docs/IMPLEMENTATION_TRACKER.md`.
 
-- Completed phases: `7 / 21`
-- Current focus: `Ticket 8 - Rentee Flow Part 1`
-- Ticket 7 completion state: `Landing`, `OwnerLanding`, `Login`, and `Register` are implemented.
+- Completed phases: `9 / 21`
+- Current focus: `Ticket 9 - Rentee Flow Part 2`
+- Ticket 8 completion state: `RenteeDashboard`, `TripDetailsFilters`, and the trip-details-to-search handoff are implemented.
+- Note: `Ticket 11` (`RenterDashboard` and `RenterListings`) is also already implemented out of the original sequence.
 
 ## Ticket 1: Project Scaffold
 
@@ -215,12 +216,12 @@ Verification:
 
 ## Ticket 8: Rentee Flow Part 1
 
-Status: Not started
+Status: Done
 
-- [ ] Build `RenteeDashboard`.
-- [ ] Build `TripDetailsFilters`.
-- [ ] Implement the flow from trip details into search.
-- [ ] Connect these pages to mock state or service calls, not page-local hardcoded values.
+- [x] Build `RenteeDashboard`.
+- [x] Build `TripDetailsFilters`.
+- [x] Implement the flow from trip details into search.
+- [x] Connect these pages to mock state or service calls, not page-local hardcoded values.
 
 Suggested commits:
 
@@ -229,9 +230,9 @@ Suggested commits:
 
 Verification:
 
-- [ ] Rentee dashboard renders.
-- [ ] Trip details form captures and passes usable filter values.
-- [ ] Navigation into search is intact.
+- [x] Rentee dashboard renders.
+- [x] Trip details form captures and passes usable filter values.
+- [x] Navigation into search is intact.
 
 ## Ticket 9: Rentee Flow Part 2
 
@@ -276,12 +277,14 @@ Verification:
 
 ## Ticket 11: Renter Flow Part 1
 
-Status: Not started
+Status: Done
 
-- [ ] Build `RenterDashboard`.
-- [ ] Build `RenterListings`.
-- [ ] Display current listings from mock data or local state.
-- [ ] Implement navigation into create and edit listing routes.
+Current note: this ticket was implemented earlier than the original order while the rentee flow was still in progress.
+
+- [x] Build `RenterDashboard`.
+- [x] Build `RenterListings`.
+- [x] Display current listings from mock data or local state.
+- [x] Implement navigation into create and edit listing routes.
 
 Suggested commits:
 
@@ -290,9 +293,9 @@ Suggested commits:
 
 Verification:
 
-- [ ] Dashboard renders correctly.
-- [ ] Listings page shows usable data.
-- [ ] Links to create and edit routes work.
+- [x] Dashboard renders correctly.
+- [x] Listings page shows usable data.
+- [x] Links to create and edit routes work.
 
 ## Ticket 12: Renter Flow Part 2
 
