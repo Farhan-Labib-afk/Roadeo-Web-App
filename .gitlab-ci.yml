@@ -45,6 +45,13 @@ frontend:lint:
     - npm run lint
   rules: *frontend_rules
 
+frontend:test:
+  stage: verify
+  <<: *frontend_job
+  script:
+    - npm run test
+  rules: *frontend_rules
+
 frontend:build:
   stage: verify
   <<: *frontend_job

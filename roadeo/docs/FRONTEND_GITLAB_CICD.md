@@ -23,6 +23,7 @@ Current stages:
 Current jobs:
 
 - `frontend:lint`
+- `frontend:test`
 - `frontend:build`
 - `pages`
 
@@ -42,6 +43,13 @@ The pipeline is scoped to frontend work for now.
 - runs `npm run lint`
 - uses the frontend working directory
 - is intended to block merges when it fails
+
+### `frontend:test`
+
+- runs `npm run test`
+- uses the current small Vitest suite
+- currently covers the disabled-auth login flow and its role-based navigation path
+- is intentionally narrow so it protects stable behavior without creating brittle UI tests
 
 ### `frontend:build`
 
@@ -79,6 +87,7 @@ From `roadeo/frontend`:
 ```bash
 npm ci
 npm run lint
+npm run test
 npm run build
 npm run build:pages
 ```
@@ -86,6 +95,7 @@ npm run build:pages
 What to verify:
 
 - `npm run lint` passes
+- `npm run test` passes
 - `npm run build` passes
 - `dist/index.html` exists after build
 - `dist/404.html` exists after `npm run build:pages`
