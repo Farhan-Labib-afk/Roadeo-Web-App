@@ -28,6 +28,7 @@ Useful commands:
 
 ```bash
 npm run lint
+npm run test
 npm run build
 npm run build:pages
 npm run preview
@@ -39,10 +40,12 @@ npm run preview
 
 The root [`../../.gitlab-ci.yml`](../../.gitlab-ci.yml) defines a frontend-only pipeline for this phase.
 
+For a fuller project-facing guide, see [`../docs/FRONTEND_GITLAB_CICD.md`](../docs/FRONTEND_GITLAB_CICD.md).
+
 Pipeline behavior:
 
-- merge requests run `frontend:lint` and `frontend:build`
-- `main` runs `frontend:lint`, `frontend:build`, and `pages`
+- merge requests run `frontend:lint`, `frontend:test`, and `frontend:build`
+- `main` runs `frontend:lint`, `frontend:test`, `frontend:build`, and `pages`
 - duplicate branch pipelines are suppressed when the branch already has an open merge request
 - frontend jobs only run when `.gitlab-ci.yml` or files under `roadeo/frontend` change
 

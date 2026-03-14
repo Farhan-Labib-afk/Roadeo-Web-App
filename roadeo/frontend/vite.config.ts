@@ -1,3 +1,5 @@
+/// <reference types="vitest/config" />
+
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, loadEnv } from "vite";
@@ -44,5 +46,10 @@ export default defineConfig(({ mode }) => {
   return {
     base: resolveBasePath(env.VITE_BASE_PATH, env.CI_PAGES_URL),
     plugins: [react(), tailwindcss()],
+    test: {
+      environment: "jsdom",
+      setupFiles: "./src/test/setup.ts",
+      css: true,
+    },
   };
 });
