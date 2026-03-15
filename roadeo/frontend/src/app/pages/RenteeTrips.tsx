@@ -702,3 +702,255 @@ export function RenteeTrips() {
   );
 }
 
+function TripsTabButton({
+  active,
+  label,
+  count,
+  onClick,
+}: {
+  active: boolean;
+  label: string;
+  count: number;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`trip-tab-item inline-flex min-h-10 flex-1 items-center justify-center gap-1 rounded-full px-3 text-sm font-semibold transition-colors ${
+        active ? 'bg-[#121417] text-white shadow' : 'text-[#2C2F33]/76 hover:bg-[#F4EFE8]'
+      }`}
+    >
+      <span>{label}</span>
+      <span className={`${active ? 'text-white/78' : 'text-[#2C2F33]/58'}`}>({count})</span>
+    </button>
+  );
+}
+
+function TripsSection({
+  title,
+  subtitle,
+  children,
+}: {
+  title: string;
+  subtitle: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="space-y-4">
+      <div className="trip-card-reveal">
+        <h2 className="text-2xl font-semibold text-[#121417]">{title}</h2>
+        <p className="mt-1 text-sm text-[#2C2F33]/70">{subtitle}</p>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function MiniEmptyState({ message }: { message: string }) {
+  return (
+    <div className="trip-card-reveal rounded-[2rem] border border-[#2C2F33]/12 bg-[#FFF7EF] px-5 py-6 text-sm text-[#2C2F33]/72 shadow-[0_14px_36px_rgba(18,20,23,0.06)]">
+      {message}
+    </div>
+  );
+}
+
+function TripCard({
+  trip,
+  primaryLabel,
+  statusOverride,
+  helper,
+  onMessageOwner,
+}: {
+  trip: TripRecord;
+  primaryLabel: string;
+  statusOverride?: BookingStatus;
+  helper?: string;
+  onMessageOwner?: () => void;
+}) {
+  const badgeStatus = statusOverride || trip.booking.status;
+  const tripHref = buildTripHref(trip);
+
+  return (
+    <article className="trip-card-reveal overflow-hidden rounded-[2rem] border border-[#2C2F33]/12 bg-white shadow-[0_18px_46px_rgba(18,20,23,0.1)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_26px_56px_rgba(18,20,23,0.16)]">
+      <div className="relative h-52 overflow-hidden">
+        <img src={trip.imageUrl} alt={trip.title} loading="lazy" className="h-full w-full object-cover transition duration-500 hover:scale-[1.03]" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#121417]/58 via-[#121417]/10 to-transparent" />
+        <span
+          className={`absolute bottom-4 left-4 inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${statusBadgeClass(
+            badgeStatus
+          )}`}
+        >
+          {statusLabel(badgeStatus)}
+        </span>
+      </div>
+
+      <div className="space-y-4 px-5 py-5">
+        <div>
+          <h3 className="text-lg font-semibold leading-tight text-[#121417]">{trip.title}</h3>
+          <p className="mt-2 inline-flex items-center gap-1.5 text-sm text-[#2C2F33]/72">
+            <MapPin className="size-4 text-[#D85C2F]" />
+            {trip.location}
+          </p>
+          <p className="mt-1 inline-flex items-center gap-1.5 text-sm text-[#2C2F33]/72">
+            <CalendarRange className="size-4 text-[#D85C2F]" />
+            {formatDateRange(trip.booking.startDate, trip.booking.endDate)}
+          </p>
+        </div>
+
+        {helper ? <p className="text-sm text-[#2C2F33]/68">{helper}</p> : null}
+
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Link
+            to={tripHref}
+            className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#D85C2F] bg-[#D85C2F] px-4 text-sm font-semibold text-white transition duration-300 hover:-translate-y-0.5 hover:border-[#121417] hover:bg-[#121417] active:scale-[0.99]"
+          >
+            {primaryLabel}
+          </Link>
+
+          {onMessageOwner ? (
+            <button
+              type="button"
+              onClick={onMessageOwner}
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-[#2C2F33]/16 bg-[#FFF7EF] px-4 text-sm font-semibold text-[#121417] transition duration-300 hover:-translate-y-0.5 hover:border-[#121417] hover:bg-[#121417] hover:text-white active:scale-[0.99]"
+            >
+              <MessageCircle className="size-4" />
+              Message Owner
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function NextRideCard({
+  trip,
+  countdown,
+  onMessageOwner,
+}: {
+  trip: TripRecord;
+  countdown: string;
+  onMessageOwner: () => void;
+}) {
+  const tripHref = buildTripHref(trip);
+
+  return (
+    <article className="trip-card-reveal overflow-hidden rounded-[2.4rem] border border-[#D85C2F]/28 bg-[#FFF7EF] shadow-[0_24px_58px_rgba(18,20,23,0.12)]">
+      <div className="grid gap-0 lg:grid-cols-[1.05fr_0.95fr]">
+        <div className="relative h-64 overflow-hidden lg:h-full">
+          <img src={trip.imageUrl} alt={trip.title} loading="lazy" className="h-full w-full object-cover" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#121417]/54 via-[#121417]/8 to-transparent" />
+          <span className="absolute bottom-4 left-4 rounded-full border border-[#D85C2F]/25 bg-[#D85C2F]/16 px-3 py-1 text-xs font-semibold text-[#F4EFE8]">
+            Approved
+          </span>
+        </div>
+
+        <div className="flex flex-col justify-between p-6 sm:p-7">
+          <div>
+            <p className="text-xs uppercase tracking-[0.14em] text-[#2C2F33]/62">Next ride</p>
+            <h3 className="mt-2 text-3xl font-semibold leading-tight text-[#121417] sm:text-4xl">{trip.title}</h3>
+            <p className="mt-3 inline-flex items-center gap-2 rounded-full border border-[#D85C2F]/30 bg-[#D85C2F]/12 px-3 py-1 text-xs font-semibold text-[#D85C2F]">
+              <Clock3 className="size-3.5" />
+              {countdown}
+            </p>
+            <p className="mt-4 inline-flex items-center gap-1.5 text-sm text-[#2C2F33]/74">
+              <MapPin className="size-4 text-[#D85C2F]" />
+              {trip.location}
+            </p>
+            <p className="mt-1 inline-flex items-center gap-1.5 text-sm text-[#2C2F33]/74">
+              <CalendarRange className="size-4 text-[#D85C2F]" />
+              {formatDateRange(trip.booking.startDate, trip.booking.endDate)}
+            </p>
+          </div>
+
+          <div className="mt-6 grid gap-2 sm:grid-cols-2">
+            <Link
+              to={tripHref}
+              className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#D85C2F] bg-[#D85C2F] px-4 text-sm font-semibold text-white transition duration-300 hover:-translate-y-0.5 hover:border-[#121417] hover:bg-[#121417] active:scale-[0.99]"
+            >
+              View Trip
+            </Link>
+            <button
+              type="button"
+              onClick={onMessageOwner}
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-[#2C2F33]/16 bg-white px-4 text-sm font-semibold text-[#121417] transition duration-300 hover:-translate-y-0.5 hover:border-[#121417] hover:bg-[#121417] hover:text-white active:scale-[0.99]"
+            >
+              <MessageCircle className="size-4" />
+              Message Owner
+            </button>
+          </div>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function TripsLoadingState() {
+  return (
+    <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+      {Array.from({ length: 6 }).map((_, index) => (
+        <div
+          key={index}
+          className="trip-card-reveal animate-pulse overflow-hidden rounded-[2rem] border border-[#2C2F33]/10 bg-white"
+        >
+          <div className="h-52 bg-[#2C2F33]/10" />
+          <div className="space-y-3 px-5 py-5">
+            <div className="h-5 w-3/4 rounded bg-[#2C2F33]/12" />
+            <div className="h-4 w-1/2 rounded bg-[#2C2F33]/10" />
+            <div className="h-4 w-2/3 rounded bg-[#2C2F33]/10" />
+            <div className="grid gap-2 sm:grid-cols-2">
+              <div className="h-11 rounded-full bg-[#2C2F33]/10" />
+              <div className="h-11 rounded-full bg-[#2C2F33]/10" />
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function EmptyState({ title, subtitle }: { title: string; subtitle: string }) {
+  return (
+    <div className="trip-card-reveal rounded-[2.2rem] border border-[#2C2F33]/12 bg-[#FFF7EF] px-6 py-10 text-center shadow-[0_18px_44px_rgba(18,20,23,0.08)]">
+      <div className="mx-auto mb-4 inline-flex rounded-2xl border border-[#D85C2F]/22 bg-[#D85C2F]/12 p-3 text-[#D85C2F]">
+        <Car className="size-5" />
+      </div>
+      <h3 className="text-2xl font-semibold text-[#121417]">{title}</h3>
+      <p className="mx-auto mt-3 max-w-xl text-sm text-[#2C2F33]/74">{subtitle}</p>
+      <div className="mt-6 flex flex-col items-center justify-center gap-2 sm:flex-row">
+        <Link
+          to="/rentee/search"
+          className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#D85C2F] bg-[#D85C2F] px-5 text-sm font-semibold text-white transition duration-300 hover:-translate-y-0.5 hover:border-[#121417] hover:bg-[#121417] active:scale-[0.99]"
+        >
+          Search Cars
+        </Link>
+        <Link
+          to="/rentee/search"
+          className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#2C2F33]/16 bg-white px-5 text-sm font-semibold text-[#121417] transition duration-300 hover:-translate-y-0.5 hover:border-[#121417] hover:bg-[#121417] hover:text-white active:scale-[0.99]"
+        >
+          Browse available cars nearby
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+function ErrorState({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div className="trip-card-reveal rounded-[2.2rem] border border-[#2C2F33]/12 bg-white px-6 py-10 text-center shadow-[0_18px_44px_rgba(18,20,23,0.08)]">
+      <div className="mx-auto mb-4 inline-flex rounded-2xl border border-[#D85C2F]/22 bg-[#D85C2F]/12 p-3 text-[#D85C2F]">
+        <RefreshCw className="size-5" />
+      </div>
+      <h3 className="text-2xl font-semibold text-[#121417]">We could not load your trips right now.</h3>
+      <p className="mt-3 text-sm text-[#2C2F33]/74">Please try again in a moment.</p>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="mt-6 inline-flex min-h-11 items-center justify-center rounded-full border border-[#121417] bg-[#121417] px-5 text-sm font-semibold text-white transition duration-300 hover:-translate-y-0.5 hover:border-[#D85C2F] hover:bg-[#D85C2F] active:scale-[0.99]"
+      >
+        Retry
+      </button>
+    </div>
+  );
+}
