@@ -1,16 +1,16 @@
-import type { Car, CargoPreset } from "../types";
+import type { Car, CargoPreset } from '../types';
 import {
   deriveCargoPresetsForCar,
   evaluateCargoFit,
   hasActiveCargoFilters,
   type CargoFitStatus,
-} from "../utils/cargoFit";
-import { getCars } from "../utils/mockData";
+} from '../utils/cargoFit';
+import { getCars } from '../utils/mockData';
 
-export type DriverMode = "with" | "without";
-export type TravelZone = "city" | "province" | "canada" | "unsure";
-export type SortMode = "recommended" | "price_low" | "price_high" | "rating";
-export type CarTypeFilter = "all" | "sedan" | "suv" | "luxury";
+export type DriverMode = 'with' | 'without';
+export type TravelZone = 'city' | 'province' | 'canada' | 'unsure';
+export type SortMode = 'recommended' | 'price_low' | 'price_high' | 'rating';
+export type CarTypeFilter = 'all' | 'sedan' | 'suv' | 'luxury';
 
 export type InventoryFilters = {
   city?: string;
@@ -37,9 +37,9 @@ export type InventoryItem = {
   rating: number;
   reviewCount: number;
   includedKmPerDay: number;
-  maxTravelZone: Exclude<TravelZone, "unsure">;
+  maxTravelZone: Exclude<TravelZone, 'unsure'>;
   driverAvailable: boolean;
-  carType: Exclude<CarTypeFilter, "all">;
+  carType: Exclude<CarTypeFilter, 'all'>;
   badges: string[];
   cargoPresets: CargoPreset[];
   cargoFitStatus: CargoFitStatus;
@@ -48,11 +48,11 @@ export type InventoryItem = {
 
 export type InventoryTraits = {
   includedKmPerDay: number;
-  maxTravelZone: Exclude<TravelZone, "unsure">;
+  maxTravelZone: Exclude<TravelZone, 'unsure'>;
   driverAvailable: boolean;
   rating: number;
   reviewCount: number;
-  carType: Exclude<CarTypeFilter, "all">;
+  carType: Exclude<CarTypeFilter, 'all'>;
   zoneBadge: string;
   badges: string[];
 };
@@ -66,10 +66,10 @@ export type InventoryResult = {
 };
 
 export const FALLBACK_IMAGES = [
-  "https://images.unsplash.com/photo-1493238792000-8113da705763?auto=format&fit=crop&w=1200&q=80",
-  "https://images.unsplash.com/photo-1542282088-fe8426682b8f?auto=format&fit=crop&w=1200&q=80",
-  "https://images.unsplash.com/photo-1551830820-330a71b99659?auto=format&fit=crop&w=1200&q=80",
-  "https://images.unsplash.com/photo-1519641471654-76ce0107ad1b?auto=format&fit=crop&w=1200&q=80",
+  'https://images.unsplash.com/photo-1493238792000-8113da705763?auto=format&fit=crop&w=1200&q=80',
+  'https://images.unsplash.com/photo-1542282088-fe8426682b8f?auto=format&fit=crop&w=1200&q=80',
+  'https://images.unsplash.com/photo-1551830820-330a71b99659?auto=format&fit=crop&w=1200&q=80',
+  'https://images.unsplash.com/photo-1519641471654-76ce0107ad1b?auto=format&fit=crop&w=1200&q=80',
 ];
 
 function wait(ms: number): Promise<void> {
@@ -86,32 +86,21 @@ function hash(value: string): number {
   return Math.abs(out);
 }
 
-export function zoneRank(zone: Exclude<TravelZone, "unsure">): number {
-  if (zone === "city") return 0;
-  if (zone === "province") return 1;
+export function zoneRank(zone: Exclude<TravelZone, 'unsure'>): number {
+  if (zone === 'city') return 0;
+  if (zone === 'province') return 1;
   return 2;
 }
 
-export function inferCarType(car: Car): Exclude<CarTypeFilter, "all"> {
+export function inferCarType(car: Car): Exclude<CarTypeFilter, 'all'> {
   const title = `${car.make} ${car.model}`.toLowerCase();
-  if (
-    car.pricePerDay >= 100 ||
-    title.includes("tesla") ||
-    title.includes("bmw") ||
-    title.includes("mercedes")
-  ) {
-    return "luxury";
+  if (car.pricePerDay >= 100 || title.includes('tesla') || title.includes('bmw') || title.includes('mercedes')) {
+    return 'luxury';
   }
-  if (
-    car.seats >= 6 ||
-    title.includes("suv") ||
-    title.includes("cr-v") ||
-    title.includes("sportage") ||
-    title.includes("cx-")
-  ) {
-    return "suv";
+  if (car.seats >= 6 || title.includes('suv') || title.includes('cr-v') || title.includes('sportage') || title.includes('cx-')) {
+    return 'suv';
   }
-  return "sedan";
+  return 'sedan';
 }
 
 export function getFallbackImage(index = 0): string {
@@ -120,26 +109,22 @@ export function getFallbackImage(index = 0): string {
 
 export function deriveInventoryTraits(car: Car): InventoryTraits {
   const seed = hash(car.id);
-  const maxTravelZone: Exclude<TravelZone, "unsure"> =
-    seed % 3 === 0 ? "city" : seed % 3 === 1 ? "province" : "canada";
+  const maxTravelZone: Exclude<TravelZone, 'unsure'> =
+    seed % 3 === 0 ? 'city' : seed % 3 === 1 ? 'province' : 'canada';
   const includedKmPerDay = 170 + (seed % 5) * 25;
-  const driverOption = car.driverOption ?? (seed % 2 === 0 ? "both" : "without");
-  const driverAvailable = driverOption !== "without";
+  const driverOption = car.driverOption ?? (seed % 2 === 0 ? 'both' : 'without');
+  const driverAvailable = driverOption !== 'without';
   const driverBadge =
-    driverOption === "both"
-      ? "With or without driver"
-      : driverOption === "with"
-        ? "With driver only"
-        : "Without driver only";
+    driverOption === 'both'
+      ? 'With or without driver'
+      : driverOption === 'with'
+        ? 'With driver only'
+        : 'Without driver only';
   const rating = Number((4.6 + (seed % 4) * 0.1).toFixed(1));
   const reviewCount = 28 + (seed % 170);
   const carType = inferCarType(car);
   const zoneBadge =
-    maxTravelZone === "canada"
-      ? "Canada allowed"
-      : maxTravelZone === "province"
-        ? "Within province"
-        : "Within city";
+    maxTravelZone === 'canada' ? 'Canada allowed' : maxTravelZone === 'province' ? 'Within province' : 'Within city';
 
   return {
     includedKmPerDay,
@@ -149,7 +134,11 @@ export function deriveInventoryTraits(car: Car): InventoryTraits {
     reviewCount,
     carType,
     zoneBadge,
-    badges: [`${includedKmPerDay} km/day included`, zoneBadge, driverBadge],
+    badges: [
+      `${includedKmPerDay} km/day included`,
+      zoneBadge,
+      driverBadge,
+    ],
   };
 }
 
@@ -170,20 +159,20 @@ function toInventoryItem(car: Car, index: number): InventoryItem {
     carType: traits.carType,
     badges: traits.badges,
     cargoPresets: deriveCargoPresetsForCar(car),
-    cargoFitStatus: "match",
+    cargoFitStatus: 'match',
     cargoFitReasons: [],
   };
 }
 
 function sortItems(items: InventoryItem[], sort: SortMode): InventoryItem[] {
   const next = [...items];
-  if (sort === "price_low") {
+  if (sort === 'price_low') {
     return next.sort((a, b) => a.car.pricePerDay - b.car.pricePerDay);
   }
-  if (sort === "price_high") {
+  if (sort === 'price_high') {
     return next.sort((a, b) => b.car.pricePerDay - a.car.pricePerDay);
   }
-  if (sort === "rating") {
+  if (sort === 'rating') {
     return next.sort((a, b) => b.rating - a.rating || b.reviewCount - a.reviewCount);
   }
   return next.sort((a, b) => {
@@ -196,11 +185,14 @@ function sortItems(items: InventoryItem[], sort: SortMode): InventoryItem[] {
 function matchesCity(item: InventoryItem, city?: string): boolean {
   if (!city?.trim()) return true;
   const query = city.trim().toLowerCase();
-  return item.car.city.toLowerCase().includes(query) || item.location.toLowerCase().includes(query);
+  return (
+    item.car.city.toLowerCase().includes(query) ||
+    item.location.toLowerCase().includes(query)
+  );
 }
 
 function matchesDriver(item: InventoryItem, mode: DriverMode): boolean {
-  if (mode === "with") return item.driverAvailable;
+  if (mode === 'with') return item.driverAvailable;
   return true;
 }
 
@@ -210,15 +202,12 @@ function matchesPrice(item: InventoryItem, priceMax?: number): boolean {
 }
 
 function matchesCarType(item: InventoryItem, carType?: CarTypeFilter): boolean {
-  if (!carType || carType === "all") return true;
+  if (!carType || carType === 'all') return true;
   return item.carType === carType;
 }
 
-function splitByZone(
-  items: InventoryItem[],
-  travelZone?: TravelZone,
-): { compatible: InventoryItem[]; incompatible: InventoryItem[] } {
-  if (!travelZone || travelZone === "unsure") {
+function splitByZone(items: InventoryItem[], travelZone?: TravelZone): { compatible: InventoryItem[]; incompatible: InventoryItem[] } {
+  if (!travelZone || travelZone === 'unsure') {
     return { compatible: items, incompatible: [] };
   }
 
@@ -262,10 +251,10 @@ export async function fetchCarInventory(filters: InventoryFilters): Promise<Inve
     });
 
   const cargoCompatible = cargoFiltersActive
-    ? carsWithCargo.filter((item) => item.cargoFitStatus !== "no_match")
+    ? carsWithCargo.filter((item) => item.cargoFitStatus !== 'no_match')
     : carsWithCargo;
   const cargoIncompatible = cargoFiltersActive
-    ? carsWithCargo.filter((item) => item.cargoFitStatus === "no_match")
+    ? carsWithCargo.filter((item) => item.cargoFitStatus === 'no_match')
     : [];
 
   const { compatible, incompatible } = splitByZone(cargoCompatible, filters.travelZone);
