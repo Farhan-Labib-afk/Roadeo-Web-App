@@ -1335,3 +1335,129 @@ export function CarDetails() {
   );
 }
 
+function SummaryChip({
+  icon: Icon,
+  label,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+}) {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#2C2F33]/12 bg-white px-3 py-1.5 text-xs font-medium text-[#121417]">
+      <Icon className="size-3.5 text-[#D85C2F]" />
+      {label}
+    </span>
+  );
+}
+
+function PolicyBadge({ label }: { label: string }) {
+  return (
+    <span className="rounded-full border border-[#2C2F33]/12 bg-[#FFF7EF] px-3 py-1 text-xs text-[#2C2F33]/82">
+      {label}
+    </span>
+  );
+}
+
+function CompatibilityRow({
+  ok,
+  title,
+  okCopy,
+  warnCopy,
+}: {
+  ok: boolean;
+  title: string;
+  okCopy: string;
+  warnCopy: string;
+}) {
+  return (
+    <div className="compatibility-row rounded-2xl border border-[#2C2F33]/12 bg-[#FFF7EF] px-4 py-3">
+      <p className="inline-flex items-center gap-2 text-sm font-semibold text-[#121417]">
+        {ok ? <CheckCircle className="size-4 text-[#2F8A4C]" /> : <AlertTriangle className="size-4 text-[#B45309]" />}
+        {title}
+      </p>
+      <p className={`mt-1 text-sm ${ok ? 'text-[#2C2F33]/76' : 'text-[#B45309]'}`}>{ok ? okCopy : warnCopy}</p>
+    </div>
+  );
+}
+
+function BreakdownRow({
+  label,
+  value,
+  strong = false,
+  muted = false,
+}: {
+  label: string;
+  value: string;
+  strong?: boolean;
+  muted?: boolean;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className={`text-sm ${muted ? 'text-[#2C2F33]/58' : 'text-[#2C2F33]/78'}`}>{label}</span>
+      <span className={`${strong ? 'text-lg font-semibold text-[#121417]' : 'font-medium text-[#121417]'}`}>{value}</span>
+    </div>
+  );
+}
+
+function MetricCard({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
+  return (
+    <div className="rounded-2xl border border-[#2C2F33]/12 bg-[#FFF7EF] p-3">
+      <div className="mb-2 inline-flex rounded-xl bg-[#D85C2F]/12 p-2 text-[#D85C2F]">{icon}</div>
+      <p className="text-xs uppercase tracking-[0.12em] text-[#2C2F33]/58">{label}</p>
+      <p className="mt-1 text-sm capitalize text-[#121417]">{value}</p>
+    </div>
+  );
+}
+
+function MagneticActionButton({
+  onClick,
+  children,
+  icon,
+  kind,
+  className,
+  disabled = false,
+}: {
+  onClick: () => void;
+  children: ReactNode;
+  icon: ReactNode;
+  kind: 'primary' | 'secondary';
+  className?: string;
+  disabled?: boolean;
+}) {
+  const palette =
+    kind === 'primary'
+      ? 'border border-[#D85C2F] bg-[#D85C2F] text-white hover:border-[#121417] hover:bg-[#121417] hover:text-white'
+      : 'border border-[#2C2F33]/18 bg-white text-[#121417] hover:border-[#121417] hover:bg-[#121417] hover:text-white';
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className={`${className || ''} inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold transition-colors ${palette} ${
+        disabled ? 'cursor-not-allowed border-[#2C2F33]/16 bg-[#2C2F33]/12 text-[#2C2F33]/55' : ''
+      }`}
+    >
+      <span className="inline-flex items-center gap-2">
+        {icon}
+        {children}
+      </span>
+    </button>
+  );
+}
+
+function CarDetailsSkeleton() {
+  return (
+    <div className="min-h-screen animate-pulse bg-[#F4EFE8] px-4 pb-20 pt-6 sm:px-6 sm:pt-8">
+      <div className="mx-auto w-[min(100%,1240px)] space-y-5">
+        <div className="h-[56vh] rounded-[2.4rem] border border-[#2C2F33]/10 bg-[#2C2F33]/10" />
+        <div className="h-20 rounded-[2rem] border border-[#2C2F33]/10 bg-white/70" />
+        <div className="h-72 rounded-[2.2rem] border border-[#2C2F33]/10 bg-white/80" />
+        <div className="grid gap-5 lg:grid-cols-2">
+          <div className="h-72 rounded-[2.2rem] border border-[#2C2F33]/10 bg-white/80" />
+          <div className="h-72 rounded-[2.2rem] border border-[#2C2F33]/10 bg-white/80" />
+        </div>
+      </div>
+    </div>
+  );
+}
