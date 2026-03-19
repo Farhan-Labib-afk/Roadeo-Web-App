@@ -8,6 +8,13 @@ Current scope:
 - mock data plus `localStorage`
 - no backend, Postgres, or Docker integration yet
 
+Current implementation status:
+
+- completed route groups: public entry, rentee flow part 1, renter flow part 1
+- partially started beyond the original order: shared messaging (`Inbox`)
+- remaining placeholder routes: `CarSearch`, `CarDetails`, `RenteeTrips`, `NewListing`, `RenterBookings`, `UnifiedProfile`
+- frontend CI currently enforces `lint`, `test`, and `build`, with GitLab Pages deployment from `main`
+
 ## Requirements
 
 - Node.js `20`

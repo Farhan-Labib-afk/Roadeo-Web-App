@@ -27,11 +27,12 @@ Build the frontend from scratch in a new folder, using the intended product beha
 
 This plan is currently aligned with `docs/IMPLEMENTATION_TRACKER.md`.
 
-- Completed phases: `9 / 21`
+- Completed tickets: `9 / 21`
 - Current focus: `Ticket 9 - Rentee Flow Part 2`
 - Ticket 8 completion state: `RenteeDashboard`, `TripDetailsFilters`, and the trip-details-to-search handoff are implemented.
 - Note: `Ticket 11` (`RenterDashboard` and `RenterListings`) is also already implemented out of the original sequence.
-- Note: frontend GitLab CI/CD and GitLab Pages deployment support are also implemented outside the route-ticket sequence.
+- Note: `Ticket 13` is partially started because `Inbox` is implemented, while `UnifiedProfile` is still a placeholder route.
+- Note: frontend GitLab CI/CD, GitLab Pages deployment support, and the initial frontend test layer are implemented outside the route-ticket sequence.
 
 ## Ticket 1: Project Scaffold
 
@@ -322,13 +323,15 @@ Verification:
 
 ## Ticket 13: Shared Utility Pages and Reusable Components
 
-Status: Not started
+Status: In progress
 
-- [ ] Build `Inbox`.
+- [x] Build `Inbox`.
 - [ ] Build `UnifiedProfile`.
 - [ ] Create only the shared components actually needed by completed pages.
 - [ ] Reuse UI primitives from `src/app/components/ui` as needed instead of adding everything blindly.
 - [ ] Clean up duplicate logic by moving it into shared components where it clearly helps.
+
+Current note: `Inbox` is implemented and routed for both renter and rentee message views. `UnifiedProfile` and the broader shared-component cleanup are still pending.
 
 Suggested commits:
 
@@ -452,6 +455,7 @@ Status: In progress
 - [x] Update the new project's README with setup and run instructions.
 - [x] Document that the app is frontend-only and Postgres integration is still pending.
 - [x] Add a repo-safe GitLab CI/CD document for the frontend build and deployment path.
+- [x] Keep the CI/CD docs in sync with the current `frontend:lint`, `frontend:test`, `frontend:build`, and `pages` pipeline.
 - [ ] Write a brief progress summary for yourself so your week-to-week work is easy to explain.
 - [ ] Clean up naming, comments, and obvious technical debt that hurts readability.
 
