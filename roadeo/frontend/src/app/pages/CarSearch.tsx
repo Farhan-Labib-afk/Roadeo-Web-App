@@ -1,5 +1,5 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bell,
@@ -242,25 +242,21 @@ function baseState(): URLFilterState {
 }
 
 export function CarSearch() {
+
   const pageRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user, logout } = useAuth();
 
   const sectionRefs = useRef<Record<FilterSection, HTMLDivElement | null>>({
-    pickup: null,
-    dates: null,
-    driver: null,
-    zone: null,
-    cargo: null,
-    daily: null,
-    total: null,
-    price: null,
-    type: null,
+    pickup: null, dates: null, driver: null, zone: null,
+    cargo: null, daily: null, total: null, price: null, type: null,
   });
 
   const queryString = searchParams.toString();
-  const appliedFilters = useMemo(() => parseFilters(searchParams), [queryString, searchParams]);
+
+  // Remove queryString from deps — searchParams already covers it
+  const appliedFilters = useMemo(() => parseFilters(searchParams), [searchParams]);
   const effectiveDriverMode = appliedFilters.driverMode || 'without';
 
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -271,12 +267,21 @@ export function CarSearch() {
   const [showIncompatible, setShowIncompatible] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
 
+  // Stable commit function — must be defined before chips
+  const commitFilters = useCallback(
+    (next: URLFilterState) => {
+      setSearchParams(buildSearchParams(next));
+    },
+    [setSearchParams]
+  );
+
   useEffect(() => {
     if (!user) navigate('/login?mode=rent');
   }, [navigate, user]);
+
   useEffect(() => {
     if (!user) {
-      setUnreadCount(0);
+      Promise.resolve().then(() => setUnreadCount(0));
       return;
     }
 
@@ -311,13 +316,13 @@ export function CarSearch() {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!filtersOpen) {
       setDraftFilters(appliedFilters);
     }
   }, [appliedFilters, filtersOpen]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setVisibleCount(9);
     setShowIncompatible(false);
   }, [queryString]);
@@ -424,13 +429,12 @@ export function CarSearch() {
     if (!user?.name) return 'RT';
     const parts = user.name.split(' ').filter(Boolean).slice(0, 2);
     return parts.map((part) => part[0].toUpperCase()).join('');
-  }, [user?.name]);
+  }, [user]);
 
   const handleLogout = () => {
     logout();
     navigate('/login?mode=rent');
   };
-  if (!user) return null;
 
   const commitFilters = (next: URLFilterState) => {
     setSearchParams(buildSearchParams(next));
@@ -548,7 +552,7 @@ export function CarSearch() {
     }
 
     return next;
-  }, [appliedFilters]);
+  }, [appliedFilters, commitFilters]);
 
   const applyDraftFilters = () => {
     commitFilters(draftFilters);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, SyntheticEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import type { DateRange } from 'react-day-picker';
@@ -259,27 +259,25 @@ export function CarDetails() {
 
   useEffect(() => {
     let mounted = true;
-    setIsLoading(true);
     const timer = window.setTimeout(() => {
       if (!mounted) return;
+      setIsLoading(true);
       if (!id) {
         setCar(null);
         setIsLoading(false);
         return;
       }
-
       const foundCar = getCarById(id);
       setCar(foundCar || null);
       setIsLoading(false);
     }, 260);
-
     return () => {
       mounted = false;
       window.clearTimeout(timer);
     };
   }, [id]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setFromDate(tripContext.from || '');
     setToDate(tripContext.to || '');
   }, [tripContext.from, tripContext.to]);
@@ -288,7 +286,11 @@ export function CarDetails() {
     setActiveImageIndex(0);
   }, [car?.id]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    setActiveImageIndex(false);
+  }, [car?.id]);
+
+  useLayoutEffect(() => {
     setIsOwnerAvailabilityMinimized(false);
   }, [car?.id, isOwnerRoute]);
 
@@ -321,11 +323,13 @@ export function CarDetails() {
   }, [car]);
   const hasMultipleImages = galleryImages.length > 1;
 
-  useEffect(() => {
-    if (activeImageIndex > galleryImages.length - 1) {
-      setActiveImageIndex(0);
-    }
-  }, [activeImageIndex, galleryImages.length]);
+  // useEffect(() => {
+  //   if (activeImageIndex > galleryImages.length - 1) {
+  //     setActiveImageIndex(0);
+  //   }
+  // }, [activeImageIndex, galleryImages.length]);
+
+  const safeActiveIndex = activeImageIndex >= galleryImages.length ? 0 : activeImageIndex;
 
   useEffect(() => {
     heroImageFallbackAttemptRef.current = 0;

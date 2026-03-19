@@ -1,5 +1,5 @@
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   Bell,
@@ -176,7 +176,7 @@ export function RenteeTrips() {
 
   useEffect(() => {
     if (!user) {
-      setUnreadCount(0);
+      Promise.resolve().then(() => setUnreadCount(0));
       return;
     }
 
@@ -215,7 +215,7 @@ export function RenteeTrips() {
     enabled: !!user,
   });
 
-  const allTrips = tripsQuery.data || [];
+  const allTrips = useMemo(() => tripsQuery.data || [], [tripsQuery.data]);
   const today = useMemo(() => toStartOfDay(new Date()), []);
 
   const pendingTrips = useMemo(
@@ -253,7 +253,7 @@ export function RenteeTrips() {
   const visiblePastTrips = pastTrips.slice(0, visiblePastCount);
   const canLoadMorePast = visiblePastCount < pastTrips.length;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setVisiblePastCount(6);
   }, [activeTab]);
 
@@ -293,7 +293,7 @@ export function RenteeTrips() {
     if (!user?.name) return 'RT';
     const parts = user.name.split(' ').filter(Boolean).slice(0, 2);
     return parts.map((part) => part[0].toUpperCase()).join('');
-  }, [user?.name]);
+  }, [user?]);
 
   const handleLogout = () => {
     logout();
