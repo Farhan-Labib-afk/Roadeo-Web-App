@@ -6,7 +6,8 @@ Current scope:
 
 - frontend only
 - mock data plus `localStorage`
-- no backend, Postgres, or Docker integration yet
+- local Docker support for the frontend runtime
+- no backend or Postgres integration yet
 
 Current implementation status:
 
@@ -43,6 +44,27 @@ npm run preview
 
 `npm run build:pages` creates the normal production build and also copies `dist/index.html` to `dist/404.html` so GitLab Pages can serve deep links for the SPA.
 
+## Docker
+
+The repo now includes a frontend-only Docker setup.
+
+From the repo root:
+
+```bash
+docker compose build frontend
+docker compose up frontend
+```
+
+Default URL:
+
+```text
+http://localhost:4173
+```
+
+For Docker-specific details, see [`../docs/FRONTEND_DOCKER.md`](../docs/FRONTEND_DOCKER.md).
+
+For the documented reason backend/database containers are not in scope yet, see [`../docs/CONTAINER_SCOPE_AND_HANDOFF.md`](../docs/CONTAINER_SCOPE_AND_HANDOFF.md).
+
 ## GitLab CI/CD
 
 The root [`../../.gitlab-ci.yml`](../../.gitlab-ci.yml) defines a frontend-only pipeline for this phase.
@@ -55,6 +77,8 @@ Pipeline behavior:
 - `main` runs `frontend:lint`, `frontend:test`, `frontend:build`, and `pages`
 - duplicate branch pipelines are suppressed when the branch already has an open merge request
 - frontend jobs only run when `.gitlab-ci.yml` or files under `roadeo/frontend` change
+
+Docker is currently for local/frontend runtime only. GitLab CI does not build or publish container images in this phase.
 
 ## GitLab Pages Deployment
 

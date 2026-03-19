@@ -1,0 +1,11 @@
+services:
+  frontend:
+    image: roadeo-frontend:local
+    build:
+      context: ./roadeo/frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_BASE_PATH: ${VITE_BASE_PATH:-/}
+    ports:
+      - "${FRONTEND_PORT:-4173}:8080"
+    restart: unless-stopped

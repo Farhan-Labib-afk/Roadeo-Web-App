@@ -7,9 +7,12 @@ This document describes the current GitLab CI/CD setup for the frontend in `road
 - frontend only
 - Vite + React + TypeScript
 - static deployment through GitLab Pages
-- no backend, Docker, or Postgres jobs yet
+- local Docker support exists for frontend runtime
+- no backend, Docker CI jobs, or Postgres jobs yet
 
-That separation is intentional. Backend, database, and container CI/CD should be added later when those parts of the system exist.
+That separation is intentional. Backend, database, and container CI/CD should be added later when those parts of the system exist. The current Docker setup is for local/frontend runtime only and does not change the GitLab Pages deployment path.
+
+For the container handoff boundary, see `docs/CONTAINER_SCOPE_AND_HANDOFF.md`.
 
 ## Pipeline Overview
 
@@ -137,6 +140,13 @@ Main CI/CD files:
 - `roadeo/frontend/src/app/pages/auth/LoginPage.test.tsx`
 - `roadeo/frontend/scripts/prepare-pages.mjs`
 - `roadeo/frontend/README.md`
+
+Related local runtime files:
+
+- `compose.yaml`
+- `roadeo/frontend/Dockerfile`
+- `roadeo/frontend/docker/nginx.conf`
+- `roadeo/docs/FRONTEND_DOCKER.md`
 
 ## Out Of Scope For Now
 
