@@ -25,11 +25,11 @@ import {
 } from 'lucide-react';
 import { gsap } from 'gsap';
 import { toast } from 'sonner';
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../components/ui/accordion';
-import { Calendar as AvailabilityCalendar } from '../components/ui/calendar';
-import { useAuth } from '../context/AuthContext';
-import type { CargoPreset } from '../types';
-import { CARGO_CONFIDENCE_TEXT, cargoPresetLabel, evaluateCargoFit } from '../utils/cargoFit';
+//import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../components/ui/accordion';
+//import { Calendar as AvailabilityCalendar } from '../components/ui/calendar';
+//import { useAuth } from '../context/AuthContext';
+//import type { CargoPreset } from '../types';
+//import { CARGO_CONFIDENCE_TEXT, cargoPresetLabel, evaluateCargoFit } from '../utils/cargoFit';
 import {
   deriveInventoryTraits,
   getFallbackImage,
@@ -37,16 +37,16 @@ import {
   type TravelZone,
   zoneRank,
 } from '../services/carInventoryService';
-import {
-  getCarById,
-  getConversations,
-  getConversationMessages,
-  getOrCreateConversationId,
-  saveCar,
-  saveBooking,
-  saveMessage,
-} from '../utils/mockData';
-import type { Booking, Car as CarType, Message } from '../types';
+// import {
+//   getCarById,
+//   getConversations,
+//   getConversationMessages,
+//   getOrCreateConversationId,
+//   saveCar,
+//   saveBooking,
+//   saveMessage,
+// } from '../utils/mockData';
+// import type { Booking, Car as CarType, Message } from '../types';
 
 const NOISE_TEXTURE = `url("data:image/svg+xml,${encodeURIComponent(
   "<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/></filter><rect width='180' height='180' filter='url(%23n)'/></svg>"
@@ -244,19 +244,24 @@ export function CarDetails() {
   const [isLoading, setIsLoading] = useState(true);
   const [car, setCar] = useState<CarType | null>(null);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
+  const [trackedCarId, setTrackedCarId] = useState<string | undefined>(car?.id);
+  if (car?.id !== trackedCarId) {
+    setTrackedCarId(car?.id);
+    setActiveImageIndex(0);
+  }
+  const [fromDate, setFromDate] = useState(() => tripContext.from || '');
+  const [toDate, setToDate] = useState(() => tripContext.to || '');
   const [bookingNote, setBookingNote] = useState('');
   const [isSaved, setIsSaved] = useState(false);
   const [calendarMonths, setCalendarMonths] = useState(1);
   const [isOwnerAvailabilityMinimized, setIsOwnerAvailabilityMinimized] = useState(false);
 
-  const tripContext = useMemo(() => buildTripContext(searchParams), [searchParams]);
-  const queryString = searchParams.toString();
-  const isOwnerRoute = location.pathname.startsWith('/renter/');
-  const renterBackHref = queryString ? `/rentee/search?${queryString}` : '/rentee/search';
-  const backToSearchHref = isOwnerRoute ? '/renter/listings' : renterBackHref;
-  const editTripHref = queryString ? `/rentee/trip-details?${queryString}` : '/rentee/trip-details';
+  // const tripContext = useMemo(() => buildTripContext(searchParams), [searchParams]);
+  // const queryString = searchParams.toString();
+  // const isOwnerRoute = location.pathname.startsWith('/renter/');
+  // const renterBackHref = queryString ? `/rentee/search?${queryString}` : '/rentee/search';
+  // const backToSearchHref = isOwnerRoute ? '/renter/listings' : renterBackHref;
+ // const editTripHref = queryString ? `/rentee/trip-details?${queryString}` : '/rentee/trip-details';
 
   useEffect(() => {
     let mounted = true;
@@ -278,12 +283,12 @@ export function CarDetails() {
     };
   }, [id]);
 
-  useEffect(() => {
-    flushSync(() => {
-      setFromDate(tripContext.from || '');
-      setToDate(tripContext.to || '');
-    });
-  }, [tripContext.from, tripContext.to]);
+  // useEffect(() => {
+  //   flushSync(() => {
+  //     setFromDate(tripContext.from || '');
+  //     setToDate(tripContext.to || '');
+  //   });
+  // }, [tripContext.from, tripContext.to]);
   
 
   useEffect(() => {
@@ -292,9 +297,9 @@ export function CarDetails() {
     });
   }, [car?.id]);
 
-  useLayoutEffect(() => {
-    setActiveImageIndex(false);
-  }, [car?.id]);
+  // useLayoutEffect(() => {
+  //   setActiveImageIndex(false);
+  // }, [car?.id]);
 
   useEffect(() => {
     flushSync(() => {

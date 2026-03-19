@@ -1,10 +1,10 @@
 import type { Car, CargoPreset } from '../types';
-import {
-  deriveCargoPresetsForCar,
-  evaluateCargoFit,
-  hasActiveCargoFilters,
-  type CargoFitStatus,
-} from '../utils/cargoFit';
+// import {
+//   deriveCargoPresetsForCar,
+//   evaluateCargoFit,
+//   hasActiveCargoFilters,
+//   type CargoFitStatus,
+// } from '../utils/cargoFit';
 import { getCars } from '../utils/mockData';
 
 export type DriverMode = 'with' | 'without';
