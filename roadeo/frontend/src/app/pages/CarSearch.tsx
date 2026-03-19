@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bell,
@@ -17,32 +17,32 @@ import {
   X,
 } from 'lucide-react';
 import { gsap } from 'gsap';
-//import { useQuery } from '@tanstack/react-query';
-//import { useAuth } from '../context/AuthContext';
-//import type { CargoPreset } from '../types';
-//import { CARGO_CONFIDENCE_TEXT, CARGO_PRESET_OPTIONS, cargoPresetLabel } from '../utils/cargoFit';
-// import {
-//   DropdownMenu,
-//   DropdownMenuContent,
-//   DropdownMenuItem,
-//   DropdownMenuLabel,
-//   DropdownMenuSeparator,
-//   DropdownMenuTrigger,
-// } from '../components/ui/dropdown-menu';
-// import {
-//   Sheet,
-//   SheetContent,
-//   SheetFooter,
-//   SheetHeader,
-//   SheetTitle,
-// } from '../components/ui/sheet';
-// import {
-//   Select,
-//   SelectContent,
-//   SelectItem,
-//   SelectTrigger,
-//   SelectValue,
-// } from '../components/ui/select';
+import { useQuery } from '@tanstack/react-query';
+import { useAuth } from '../context/authShared';
+import type { CargoPreset } from '../types';
+import { CARGO_CONFIDENCE_TEXT, CARGO_PRESET_OPTIONS, cargoPresetLabel } from '../utils/cargoFit';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../components/ui/dropdown-menu';
+import {
+  Sheet,
+  SheetContent,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from '../components/ui/sheet';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../components/ui/select';
 import type {
   CarTypeFilter,
   DriverMode,
@@ -242,20 +242,24 @@ function baseState(): URLFilterState {
 }
 
 export function CarSearch() {
-
   const pageRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user, logout } = useAuth();
 
-  const sectionRefs = useRef<Record<FilterSection, HTMLDivElement | null>>({
-    pickup: null, dates: null, driver: null, zone: null,
-    cargo: null, daily: null, total: null, price: null, type: null,
+  const sectionRefs = useRef<Record<FilterSection, HTMLElement | null>>({
+    pickup: null,
+    dates: null,
+    driver: null,
+    zone: null,
+    cargo: null,
+    daily: null,
+    total: null,
+    price: null,
+    type: null,
   });
 
   const queryString = searchParams.toString();
-
-  // Remove queryString from deps — searchParams already covers it
   const appliedFilters = useMemo(() => parseFilters(searchParams), [searchParams]);
   const effectiveDriverMode = appliedFilters.driverMode || 'without';
 
@@ -267,12 +271,13 @@ export function CarSearch() {
   const [showIncompatible, setShowIncompatible] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
 
-  // Stable commit function — must be defined before chips
   const commitFilters = useCallback(
     (next: URLFilterState) => {
+      setVisibleCount(9);
+      setShowIncompatible(false);
       setSearchParams(buildSearchParams(next));
     },
-    [setSearchParams]
+    [setSearchParams],
   );
 
   useEffect(() => {
@@ -315,17 +320,6 @@ export function CarSearch() {
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
-
-  useLayoutEffect(() => {
-    if (!filtersOpen) {
-      setDraftFilters(appliedFilters);
-    }
-  }, [appliedFilters, filtersOpen]);
-
-  useLayoutEffect(() => {
-    setVisibleCount(9);
-    setShowIncompatible(false);
-  }, [queryString]);
 
   useEffect(() => {
     if (!filtersOpen || !focusSection) return;
@@ -436,11 +430,8 @@ export function CarSearch() {
     navigate('/login?mode=rent');
   };
 
-  const commitFilters = (next: URLFilterState) => {
-    setSearchParams(buildSearchParams(next));
-  };
-
   const openFilters = (section?: FilterSection) => {
+    setDraftFilters(appliedFilters);
     setFocusSection(section || null);
     setFiltersOpen(true);
   };
@@ -553,6 +544,8 @@ export function CarSearch() {
 
     return next;
   }, [appliedFilters, commitFilters]);
+
+  if (!user) return null;
 
   const applyDraftFilters = () => {
     commitFilters(draftFilters);

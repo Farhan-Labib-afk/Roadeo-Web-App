@@ -1,5 +1,5 @@
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   Bell,
@@ -15,19 +15,19 @@ import {
   UserCircle2,
 } from 'lucide-react';
 import { gsap } from 'gsap';
-//import { useQuery } from '@tanstack/react-query';
-// import {
-//   DropdownMenu,
-//   DropdownMenuContent,
-//   DropdownMenuItem,
-//   DropdownMenuLabel,
-//   DropdownMenuSeparator,
-//   DropdownMenuTrigger,
-// } from '../components/ui/dropdown-menu';
-//import { useAuth } from '../context/AuthContext';
-//import { getBookings, getCars, getConversations, getOrCreateConversationId } from '../utils/mockData';
+import { useQuery } from '@tanstack/react-query';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../components/ui/dropdown-menu';
+import { useAuth } from '../context/authShared';
+import { getBookings, getCars, getConversations, getOrCreateConversationId } from '../utils/mockData';
 import { getFallbackImage } from '../services/carInventoryService';
-//import type { Booking, BookingStatus, Car as CarType } from '../types';
+import type { Booking, BookingStatus, Car as CarType } from '../types';
 
 const NOISE_TEXTURE = `url("data:image/svg+xml,${encodeURIComponent(
   "<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/></filter><rect width='180' height='180' filter='url(%23n)'/></svg>"
@@ -44,6 +44,8 @@ type TripRecord = {
   title: string;
   location: string;
 };
+
+const EMPTY_TRIPS: TripRecord[] = [];
 
 function isTripsTab(value: string | null): value is TripsTab {
   return value === 'all' || value === 'pending' || value === 'upcoming' || value === 'past';
@@ -205,6 +207,7 @@ export function RenteeTrips() {
 
   const setActiveTab = (tab: TripsTab) => {
     const params = new URLSearchParams(searchParams);
+    setVisiblePastCount(6);
     params.set('tab', tab);
     setSearchParams(params);
   };
@@ -215,7 +218,7 @@ export function RenteeTrips() {
     enabled: !!user,
   });
 
-  const allTrips = useMemo(() => tripsQuery.data || [], [tripsQuery.data]);
+  const allTrips = tripsQuery.data ?? EMPTY_TRIPS;
   const today = useMemo(() => toStartOfDay(new Date()), []);
 
   const pendingTrips = useMemo(
@@ -252,10 +255,6 @@ export function RenteeTrips() {
   const remainingUpcoming = upcomingTrips.slice(1);
   const visiblePastTrips = pastTrips.slice(0, visiblePastCount);
   const canLoadMorePast = visiblePastCount < pastTrips.length;
-
-  useLayoutEffect(() => {
-    setVisiblePastCount(6);
-  }, [activeTab]);
 
   useEffect(() => {
     if (tripsQuery.isLoading) return;

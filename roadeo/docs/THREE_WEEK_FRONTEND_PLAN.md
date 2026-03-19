@@ -27,11 +27,14 @@ Build the frontend from scratch in a new folder, using the intended product beha
 
 This plan is currently aligned with `docs/IMPLEMENTATION_TRACKER.md`.
 
-- Completed phases: `9 / 21`
-- Current focus: `Ticket 9 - Rentee Flow Part 2`
+- Completed tickets: `11 / 21`
+- Current focus: `Ticket 12 - Renter Flow Part 2`
 - Ticket 8 completion state: `RenteeDashboard`, `TripDetailsFilters`, and the trip-details-to-search handoff are implemented.
+- Ticket 9 completion state: `CarSearch` is implemented with inventory querying, filter chips, sort controls, and compatible/incompatible result handling.
+- Ticket 10 completion state: `CarDetails` and `RenteeTrips` are implemented, with booking and messaging flows connected to mock/local state.
 - Note: `Ticket 11` (`RenterDashboard` and `RenterListings`) is also already implemented out of the original sequence.
-- Note: frontend GitLab CI/CD and GitLab Pages deployment support are also implemented outside the route-ticket sequence.
+- Note: `Ticket 13` is partially started because `Inbox` is implemented, while `UnifiedProfile` is still a placeholder route.
+- Note: frontend GitLab CI/CD, GitLab Pages deployment support, and the initial frontend test layer are also implemented outside the route-ticket sequence.
 
 ## Ticket 1: Project Scaffold
 
@@ -237,12 +240,12 @@ Verification:
 
 ## Ticket 9: Rentee Flow Part 2
 
-Status: Not started
+Status: Done
 
-- [ ] Build `CarSearch`.
-- [ ] Hook `CarSearch` into `carInventoryService`.
-- [ ] Implement sorting and filtering behavior.
-- [ ] Show compatible and incompatible results where the intended UX needs them.
+- [x] Build `CarSearch`.
+- [x] Hook `CarSearch` into `carInventoryService`.
+- [x] Implement sorting and filtering behavior.
+- [x] Show compatible and incompatible results where the intended UX needs them.
 
 Suggested commits:
 
@@ -252,18 +255,18 @@ Suggested commits:
 
 Verification:
 
-- [ ] Search results render from service data.
-- [ ] Filters change results.
-- [ ] No broken loading or empty states.
+- [x] Search results render from service data.
+- [x] Filters change results.
+- [x] No broken loading or empty states.
 
 ## Ticket 10: Rentee Flow Part 3
 
-Status: Not started
+Status: Done
 
-- [ ] Build `CarDetails`.
-- [ ] Build `RenteeTrips`.
-- [ ] Implement the flow from search to a specific car.
-- [ ] Confirm trip-related views use mock data consistently.
+- [x] Build `CarDetails`.
+- [x] Build `RenteeTrips`.
+- [x] Implement the flow from search to a specific car.
+- [x] Confirm trip-related views use mock data consistently.
 
 Suggested commits:
 
@@ -272,9 +275,9 @@ Suggested commits:
 
 Verification:
 
-- [ ] Car detail route loads by ID.
-- [ ] Detail page shows the expected car data.
-- [ ] Trips page renders without backend integration.
+- [x] Car detail route loads by ID.
+- [x] Detail page shows the expected car data.
+- [x] Trips page renders without backend integration.
 
 ## Ticket 11: Renter Flow Part 1
 

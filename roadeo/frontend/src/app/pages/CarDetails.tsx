@@ -1,8 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, SyntheticEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import type { DateRange } from 'react-day-picker';
-import { flushSync } from 'react-dom';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -25,11 +24,11 @@ import {
 } from 'lucide-react';
 import { gsap } from 'gsap';
 import { toast } from 'sonner';
-//import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../components/ui/accordion';
-//import { Calendar as AvailabilityCalendar } from '../components/ui/calendar';
-//import { useAuth } from '../context/AuthContext';
-//import type { CargoPreset } from '../types';
-//import { CARGO_CONFIDENCE_TEXT, cargoPresetLabel, evaluateCargoFit } from '../utils/cargoFit';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../components/ui/accordion';
+import { Calendar as AvailabilityCalendar } from '../components/ui/calendar';
+import { useAuth } from '../context/authShared';
+import type { CargoPreset } from '../types';
+import { CARGO_CONFIDENCE_TEXT, cargoPresetLabel, evaluateCargoFit } from '../utils/cargoFit';
 import {
   deriveInventoryTraits,
   getFallbackImage,
@@ -37,16 +36,16 @@ import {
   type TravelZone,
   zoneRank,
 } from '../services/carInventoryService';
-// import {
-//   getCarById,
-//   getConversations,
-//   getConversationMessages,
-//   getOrCreateConversationId,
-//   saveCar,
-//   saveBooking,
-//   saveMessage,
-// } from '../utils/mockData';
-// import type { Booking, Car as CarType, Message } from '../types';
+import {
+  getCarById,
+  getConversations,
+  getConversationMessages,
+  getOrCreateConversationId,
+  saveCar,
+  saveBooking,
+  saveMessage,
+} from '../utils/mockData';
+import type { Booking, Car as CarType, Message } from '../types';
 
 const NOISE_TEXTURE = `url("data:image/svg+xml,${encodeURIComponent(
   "<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/></filter><rect width='180' height='180' filter='url(%23n)'/></svg>"
@@ -244,30 +243,29 @@ export function CarDetails() {
   const [isLoading, setIsLoading] = useState(true);
   const [car, setCar] = useState<CarType | null>(null);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
-  const [trackedCarId, setTrackedCarId] = useState<string | undefined>(car?.id);
-  if (car?.id !== trackedCarId) {
-    setTrackedCarId(car?.id);
-    setActiveImageIndex(0);
-  }
-  const [fromDate, setFromDate] = useState(() => tripContext.from || '');
-  const [toDate, setToDate] = useState(() => tripContext.to || '');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
   const [bookingNote, setBookingNote] = useState('');
   const [isSaved, setIsSaved] = useState(false);
   const [calendarMonths, setCalendarMonths] = useState(1);
   const [isOwnerAvailabilityMinimized, setIsOwnerAvailabilityMinimized] = useState(false);
 
-  // const tripContext = useMemo(() => buildTripContext(searchParams), [searchParams]);
-  // const queryString = searchParams.toString();
-  // const isOwnerRoute = location.pathname.startsWith('/renter/');
-  // const renterBackHref = queryString ? `/rentee/search?${queryString}` : '/rentee/search';
-  // const backToSearchHref = isOwnerRoute ? '/renter/listings' : renterBackHref;
- // const editTripHref = queryString ? `/rentee/trip-details?${queryString}` : '/rentee/trip-details';
+  const tripContext = useMemo(() => buildTripContext(searchParams), [searchParams]);
+  const queryString = searchParams.toString();
+  const isOwnerRoute = location.pathname.startsWith('/renter/');
+  const renterBackHref = queryString ? `/rentee/search?${queryString}` : '/rentee/search';
+  const backToSearchHref = isOwnerRoute ? '/renter/listings' : renterBackHref;
+  const editTripHref = queryString ? `/rentee/trip-details?${queryString}` : '/rentee/trip-details';
 
   useEffect(() => {
     let mounted = true;
+    Promise.resolve().then(() => {
+      if (mounted) {
+        setIsLoading(true);
+      }
+    });
     const timer = window.setTimeout(() => {
       if (!mounted) return;
-      setIsLoading(true);
       if (!id) {
         setCar(null);
         setIsLoading(false);
@@ -283,28 +281,20 @@ export function CarDetails() {
     };
   }, [id]);
 
-  // useEffect(() => {
-  //   flushSync(() => {
-  //     setFromDate(tripContext.from || '');
-  //     setToDate(tripContext.to || '');
-  //   });
-  // }, [tripContext.from, tripContext.to]);
-  
+  useEffect(() => {
+    Promise.resolve().then(() => {
+      setFromDate(tripContext.from || '');
+      setToDate(tripContext.to || '');
+    });
+  }, [tripContext.from, tripContext.to]);
+
 
   useEffect(() => {
-    flushSync(() => {
-      setActiveImageIndex(0);
-    });
+    Promise.resolve().then(() => setActiveImageIndex(0));
   }, [car?.id]);
 
-  // useLayoutEffect(() => {
-  //   setActiveImageIndex(false);
-  // }, [car?.id]);
-
   useEffect(() => {
-    flushSync(() => {
-      setIsOwnerAvailabilityMinimized(false);
-    });
+    Promise.resolve().then(() => setIsOwnerAvailabilityMinimized(false));
   }, [car?.id, isOwnerRoute]);
 
   useEffect(() => {
@@ -338,11 +328,9 @@ export function CarDetails() {
 
   useEffect(() => {
     if (activeImageIndex > galleryImages.length - 1) {
-      flushSync(() => setActiveImageIndex(0));
+      Promise.resolve().then(() => setActiveImageIndex(0));
     }
   }, [activeImageIndex, galleryImages.length]);
-
-  const safeActiveIndex = activeImageIndex >= galleryImages.length ? 0 : activeImageIndex;
 
   useEffect(() => {
     heroImageFallbackAttemptRef.current = 0;
@@ -482,7 +470,7 @@ export function CarDetails() {
 
     const url = window.location.href;
     try {
-      if ('share' in navigator) {
+      if (typeof navigator.share === 'function') {
         await navigator.share({
           title: `${car.year} ${car.make} ${car.model}`,
           text: `Check out this listing on Roadeo`,
@@ -491,7 +479,7 @@ export function CarDetails() {
         return;
       }
 
-      if ('clipboard' in navigator) {
+      if (navigator.clipboard) {
         await navigator.clipboard.writeText(url);
         toast.success('Link copied to clipboard.');
       }
