@@ -293,7 +293,7 @@ export function RenteeTrips() {
     if (!user?.name) return 'RT';
     const parts = user.name.split(' ').filter(Boolean).slice(0, 2);
     return parts.map((part) => part[0].toUpperCase()).join('');
-  }, [user?]);
+  }, [user]);
 
   const handleLogout = () => {
     logout();

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, SyntheticEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import type { DateRange } from 'react-day-picker';
+import { flushSync } from 'react-dom';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -277,21 +278,28 @@ export function CarDetails() {
     };
   }, [id]);
 
-  useLayoutEffect(() => {
-    setFromDate(tripContext.from || '');
-    setToDate(tripContext.to || '');
+  useEffect(() => {
+    flushSync(() => {
+      setFromDate(tripContext.from || '');
+      setToDate(tripContext.to || '');
+    });
   }, [tripContext.from, tripContext.to]);
+  
 
   useEffect(() => {
-    setActiveImageIndex(0);
+    flushSync(() => {
+      setActiveImageIndex(0);
+    });
   }, [car?.id]);
 
   useLayoutEffect(() => {
     setActiveImageIndex(false);
   }, [car?.id]);
 
-  useLayoutEffect(() => {
-    setIsOwnerAvailabilityMinimized(false);
+  useEffect(() => {
+    flushSync(() => {
+      setIsOwnerAvailabilityMinimized(false);
+    });
   }, [car?.id, isOwnerRoute]);
 
   useEffect(() => {
@@ -323,11 +331,11 @@ export function CarDetails() {
   }, [car]);
   const hasMultipleImages = galleryImages.length > 1;
 
-  // useEffect(() => {
-  //   if (activeImageIndex > galleryImages.length - 1) {
-  //     setActiveImageIndex(0);
-  //   }
-  // }, [activeImageIndex, galleryImages.length]);
+  useEffect(() => {
+    if (activeImageIndex > galleryImages.length - 1) {
+      flushSync(() => setActiveImageIndex(0));
+    }
+  }, [activeImageIndex, galleryImages.length]);
 
   const safeActiveIndex = activeImageIndex >= galleryImages.length ? 0 : activeImageIndex;
 
