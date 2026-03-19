@@ -4,7 +4,7 @@ This plan is a flexible three-week roadmap for rebuilding the frontend in steady
 
 ## Goal
 
-Build the frontend from scratch in a new folder, using the intended product behavior and route set as guidance, while showing steady, legitimate progress through small commits across three weeks.
+Build the frontend using the intended product behavior and route set as guidance, while showing steady, legitimate progress through small works across all members.
 
 ## Constraints
 
@@ -34,8 +34,8 @@ This plan is currently aligned with `docs/IMPLEMENTATION_TRACKER.md`.
 - Ticket 10 completion state: `CarDetails` and `RenteeTrips` are implemented, with booking and messaging flows connected to mock/local state.
 - Note: `Ticket 11` (`RenterDashboard` and `RenterListings`) is also already implemented out of the original sequence.
 - Note: `Ticket 12` (`NewListing` and `RenterBookings`) is implemented, including shared create/edit listing behavior and local mock-data persistence.
-- Note: `Ticket 13` is partially started because `Inbox` is implemented, while `UnifiedProfile` is still a placeholder route.
-- Note: frontend GitLab CI/CD, GitLab Pages deployment support, and the initial frontend test layer are also implemented outside the route-ticket sequence.
+- Note: `Ticket 13` is partially started because `Inbox` is implemented, while `UnifiedProfile` is the only remaining placeholder-backed route page.
+- Note: frontend GitLab CI/CD, GitLab Pages deployment support, the initial frontend test layer, and frontend-only Docker support are implemented outside the route-ticket sequence.
 
 ## Ticket 1: Project Scaffold
 
@@ -458,6 +458,8 @@ Status: In progress
 - [x] Update the new project's README with setup and run instructions.
 - [x] Document that the app is frontend-only and Postgres integration is still pending.
 - [x] Add a repo-safe GitLab CI/CD document for the frontend build and deployment path.
+- [x] Add a repo-safe Docker document and local frontend compose setup.
+- [x] Keep the CI/CD docs in sync with the current `frontend:lint`, `frontend:test`, `frontend:build`, and `pages` pipeline.
 - [ ] Write a brief progress summary for yourself so your week-to-week work is easy to explain.
 - [ ] Clean up naming, comments, and obvious technical debt that hurts readability.
 

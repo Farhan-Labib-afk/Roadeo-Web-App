@@ -7,13 +7,22 @@ This document describes the current GitLab CI/CD setup for the frontend in `road
 - frontend only
 - Vite + React + TypeScript
 - static deployment through GitLab Pages
-- no backend, Docker, or Postgres jobs yet
+- local Docker support exists for frontend runtime
+- no backend, Docker CI jobs, or Postgres jobs yet
 
-That separation is intentional. Backend, database, and container CI/CD should be added later when those parts of the system exist.
+That separation is intentional. Backend, database, and container CI/CD should be added later when those parts of the system exist. The current Docker setup is for local/frontend runtime only and does not change the GitLab Pages deployment path.
+
+For the container handoff boundary, see `docs/CONTAINER_SCOPE_AND_HANDOFF.md`.
 
 ## Pipeline Overview
 
 The root pipeline lives in `.gitlab-ci.yml`.
+
+Implementation details:
+
+- Node `20` runner image
+- npm cache rooted at `roadeo/frontend/.npm`
+- all frontend jobs run from `roadeo/frontend` with `npm ci`
 
 Current stages:
 
@@ -35,6 +44,7 @@ The pipeline is scoped to frontend work for now.
 - Pushes to `main` run validation and deployment.
 - Duplicate branch pipelines are suppressed when the branch already has an open merge request.
 - Frontend jobs only run when `.gitlab-ci.yml` or files under `roadeo/frontend` change.
+- The `pages` job deploys only from the default branch and publishes the root `public/` artifact required by GitLab Pages.
 
 ## Validation Jobs
 
@@ -48,7 +58,7 @@ The pipeline is scoped to frontend work for now.
 
 - runs `npm run test`
 - uses the current small Vitest suite
-- currently covers the disabled-auth login flow and its role-based navigation path
+- currently covers login-page rendering, the disabled-auth login flow, and its role-based navigation path
 - is intentionally narrow so it protects stable behavior without creating brittle UI tests
 
 ### `frontend:build`
@@ -126,8 +136,17 @@ Main CI/CD files:
 - `roadeo/frontend/vite.config.ts`
 - `roadeo/frontend/src/app/routes.tsx`
 - `roadeo/frontend/src/app/routerBase.ts`
+- `roadeo/frontend/src/test/setup.ts`
+- `roadeo/frontend/src/app/pages/auth/LoginPage.test.tsx`
 - `roadeo/frontend/scripts/prepare-pages.mjs`
 - `roadeo/frontend/README.md`
+
+Related local runtime files:
+
+- `compose.yaml`
+- `roadeo/frontend/Dockerfile`
+- `roadeo/frontend/docker/nginx.conf`
+- `roadeo/docs/FRONTEND_DOCKER.md`
 
 ## Out Of Scope For Now
 

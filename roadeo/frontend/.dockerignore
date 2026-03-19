@@ -1,0 +1,8 @@
+node_modules
+dist
+.npm
+.git
+.gitignore
+Dockerfile
+vite-dev.log
+coverage
