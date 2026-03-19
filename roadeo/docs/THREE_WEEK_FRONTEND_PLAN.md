@@ -27,12 +27,13 @@ Build the frontend from scratch in a new folder, using the intended product beha
 
 This plan is currently aligned with `docs/IMPLEMENTATION_TRACKER.md`.
 
-- Completed tickets: `11 / 21`
-- Current focus: `Ticket 12 - Renter Flow Part 2`
+- Completed tickets: `12 / 21`
+- Current focus: `Ticket 13 - Shared Utility Pages and Reusable Components`
 - Ticket 8 completion state: `RenteeDashboard`, `TripDetailsFilters`, and the trip-details-to-search handoff are implemented.
 - Ticket 9 completion state: `CarSearch` is implemented with inventory querying, filter chips, sort controls, and compatible/incompatible result handling.
 - Ticket 10 completion state: `CarDetails` and `RenteeTrips` are implemented, with booking and messaging flows connected to mock/local state.
 - Note: `Ticket 11` (`RenterDashboard` and `RenterListings`) is also already implemented out of the original sequence.
+- Note: `Ticket 12` (`NewListing` and `RenterBookings`) is implemented, including shared create/edit listing behavior and local mock-data persistence.
 - Note: `Ticket 13` is partially started because `Inbox` is implemented, while `UnifiedProfile` is still a placeholder route.
 - Note: frontend GitLab CI/CD, GitLab Pages deployment support, and the initial frontend test layer are also implemented outside the route-ticket sequence.
 
@@ -303,12 +304,12 @@ Verification:
 
 ## Ticket 12: Renter Flow Part 2
 
-Status: Not started
+Status: Done
 
-- [ ] Build `NewListing`.
-- [ ] Support both create and edit behavior in the same page.
-- [ ] Build `RenterBookings`.
-- [ ] Persist listing changes in local state or `localStorage`.
+- [x] Build `NewListing`.
+- [x] Support both create and edit behavior in the same page.
+- [x] Build `RenterBookings`.
+- [x] Persist listing changes in local state or `localStorage`.
 
 Suggested commits:
 
@@ -318,20 +319,22 @@ Suggested commits:
 
 Verification:
 
-- [ ] New listings can be created.
-- [ ] Existing listings can be edited.
-- [ ] Listings page reflects saved changes.
-- [ ] Bookings page renders without missing data errors.
+- [x] New listings can be created.
+- [x] Existing listings can be edited.
+- [x] Listings page reflects saved changes.
+- [x] Bookings page renders without missing data errors.
 
 ## Ticket 13: Shared Utility Pages and Reusable Components
 
-Status: Not started
+Status: In progress
 
-- [ ] Build `Inbox`.
+- [x] Build `Inbox`.
 - [ ] Build `UnifiedProfile`.
 - [ ] Create only the shared components actually needed by completed pages.
 - [ ] Reuse UI primitives from `src/app/components/ui` as needed instead of adding everything blindly.
 - [ ] Clean up duplicate logic by moving it into shared components where it clearly helps.
+
+Current note: `Inbox` is implemented and routed for both renter and rentee message views. `UnifiedProfile` and the broader shared-component cleanup are still pending.
 
 Suggested commits:
 
