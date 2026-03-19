@@ -10,9 +10,9 @@ Current scope:
 
 Current implementation status:
 
-- completed route groups: public entry, rentee flow part 1, renter flow part 1
-- partially started beyond the original order: shared messaging (`Inbox`)
-- remaining placeholder routes: `CarSearch`, `CarDetails`, `RenteeTrips`, `NewListing`, `RenterBookings`, `UnifiedProfile`
+- completed route groups: public entry, full rentee flow through trips, renter flow through listings and bookings
+- partially started beyond the original order: shared utility work (`Inbox` complete, `UnifiedProfile` pending)
+- remaining placeholder routes: `UnifiedProfile`
 - frontend CI currently enforces `lint`, `test`, and `build`, with GitLab Pages deployment from `main`
 
 ## Requirements
