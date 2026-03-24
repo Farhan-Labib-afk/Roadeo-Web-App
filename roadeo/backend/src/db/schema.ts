@@ -1,4 +1,4 @@
-import { pgTable, text, boolean, integer, numeric, timestamp, jsonb } from 'drizzle-orm/pg-core';
+import { pgTable, text, boolean, integer, numeric, timestamp, jsonb, unique } from 'drizzle-orm/pg-core';
 
 // 1. Users
 export const users = pgTable('users', {
@@ -14,10 +14,14 @@ export const users = pgTable('users', {
 // 2. User profiles
 export const userProfiles = pgTable('user_profiles', {
   userId: text('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  avatarUrl: text('avatar_url'),
+  bio: text('bio').notNull().default(''),
   location: text('location').notNull().default('Calgary, AB'),
   emailVerified: boolean('email_verified').notNull().default(true),
   phoneVerified: boolean('phone_verified').notNull().default(false),
   idVerified: boolean('id_verified').notNull().default(false),
+  ratingAvg: numeric('rating_avg', { precision: 3, scale: 2 }).notNull().default('0.00'),
+  ratingCount: integer('rating_count').notNull().default(0),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -95,7 +99,9 @@ export const conversations = pgTable('conversations', {
   renteeId: text('rentee_id').notNull().references(() => users.id),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-});
+}, (table) => ({
+  uniqueParticipants: unique('uq_convo_participants').on(table.carId, table.renterId, table.renteeId),
+}));
 
 // 7. Messages
 export const messages = pgTable('messages', {
