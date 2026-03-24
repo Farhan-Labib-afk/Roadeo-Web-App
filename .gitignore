@@ -10,3 +10,11 @@ roadeo-backend-implementation.md
 # Local-only directories
 .claude/
 project info/
+
+# Environment files with secrets
+.env
+roadeo/backend/.env
+
+# Build output
+roadeo/backend/dist/
+roadeo/backend/node_modules/
