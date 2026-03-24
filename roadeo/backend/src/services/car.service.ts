@@ -1,0 +1,319 @@
+import { eq, and, sql } from 'drizzle-orm';
+import { db } from '../config/database.js';
+import { cars, users, userProfiles } from '../db/schema.js';
+import { AppError } from '../middleware/errorHandler.js';
+
+/**
+ * Get all cars owned by a specific user (for the owner's listing management page).
+ */
+export async function getOwnerCars(ownerId: string) {
+  return db.select()
+    .from(cars)
+    .where(eq(cars.ownerId, ownerId))
+    .orderBy(sql`${cars.createdAt} DESC`);
+}
+
+/**
+ * Get a single car by ID with owner information.
+ * Used for the car detail page.
+ */
+export async function getCarById(carId: string) {
+  const result = await db.select({
+    car: cars,
+    ownerName: users.name,
+    ownerLocation: userProfiles.location,
+    ownerRatingAvg: userProfiles.ratingAvg,
+    ownerRatingCount: userProfiles.ratingCount,
+    ownerCreatedAt: users.createdAt,
+  })
+    .from(cars)
+    .innerJoin(users, eq(cars.ownerId, users.id))
+    .leftJoin(userProfiles, eq(cars.ownerId, userProfiles.userId))
+    .where(eq(cars.id, carId))
+    .limit(1);
+
+  if (result.length === 0) {
+    throw new AppError(404, 'NOT_FOUND', 'Car listing not found');
+  }
+
+  const { car, ownerName, ownerLocation, ownerRatingAvg, ownerRatingCount, ownerCreatedAt } = result[0];
+
+  return {
+    ...car,
+    owner: {
+      id: car.ownerId,
+      name: ownerName,
+      location: ownerLocation,
+      ratingAvg: ownerRatingAvg,
+      ratingCount: ownerRatingCount,
+      memberSince: ownerCreatedAt,
+    },
+  };
+}
+
+/**
+ * Create a new car listing. Only renters (car owners) can create listings.
+ */
+export async function createCar(ownerId: string, ownerName: string, data: {
+  make: string;
+  model: string;
+  year: number;
+  imageUrl: string;
+  imageUrls?: string[];
+  pricePerDay: string;
+  location: string;
+  city: string;
+  transmission: string;
+  fuelType: string;
+  seats: number;
+  driverOption?: string;
+  cargoVolumeL?: number;
+  trunkDepthCm?: number;
+  trunkWidthCm?: number;
+  trunkHeightCm?: number;
+  seatsFoldFlat?: boolean;
+  description: string;
+  features?: string[];
+}) {
+  const carId = `car_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+  const result = await db.insert(cars).values({
+    id: carId,
+    ownerId,
+    ownerNameSnapshot: ownerName,
+    make: data.make,
+    model: data.model,
+    year: data.year,
+    imageUrl: data.imageUrl,
+    imageUrls: data.imageUrls || [],
+    pricePerDay: data.pricePerDay,
+    location: data.location,
+    city: data.city,
+    transmission: data.transmission,
+    fuelType: data.fuelType,
+    seats: data.seats,
+    driverOption: data.driverOption || null,
+    cargoVolumeL: data.cargoVolumeL || 0,
+    trunkDepthCm: data.trunkDepthCm || 0,
+    trunkWidthCm: data.trunkWidthCm || 0,
+    trunkHeightCm: data.trunkHeightCm || 0,
+    seatsFoldFlat: data.seatsFoldFlat || false,
+    description: data.description,
+    features: data.features || [],
+  }).returning();
+
+  return result[0];
+}
+
+/**
+ * Update an existing car listing. Only the owner can update their own listings.
+ */
+export async function updateCar(carId: string, ownerId: string, data: {
+  make?: string;
+  model?: string;
+  year?: number;
+  imageUrl?: string;
+  imageUrls?: string[];
+  pricePerDay?: string;
+  location?: string;
+  city?: string;
+  transmission?: string;
+  fuelType?: string;
+  seats?: number;
+  driverOption?: string;
+  cargoVolumeL?: number;
+  trunkDepthCm?: number;
+  trunkWidthCm?: number;
+  trunkHeightCm?: number;
+  seatsFoldFlat?: boolean;
+  description?: string;
+  available?: boolean;
+  features?: string[];
+}) {
+  // Verify ownership first
+  const existing = await db.select({ ownerId: cars.ownerId })
+    .from(cars)
+    .where(eq(cars.id, carId))
+    .limit(1);
+
+  if (existing.length === 0) {
+    throw new AppError(404, 'NOT_FOUND', 'Car listing not found');
+  }
+
+  if (existing[0].ownerId !== ownerId) {
+    throw new AppError(403, 'NOT_OWNER', 'You can only update your own listings');
+  }
+
+  const updates: Record<string, unknown> = { updatedAt: new Date() };
+
+  if (data.make !== undefined) updates.make = data.make;
+  if (data.model !== undefined) updates.model = data.model;
+  if (data.year !== undefined) updates.year = data.year;
+  if (data.imageUrl !== undefined) updates.imageUrl = data.imageUrl;
+  if (data.imageUrls !== undefined) updates.imageUrls = data.imageUrls;
+  if (data.pricePerDay !== undefined) updates.pricePerDay = data.pricePerDay;
+  if (data.location !== undefined) updates.location = data.location;
+  if (data.city !== undefined) updates.city = data.city;
+  if (data.transmission !== undefined) updates.transmission = data.transmission;
+  if (data.fuelType !== undefined) updates.fuelType = data.fuelType;
+  if (data.seats !== undefined) updates.seats = data.seats;
+  if (data.driverOption !== undefined) updates.driverOption = data.driverOption;
+  if (data.cargoVolumeL !== undefined) updates.cargoVolumeL = data.cargoVolumeL;
+  if (data.trunkDepthCm !== undefined) updates.trunkDepthCm = data.trunkDepthCm;
+  if (data.trunkWidthCm !== undefined) updates.trunkWidthCm = data.trunkWidthCm;
+  if (data.trunkHeightCm !== undefined) updates.trunkHeightCm = data.trunkHeightCm;
+  if (data.seatsFoldFlat !== undefined) updates.seatsFoldFlat = data.seatsFoldFlat;
+  if (data.description !== undefined) updates.description = data.description;
+  if (data.available !== undefined) updates.available = data.available;
+  if (data.features !== undefined) updates.features = data.features;
+
+  const result = await db.update(cars)
+    .set(updates)
+    .where(eq(cars.id, carId))
+    .returning();
+
+  return result[0];
+}
+
+/**
+ * Delete a car listing. Only the owner can delete their own listings.
+ */
+export async function deleteCar(carId: string, ownerId: string) {
+  const existing = await db.select({ ownerId: cars.ownerId })
+    .from(cars)
+    .where(eq(cars.id, carId))
+    .limit(1);
+
+  if (existing.length === 0) {
+    throw new AppError(404, 'NOT_FOUND', 'Car listing not found');
+  }
+
+  if (existing[0].ownerId !== ownerId) {
+    throw new AppError(403, 'NOT_OWNER', 'You can only delete your own listings');
+  }
+
+  await db.delete(cars).where(eq(cars.id, carId));
+  return { deleted: true };
+}
+
+/**
+ * Search cars with filters. Used by the inventory/search endpoints.
+ *
+ * Supports filtering by: city, price range, transmission, fuel type,
+ * seats, availability, driver option, and cargo volume.
+ * Results are sorted by the specified field or by creation date (newest first).
+ */
+export async function searchCars(filters: {
+  city?: string;
+  minPrice?: number;
+  maxPrice?: number;
+  transmission?: string;
+  fuelType?: string;
+  minSeats?: number;
+  driverMode?: string;
+  minCargoVolumeL?: number;
+  available?: boolean;
+  sort?: string;
+  limit?: number;
+  offset?: number;
+}) {
+  const conditions = [];
+
+  // Only show available cars by default (unless explicitly requesting all)
+  if (filters.available !== false) {
+    conditions.push(eq(cars.available, true));
+  }
+
+  if (filters.city) {
+    conditions.push(sql`LOWER(${cars.city}) = LOWER(${filters.city})`);
+  }
+
+  if (filters.minPrice !== undefined) {
+    conditions.push(sql`${cars.pricePerDay} >= ${filters.minPrice}`);
+  }
+
+  if (filters.maxPrice !== undefined) {
+    conditions.push(sql`${cars.pricePerDay} <= ${filters.maxPrice}`);
+  }
+
+  if (filters.transmission) {
+    conditions.push(eq(cars.transmission, filters.transmission));
+  }
+
+  if (filters.fuelType) {
+    conditions.push(eq(cars.fuelType, filters.fuelType));
+  }
+
+  if (filters.minSeats !== undefined) {
+    conditions.push(sql`${cars.seats} >= ${filters.minSeats}`);
+  }
+
+  if (filters.driverMode) {
+    conditions.push(sql`${cars.driverOption} = ${filters.driverMode} OR ${cars.driverOption} = 'both'`);
+  }
+
+  if (filters.minCargoVolumeL !== undefined) {
+    conditions.push(sql`${cars.cargoVolumeL} >= ${filters.minCargoVolumeL}`);
+  }
+
+  // Build the sort clause
+  let orderClause;
+  switch (filters.sort) {
+    case 'price_asc':
+      orderClause = sql`${cars.pricePerDay} ASC`;
+      break;
+    case 'price_desc':
+      orderClause = sql`${cars.pricePerDay} DESC`;
+      break;
+    case 'newest':
+      orderClause = sql`${cars.createdAt} DESC`;
+      break;
+    case 'seats_desc':
+      orderClause = sql`${cars.seats} DESC`;
+      break;
+    default:
+      orderClause = sql`${cars.createdAt} DESC`;
+  }
+
+  const limit = Math.min(filters.limit || 20, 50);
+  const offset = filters.offset || 0;
+
+  // Query with owner info joined
+  const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+
+  const results = await db.select({
+    car: cars,
+    ownerName: users.name,
+    ownerRatingAvg: userProfiles.ratingAvg,
+    ownerRatingCount: userProfiles.ratingCount,
+  })
+    .from(cars)
+    .innerJoin(users, eq(cars.ownerId, users.id))
+    .leftJoin(userProfiles, eq(cars.ownerId, userProfiles.userId))
+    .where(whereClause)
+    .orderBy(orderClause)
+    .limit(limit)
+    .offset(offset);
+
+  // Get total count for pagination
+  const countResult = await db.select({ count: sql<number>`count(*)::int` })
+    .from(cars)
+    .where(whereClause);
+
+  const total = countResult[0]?.count || 0;
+
+  return {
+    cars: results.map(({ car, ownerName, ownerRatingAvg, ownerRatingCount }) => ({
+      ...car,
+      ownerName,
+      ownerRatingAvg,
+      ownerRatingCount,
+    })),
+    pagination: {
+      total,
+      limit,
+      offset,
+      hasMore: offset + limit < total,
+    },
+  };
+}

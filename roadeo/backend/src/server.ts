@@ -8,6 +8,8 @@ import { generalLimiter } from './middleware/rateLimiter.js';
 import healthRouter from './routes/health.js';
 import authRouter from './routes/auth.js';
 import usersRouter from './routes/users.js';
+import carsRouter from './routes/cars.js';
+import inventoryRouter from './routes/inventory.js';
 
 const app = express();
 
@@ -36,6 +38,8 @@ app.use('/api', generalLimiter);
 app.use('/api', healthRouter);
 app.use('/api', authRouter);
 app.use('/api', usersRouter);
+app.use('/api', carsRouter);
+app.use('/api', inventoryRouter);
 
 // Global error handler — must be registered last
 app.use(errorHandler);

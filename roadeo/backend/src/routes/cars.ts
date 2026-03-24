@@ -1,0 +1,132 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { validate, validateParams } from '../middleware/validate.js';
+import { authenticate, requireRole } from '../middleware/auth.js';
+import { getOwnerCars, getCarById, createCar, updateCar, deleteCar } from '../services/car.service.js';
+
+const router = Router();
+
+// Validation schemas
+const carIdParamSchema = z.object({
+  id: z.string().min(1, 'Car ID is required'),
+});
+
+const createCarSchema = z.object({
+  make: z.string().min(1, 'Make is required').max(50),
+  model: z.string().min(1, 'Model is required').max(50),
+  year: z.number().int().min(1990).max(2030),
+  imageUrl: z.string().url('Image URL must be a valid URL'),
+  imageUrls: z.array(z.string().url()).optional(),
+  pricePerDay: z.string().regex(/^\d+(\.\d{1,2})?$/, 'Price must be a valid decimal number'),
+  location: z.string().min(1, 'Location is required').max(200),
+  city: z.string().min(1, 'City is required').max(100),
+  transmission: z.enum(['automatic', 'manual']),
+  fuelType: z.enum(['petrol', 'diesel', 'electric', 'hybrid']),
+  seats: z.number().int().min(1).max(12),
+  driverOption: z.enum(['with', 'without', 'both']).optional(),
+  cargoVolumeL: z.number().int().min(0).optional(),
+  trunkDepthCm: z.number().int().min(0).optional(),
+  trunkWidthCm: z.number().int().min(0).optional(),
+  trunkHeightCm: z.number().int().min(0).optional(),
+  seatsFoldFlat: z.boolean().optional(),
+  description: z.string().min(10, 'Description must be at least 10 characters').max(1000),
+  features: z.array(z.string()).optional(),
+});
+
+const updateCarSchema = z.object({
+  make: z.string().min(1).max(50).optional(),
+  model: z.string().min(1).max(50).optional(),
+  year: z.number().int().min(1990).max(2030).optional(),
+  imageUrl: z.string().url().optional(),
+  imageUrls: z.array(z.string().url()).optional(),
+  pricePerDay: z.string().regex(/^\d+(\.\d{1,2})?$/).optional(),
+  location: z.string().min(1).max(200).optional(),
+  city: z.string().min(1).max(100).optional(),
+  transmission: z.enum(['automatic', 'manual']).optional(),
+  fuelType: z.enum(['petrol', 'diesel', 'electric', 'hybrid']).optional(),
+  seats: z.number().int().min(1).max(12).optional(),
+  driverOption: z.enum(['with', 'without', 'both']).nullable().optional(),
+  cargoVolumeL: z.number().int().min(0).optional(),
+  trunkDepthCm: z.number().int().min(0).optional(),
+  trunkWidthCm: z.number().int().min(0).optional(),
+  trunkHeightCm: z.number().int().min(0).optional(),
+  seatsFoldFlat: z.boolean().optional(),
+  description: z.string().min(10).max(1000).optional(),
+  available: z.boolean().optional(),
+  features: z.array(z.string()).optional(),
+}).refine((data) => Object.keys(data).length > 0, {
+  message: 'At least one field must be provided to update',
+});
+
+/**
+ * GET /api/cars
+ *
+ * Get all cars owned by the authenticated user.
+ * Used by the RenterListings page for managing own listings.
+ */
+router.get('/cars', authenticate, async (req, res, next) => {
+  try {
+    const carList = await getOwnerCars(req.user!.userId);
+    res.status(200).json({ cars: carList });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * GET /api/cars/:id
+ *
+ * Get a single car listing with full details and owner info.
+ */
+router.get('/cars/:id', authenticate, validateParams(carIdParamSchema), async (req, res, next) => {
+  try {
+    const car = await getCarById(req.params.id);
+    res.status(200).json(car);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/cars
+ *
+ * Create a new car listing. Only users with the 'renter' role can list cars.
+ */
+router.post('/cars', authenticate, requireRole('renter', 'admin'), validate(createCarSchema), async (req, res, next) => {
+  try {
+    const car = await createCar(req.user!.userId, req.body.ownerName || 'Owner', req.body);
+    res.status(201).json(car);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * PATCH /api/cars/:id
+ *
+ * Update an existing car listing. Only the owner can update their listing.
+ */
+router.patch('/cars/:id', authenticate, requireRole('renter', 'admin'), validateParams(carIdParamSchema), validate(updateCarSchema), async (req, res, next) => {
+  try {
+    const car = await updateCar(req.params.id, req.user!.userId, req.body);
+    res.status(200).json(car);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * DELETE /api/cars/:id
+ *
+ * Delete a car listing. Only the owner can delete their listing.
+ */
+router.delete('/cars/:id', authenticate, requireRole('renter', 'admin'), validateParams(carIdParamSchema), async (req, res, next) => {
+  try {
+    await deleteCar(req.params.id, req.user!.userId);
+    res.status(200).json({ message: 'Listing deleted successfully' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+export default router;
