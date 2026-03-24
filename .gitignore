@@ -1,0 +1,12 @@
+WORKLOG.md
+roadeo-backend-plan.tex
+roadeo-backend-plan.pdf
+roadeo-backend-implementation.md
+*.aux
+*.log
+*.out
+*.toc
+
+# Local-only directories
+.claude/
+project info/
