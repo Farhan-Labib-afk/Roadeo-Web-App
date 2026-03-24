@@ -7,6 +7,7 @@ import { requestLogger } from './middleware/requestLogger.js';
 import { generalLimiter } from './middleware/rateLimiter.js';
 import healthRouter from './routes/health.js';
 import authRouter from './routes/auth.js';
+import usersRouter from './routes/users.js';
 
 const app = express();
 
@@ -34,6 +35,7 @@ app.use('/api', generalLimiter);
 // Routes
 app.use('/api', healthRouter);
 app.use('/api', authRouter);
+app.use('/api', usersRouter);
 
 // Global error handler — must be registered last
 app.use(errorHandler);
