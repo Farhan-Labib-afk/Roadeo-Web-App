@@ -1,4 +1,38 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-roadeo_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-roadeo_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-roadeo}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-roadeo_user} -d ${POSTGRES_DB:-roadeo}"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./roadeo/backend
+      dockerfile: Dockerfile
+    ports:
+      - "${BACKEND_PORT:-4000}:4000"
+    environment:
+      PORT: "4000"
+      DATABASE_URL: postgres://${POSTGRES_USER:-roadeo_user}:${POSTGRES_PASSWORD:-roadeo_pass}@postgres:5432/${POSTGRES_DB:-roadeo}
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-in-production-min-32-chars}
+      NODE_ENV: ${NODE_ENV:-development}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:4173}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
   frontend:
     image: roadeo-frontend:local
     build:
@@ -8,4 +42,9 @@ services:
         VITE_BASE_PATH: ${VITE_BASE_PATH:-/}
     ports:
       - "${FRONTEND_PORT:-4173}:8080"
+    depends_on:
+      - backend
     restart: unless-stopped
+
+volumes:
+  pgdata:
