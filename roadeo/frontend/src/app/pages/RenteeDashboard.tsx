@@ -646,27 +646,27 @@ export function RenteeDashboard() {
             className="absolute inset-0 bg-cover bg-center"
             style={{
               backgroundImage:
-                'url("https://images.unsplash.com/photo-1668393618167-88d5b79649b9?q=80&w=1074&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D")',
+                'url("https://images.unsplash.com/photo-1668393618167-88d5b79649b9?q=80&w=2400&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D")',
             }}
           />
           <div className="absolute inset-0 bg-[#121417]/74 mix-blend-multiply" />
           <div className="absolute inset-0 bg-gradient-to-t from-[#121417] via-[#121417]/55 to-transparent" />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#121417]/90 via-[#121417]/38 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#121417]/90 via-[#121417]/40 to-transparent 2xl:via-[#121417]/50" />
           <div className="absolute inset-0 bg-[radial-gradient(circle_at_86%_12%,rgba(216,92,47,0.32),transparent_48%)]" />
 
-          <div className="relative mx-auto flex min-h-[100dvh] w-[min(94%,1200px)] items-end pb-20 pt-32 sm:pb-24">
-            <div className="grid w-full gap-8 lg:grid-cols-[1.08fr_0.92fr] lg:items-end">
+          <div className="relative mx-auto flex min-h-[100dvh] w-[min(94%,1440px)] items-end pb-20 pt-32 sm:pb-24 2xl:w-[min(90%,1600px)]">
+            <div className="grid w-full gap-8 lg:grid-cols-[1.1fr_0.9fr] lg:items-end lg:gap-12 xl:gap-16 2xl:gap-20">
               <div>
                 <p className="trip-hero-item mb-5 inline-flex rounded-full border border-white/24 bg-white/10 px-4 py-2 text-xs uppercase tracking-[0.15em] text-[#F4EFE8] backdrop-blur">
                   {greeting}, {displayName}
                 </p>
-                <h1 className="trip-hero-item text-4xl font-semibold leading-[0.95] text-[#F4EFE8] sm:text-5xl md:text-6xl">
+                <h1 className="trip-hero-item text-4xl font-semibold leading-[0.95] text-[#F4EFE8] sm:text-5xl md:text-6xl 2xl:text-7xl">
                   Your next ride,
                 </h1>
-                <p className="trip-hero-item mt-1 text-6xl italic leading-[0.88] text-[#D85C2F] sm:text-7xl md:text-8xl [font-family:'Cormorant_Garamond',serif]">
+                <p className="trip-hero-item mt-1 text-6xl italic leading-[0.88] text-[#D85C2F] sm:text-7xl md:text-8xl 2xl:text-9xl [font-family:'Cormorant_Garamond',serif]">
                   crafted nearby.
                 </p>
-                <p className="trip-hero-item mt-6 max-w-2xl text-base text-[#F4EFE8]/82 sm:text-lg">
+                <p className="trip-hero-item mt-6 max-w-2xl text-base text-[#F4EFE8]/82 sm:text-lg 2xl:text-xl">
                   Browse verified cars, send a request, and move when the owner approves.
                 </p>
 
@@ -693,7 +693,7 @@ export function RenteeDashboard() {
                 </div> */}
               </div>
 
-              <div className="trip-search-item rounded-[2.2rem] border border-white/30 bg-[#FFF7EF]/88 p-6 text-[#121417] shadow-[0_24px_70px_rgba(18,20,23,0.25)] backdrop-blur-xl sm:p-8">
+              <div className="trip-search-item max-w-lg rounded-[2.2rem] border border-white/30 bg-[#FFF7EF]/88 p-6 text-[#121417] shadow-[0_24px_70px_rgba(18,20,23,0.25)] backdrop-blur-xl sm:p-8 lg:ml-auto">
                 <p className="trip-search-item mb-2 text-xs uppercase tracking-[0.14em] text-[#2C2F33]/72">
                   Search cars
                 </p>
@@ -834,7 +834,7 @@ export function RenteeDashboard() {
         </section>
 
         <section id="available-nearby" className="px-4 py-24 sm:px-6">
-          <div className="mx-auto w-[min(100%,1200px)]">
+          <div className="mx-auto w-[min(100%,1200px)] 2xl:w-[min(100%,1440px)]">
             <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
               <div>
                 <p className="mb-3 text-xs uppercase tracking-[0.14em] text-[#2C2F33]/72">
@@ -894,7 +894,7 @@ export function RenteeDashboard() {
         </section>
 
         <section id="how-it-works" className="px-4 pb-24 pt-8 sm:px-6">
-          <div className="mx-auto w-[min(100%,1200px)]">
+          <div className="mx-auto w-[min(100%,1200px)] 2xl:w-[min(100%,1440px)]">
             <p className="mb-3 text-xs uppercase tracking-[0.14em] text-[#2C2F33]/72">How it works</p>
             <h2 className="max-w-2xl text-3xl font-semibold leading-tight sm:text-4xl">
               From search to pickup in a calm, simple flow
@@ -924,7 +924,7 @@ export function RenteeDashboard() {
         </section>
 
         <section id="safety-strip" className="px-4 pb-24 sm:px-6">
-          <div className="mx-auto w-[min(100%,1200px)] rounded-[2.4rem] bg-[#121417] px-6 py-8 text-[#F4EFE8] shadow-[0_24px_64px_rgba(18,20,23,0.3)] sm:px-8 sm:py-10">
+          <div className="mx-auto w-[min(100%,1200px)] 2xl:w-[min(100%,1440px)] rounded-[2.4rem] bg-[#121417] px-6 py-8 text-[#F4EFE8] shadow-[0_24px_64px_rgba(18,20,23,0.3)] sm:px-8 sm:py-10">
             <p className="text-xs uppercase tracking-[0.14em] text-[#F4EFE8]/66">Trust</p>
             <p className="mt-3 max-w-3xl text-2xl leading-tight sm:text-3xl">
               Verified owners. Clear rules. Support when you need it.
