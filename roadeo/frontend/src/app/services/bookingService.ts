@@ -14,6 +14,8 @@ export type BookingListFilters = {
   limit?: number;
 };
 
+export type BookingReadFilters = Omit<BookingListFilters, "role">;
+
 export type BookingRequestOptions = {
   token?: string;
   signal?: AbortSignal;
@@ -36,6 +38,15 @@ export type BookedDateRange = {
   endDate: string;
 };
 
+export type BookingListQuery = Record<string, string | number | boolean | undefined>;
+
+export type CreateBookingRequestBody = {
+  carId: string;
+  startDate: string;
+  endDate: string;
+  message?: string;
+};
+
 export type BookingServiceRequestOptions = BookingRequestOptions & {
   method?: "GET" | "POST" | "PATCH";
   body?: unknown;
@@ -52,6 +63,10 @@ type ApiErrorEnvelope = {
 
 type BookingsEnvelope = {
   bookings?: unknown;
+};
+
+type BookingEnvelope = {
+  booking?: unknown;
 };
 
 type BookedDatesEnvelope = {
@@ -148,7 +163,7 @@ function readBoolean(value: unknown, field: string): boolean {
   throw new Error(`Invalid booking payload: expected boolean for ${field}`);
 }
 
-function normalizeCar(value: unknown): Car | undefined {
+export function normalizeBookingCar(value: unknown): Car | undefined {
   const record = asRecord(value);
   if (!record) return undefined;
 
@@ -220,7 +235,7 @@ export function normalizeBooking(value: unknown): Booking {
   return {
     id: readString(record.id, "booking.id"),
     carId: readString(record.carId, "booking.carId"),
-    car: normalizeCar(record.car),
+    car: normalizeBookingCar(record.car),
     renteeId: readString(record.renteeId, "booking.renteeId"),
     renteeName,
     renteeEmail,
@@ -265,11 +280,27 @@ export function isUpcomingBooking(booking: Booking, now = new Date()): boolean {
   return booking.status === "approved" && new Date(booking.endDate).getTime() >= now.getTime();
 }
 
+export function buildBookingListQuery(filters: BookingListFilters = {}): BookingListQuery {
+  return {
+    role: filters.role,
+    status: filters.status,
+    carId: filters.carId,
+    upcomingOnly: filters.upcomingOnly,
+    page: filters.page,
+    limit: filters.limit,
+  };
+}
+
 function normalizeApiError(status: number, payload: unknown): BookingServiceError {
   const record = asRecord(payload) as ApiErrorEnvelope | null;
   const code = record?.error?.code ?? "REQUEST_FAILED";
   const message = record?.error?.message ?? `Request failed with status ${status}`;
   return new BookingServiceError(message, status, code, record?.error?.details);
+}
+
+function unwrapDataEnvelope(payload: unknown): unknown {
+  const record = asRecord(payload);
+  return record?.data !== undefined ? record.data : payload;
 }
 
 async function parseResponse(response: Response): Promise<unknown> {
@@ -317,26 +348,69 @@ function normalizeBookedDatesEnvelope(payload: unknown): BookedDateRange[] {
   return normalizeBookedDateRanges(payload);
 }
 
+export function normalizeBookingListResponse(payload: unknown): Booking[] {
+  return normalizeBookingsEnvelope(unwrapDataEnvelope(payload));
+}
+
+export function normalizeBookingDetailResponse(payload: unknown): Booking {
+  const unwrapped = unwrapDataEnvelope(payload);
+  const record = asRecord(unwrapped) as BookingEnvelope | null;
+  if (record?.booking !== undefined) {
+    return normalizeBooking(record.booking);
+  }
+
+  return normalizeBooking(unwrapped);
+}
+
+export function normalizeBookedDatesResponse(payload: unknown): BookedDateRange[] {
+  return normalizeBookedDatesEnvelope(unwrapDataEnvelope(payload));
+}
+
+export function buildCreateBookingRequestBody(
+  input: CreateBookingPayload,
+): CreateBookingRequestBody {
+  const message = input.message?.trim();
+
+  return {
+    carId: input.carId.trim(),
+    startDate: input.startDate.trim(),
+    endDate: input.endDate.trim(),
+    ...(message ? { message } : {}),
+  };
+}
+
+export function normalizeCreateBookingResponse(payload: unknown): Booking {
+  return normalizeBookingDetailResponse(payload);
+}
+
 export async function fetchBookings(
   filters: BookingListFilters = {},
   options: BookingRequestOptions = {},
 ): Promise<Booking[]> {
+  const query = buildBookingListQuery(filters);
   const payload = await requestJson<unknown>("/api/bookings", {
     method: "GET",
     token: options.token,
     signal: options.signal,
-    query: {
-      role: filters.role,
-      status: filters.status,
-      carId: filters.carId,
-      upcomingOnly: filters.upcomingOnly,
-      page: filters.page,
-      limit: filters.limit,
-    },
+    query,
   });
 
-  const bookings = normalizeBookingsEnvelope(payload);
+  const bookings = normalizeBookingListResponse(payload);
   return filters.upcomingOnly ? bookings.filter((booking) => isUpcomingBooking(booking)) : bookings;
+}
+
+export async function fetchOwnerBookings(
+  filters: BookingReadFilters = {},
+  options: BookingRequestOptions = {},
+): Promise<Booking[]> {
+  return fetchBookings({ ...filters, role: "as_owner" }, options);
+}
+
+export async function fetchRenteeBookings(
+  filters: BookingReadFilters = {},
+  options: BookingRequestOptions = {},
+): Promise<Booking[]> {
+  return fetchBookings({ ...filters, role: "as_rentee" }, options);
 }
 
 export async function fetchBooking(
@@ -349,26 +423,22 @@ export async function fetchBooking(
     signal: options.signal,
   });
 
-  return normalizeBooking(payload);
+  return normalizeBookingDetailResponse(payload);
 }
 
 export async function createBookingRequest(
   input: CreateBookingPayload,
   options: BookingRequestOptions = {},
 ): Promise<Booking> {
+  const body = buildCreateBookingRequestBody(input);
   const payload = await requestJson<unknown>("/api/bookings", {
     method: "POST",
     token: options.token,
     signal: options.signal,
-    body: {
-      carId: input.carId,
-      startDate: input.startDate,
-      endDate: input.endDate,
-      ...(input.message ? { message: input.message } : {}),
-    },
+    body,
   });
 
-  return normalizeBooking(payload);
+  return normalizeCreateBookingResponse(payload);
 }
 
 export async function updateBookingStatusRequest(
@@ -402,5 +472,5 @@ export async function fetchBookedDates(
     },
   });
 
-  return normalizeBookedDatesEnvelope(payload);
+  return normalizeBookedDatesResponse(payload);
 }
