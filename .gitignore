@@ -10,6 +10,7 @@ roadeo-backend-implementation.md
 # Local-only directories
 .claude/
 project info/
+untracked_files/
 
 # Environment files with secrets
 .env
