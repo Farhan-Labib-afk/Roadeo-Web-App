@@ -23,29 +23,31 @@ INSERT INTO users (id, email, password_hash, name, role, phone, created_at) VALU
   ('mock_owner_11', 'daniel@example.com', '$2a$12$LfOKjue0SzwU1/Y4MkJtzOnQBvREVDP1C0VGtLLfo6lLhmQb2qR2O', 'Daniel Lee', 'renter', '+1 555-0311', '2026-01-15T09:00:00Z'),
   ('mock_owner_12', 'ava@example.com', '$2a$12$LfOKjue0SzwU1/Y4MkJtzOnQBvREVDP1C0VGtLLfo6lLhmQb2qR2O', 'Ava Nguyen', 'renter', '+1 555-0312', '2026-01-04T16:00:00Z'),
   ('mock_owner_13', 'henry@example.com', '$2a$12$LfOKjue0SzwU1/Y4MkJtzOnQBvREVDP1C0VGtLLfo6lLhmQb2qR2O', 'Henry Wilson', 'renter', '+1 555-0313', '2026-01-03T13:00:00Z'),
-  ('mock_owner_14', 'zoe@example.com', '$2a$12$LfOKjue0SzwU1/Y4MkJtzOnQBvREVDP1C0VGtLLfo6lLhmQb2qR2O', 'Zoe Carter', 'renter', '+1 555-0314', '2026-01-02T10:00:00Z')
+  ('mock_owner_14', 'zoe@example.com', '$2a$12$LfOKjue0SzwU1/Y4MkJtzOnQBvREVDP1C0VGtLLfo6lLhmQb2qR2O', 'Zoe Carter', 'renter', '+1 555-0314', '2026-01-02T10:00:00Z'),
+  ('admin_1', 'admin@roadeo.ca', '$2a$12$LfOKjue0SzwU1/Y4MkJtzOnQBvREVDP1C0VGtLLfo6lLhmQb2qR2O', 'Platform Admin', 'admin', NULL, '2026-01-01T00:00:00Z')
 ON CONFLICT (id) DO NOTHING;
 
 -- ============================================================
 -- User profiles
 -- ============================================================
-INSERT INTO user_profiles (user_id, location, email_verified, phone_verified, id_verified) VALUES
-  ('user_1', 'Calgary, AB', true, true, false),
-  ('user_2', 'Calgary, AB', true, true, false),
-  ('mock_owner_1', 'Calgary, AB', true, false, false),
-  ('mock_owner_2', 'Calgary, AB', true, false, false),
-  ('mock_owner_3', 'Calgary, AB', true, false, false),
-  ('mock_owner_4', 'Calgary, AB', true, false, false),
-  ('mock_owner_5', 'Calgary, AB', true, false, false),
-  ('mock_owner_6', 'Airdrie, AB', true, false, false),
-  ('mock_owner_7', 'Edmonton, AB', true, false, false),
-  ('mock_owner_8', 'Canmore, AB', true, false, false),
-  ('mock_owner_9', 'Red Deer, AB', true, false, false),
-  ('mock_owner_10', 'Banff, AB', true, false, false),
-  ('mock_owner_11', 'Calgary, AB', true, false, false),
-  ('mock_owner_12', 'Calgary, AB', true, false, false),
-  ('mock_owner_13', 'Okotoks, AB', true, false, false),
-  ('mock_owner_14', 'Lethbridge, AB', true, false, false)
+INSERT INTO user_profiles (user_id, avatar_url, bio, location, email_verified, phone_verified, id_verified, rating_avg, rating_count) VALUES
+  ('user_1', NULL, 'Car enthusiast and Calgary native. Happy to share my vehicles!', 'Calgary, AB', true, true, false, 4.80, 12),
+  ('user_2', NULL, 'Frequent traveler exploring Alberta one rental at a time.', 'Calgary, AB', true, true, false, 4.50, 5),
+  ('mock_owner_1', NULL, '', 'Calgary, AB', true, false, false, 4.60, 8),
+  ('mock_owner_2', NULL, '', 'Calgary, AB', true, false, false, 4.90, 15),
+  ('mock_owner_3', NULL, '', 'Calgary, AB', true, false, false, 4.30, 6),
+  ('mock_owner_4', NULL, '', 'Calgary, AB', true, false, false, 4.70, 10),
+  ('mock_owner_5', NULL, '', 'Calgary, AB', true, false, false, 4.40, 4),
+  ('mock_owner_6', NULL, '', 'Airdrie, AB', true, false, false, 4.20, 3),
+  ('mock_owner_7', NULL, '', 'Edmonton, AB', true, false, false, 4.50, 7),
+  ('mock_owner_8', NULL, '', 'Canmore, AB', true, false, false, 4.85, 20),
+  ('mock_owner_9', NULL, '', 'Red Deer, AB', true, false, false, 4.10, 2),
+  ('mock_owner_10', NULL, '', 'Banff, AB', true, false, false, 4.60, 9),
+  ('mock_owner_11', NULL, '', 'Calgary, AB', true, false, false, 4.75, 11),
+  ('mock_owner_12', NULL, '', 'Calgary, AB', true, false, false, 4.55, 6),
+  ('mock_owner_13', NULL, '', 'Okotoks, AB', true, false, false, 4.35, 3),
+  ('mock_owner_14', NULL, '', 'Lethbridge, AB', true, false, false, 4.25, 4),
+  ('admin_1', NULL, 'Platform administrator', 'Calgary, AB', true, false, false, 0.00, 0)
 ON CONFLICT (user_id) DO NOTHING;
 
 -- ============================================================

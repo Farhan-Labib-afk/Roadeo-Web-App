@@ -13,17 +13,24 @@ CREATE TABLE IF NOT EXISTS users (
   phone TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 
-  CONSTRAINT chk_users_role CHECK (role IN ('renter', 'rentee'))
+  CONSTRAINT chk_users_role CHECK (role IN ('renter', 'rentee', 'admin'))
 );
 
 -- 2. User profiles (extends users with location + verification)
 CREATE TABLE IF NOT EXISTS user_profiles (
   user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  avatar_url TEXT,
+  bio TEXT NOT NULL DEFAULT '',
   location TEXT NOT NULL DEFAULT 'Calgary, AB',
   email_verified BOOLEAN NOT NULL DEFAULT true,
   phone_verified BOOLEAN NOT NULL DEFAULT false,
   id_verified BOOLEAN NOT NULL DEFAULT false,
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  rating_avg NUMERIC(3,2) NOT NULL DEFAULT 0.00,
+  rating_count INT NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+  CONSTRAINT chk_profile_rating CHECK (rating_avg >= 0 AND rating_avg <= 5),
+  CONSTRAINT chk_profile_rating_count CHECK (rating_count >= 0)
 );
 
 -- 3. User preferences (rentee + owner settings)
@@ -118,7 +125,9 @@ CREATE TABLE IF NOT EXISTS conversations (
   renter_id TEXT NOT NULL REFERENCES users(id),
   rentee_id TEXT NOT NULL REFERENCES users(id),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+  CONSTRAINT uq_convo_participants UNIQUE (car_id, renter_id, rentee_id)
 );
 
 -- 7. Messages

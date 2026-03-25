@@ -4,7 +4,7 @@
  * to maintain a consistent data contract across the stack.
  */
 
-export type UserRole = 'renter' | 'rentee';
+export type UserRole = 'renter' | 'rentee' | 'admin';
 export type DriverOption = 'with' | 'without' | 'both';
 export type BookingStatus = 'pending' | 'approved' | 'rejected' | 'completed' | 'cancelled';
 export type Transmission = 'automatic' | 'manual';

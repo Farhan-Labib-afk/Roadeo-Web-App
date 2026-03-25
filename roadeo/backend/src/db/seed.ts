@@ -45,6 +45,7 @@ async function run() {
     const counts = await client.query(`
       SELECT
         (SELECT count(*) FROM users) AS users,
+        (SELECT count(*) FROM user_profiles) AS profiles,
         (SELECT count(*) FROM cars) AS cars,
         (SELECT count(*) FROM bookings) AS bookings,
         (SELECT count(*) FROM conversations) AS conversations,
@@ -52,7 +53,7 @@ async function run() {
     `);
 
     const row = counts.rows[0];
-    console.log(`  Seeded: ${row.users} users, ${row.cars} cars, ${row.bookings} bookings, ${row.conversations} conversations, ${row.messages} messages`);
+    console.log(`  Seeded: ${row.users} users, ${row.profiles} profiles, ${row.cars} cars, ${row.bookings} bookings, ${row.conversations} conversations, ${row.messages} messages`);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
 
