@@ -5,11 +5,12 @@ import { AppError } from '../middleware/errorHandler.js';
 
 /**
  * Get all cars owned by a specific user (for the owner's listing management page).
+ * Excludes soft-deleted cars.
  */
 export async function getOwnerCars(ownerId: string) {
   return db.select()
     .from(cars)
-    .where(eq(cars.ownerId, ownerId))
+    .where(and(eq(cars.ownerId, ownerId), sql`${cars.deletedAt} IS NULL`))
     .orderBy(sql`${cars.createdAt} DESC`);
 }
 
@@ -29,7 +30,7 @@ export async function getCarById(carId: string) {
     .from(cars)
     .innerJoin(users, eq(cars.ownerId, users.id))
     .leftJoin(userProfiles, eq(cars.ownerId, userProfiles.userId))
-    .where(eq(cars.id, carId))
+    .where(and(eq(cars.id, carId), sql`${cars.deletedAt} IS NULL`))
     .limit(1);
 
   if (result.length === 0) {
@@ -71,7 +72,7 @@ export async function getInventoryCarById(carId: string) {
     .where(eq(cars.id, carId))
     .limit(1);
 
-  if (result.length === 0 || !result[0].car.available) {
+  if (result.length === 0 || !result[0].car.available || result[0].car.deletedAt !== null) {
     throw new AppError(404, 'NOT_FOUND', 'Car listing not found');
   }
 
@@ -227,15 +228,17 @@ export async function updateCar(carId: string, ownerId: string, data: {
 }
 
 /**
- * Delete a car listing. Only the owner can delete their own listings.
+ * Soft-delete a car listing. Sets deleted_at instead of removing the row,
+ * preserving booking and message history. Blocks deletion when active
+ * (pending or approved) bookings exist.
  */
 export async function deleteCar(carId: string, ownerId: string) {
-  const existing = await db.select({ ownerId: cars.ownerId })
+  const existing = await db.select({ ownerId: cars.ownerId, deletedAt: cars.deletedAt })
     .from(cars)
     .where(eq(cars.id, carId))
     .limit(1);
 
-  if (existing.length === 0) {
+  if (existing.length === 0 || existing[0].deletedAt !== null) {
     throw new AppError(404, 'NOT_FOUND', 'Car listing not found');
   }
 
@@ -243,7 +246,23 @@ export async function deleteCar(carId: string, ownerId: string) {
     throw new AppError(403, 'NOT_OWNER', 'You can only delete your own listings');
   }
 
-  await db.delete(cars).where(eq(cars.id, carId));
+  // Block deletion if there are active bookings
+  const activeBookings = await db.select({ id: bookings.id })
+    .from(bookings)
+    .where(and(
+      eq(bookings.carId, carId),
+      sql`${bookings.status} IN ('pending', 'approved')`
+    ))
+    .limit(1);
+
+  if (activeBookings.length > 0) {
+    throw new AppError(409, 'CONFLICT', 'Cannot delete a listing with active bookings. Cancel or complete all pending and approved bookings first.');
+  }
+
+  await db.update(cars)
+    .set({ deletedAt: new Date(), available: false, updatedAt: new Date() })
+    .where(eq(cars.id, carId));
+
   return { deleted: true };
 }
 
@@ -269,6 +288,9 @@ export async function searchCars(filters: {
   offset?: number;
 }) {
   const conditions = [];
+
+  // Never show soft-deleted cars in search results
+  conditions.push(sql`${cars.deletedAt} IS NULL`);
 
   // Only show available cars by default (unless explicitly requesting all)
   if (filters.available !== false) {

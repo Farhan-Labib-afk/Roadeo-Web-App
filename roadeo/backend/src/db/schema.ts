@@ -69,6 +69,7 @@ export const cars = pgTable('cars', {
   seatsFoldFlat: boolean('seats_fold_flat').notNull().default(false),
   description: text('description').notNull(),
   available: boolean('available').notNull().default(true),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
   features: jsonb('features').notNull().default([]),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
