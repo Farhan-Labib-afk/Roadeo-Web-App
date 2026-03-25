@@ -20,7 +20,9 @@ const bookingIdParamSchema = z.object({
 const bookingQuerySchema = z.object({
   role: z.enum(['as_owner', 'as_rentee']).optional(),
   status: z.enum(['pending', 'approved', 'rejected', 'completed', 'cancelled']).optional(),
+  carId: z.string().optional(),
   car_id: z.string().optional(),
+  upcomingOnly: z.enum(['true', 'false']).optional(),
 }).passthrough();
 
 const createBookingSchema = z.object({
@@ -47,8 +49,10 @@ const updateStatusSchema = z.object({
 router.get('/bookings', authenticate, validateQuery(bookingQuerySchema), async (req, res, next) => {
   try {
     // If car_id is provided, return booked dates for that car
-    if (req.query.car_id) {
-      const dates = await getCarBookedDates(req.query.car_id as string);
+    const requestedCarId = (req.query.carId || req.query.car_id) as string | undefined;
+
+    if (requestedCarId) {
+      const dates = await getCarBookedDates(requestedCarId);
       res.status(200).json({ bookedDates: dates });
       return;
     }
@@ -89,8 +93,6 @@ router.post('/bookings', authenticate, validate(createBookingSchema), async (req
     const booking = await createBooking({
       carId: req.body.carId,
       renteeId: req.user!.userId,
-      renteeName: req.user!.email, // Will be overwritten with actual name from DB
-      renteeEmail: req.user!.email,
       startDate: req.body.startDate,
       endDate: req.body.endDate,
       message: req.body.message,
@@ -102,13 +104,13 @@ router.post('/bookings', authenticate, validate(createBookingSchema), async (req
 });
 
 /**
- * PATCH /api/bookings/:id
+ * PATCH /api/bookings/:id/status
  *
  * Update a booking's status. Enforces the state machine:
  *   pending  → approved (owner), rejected (owner), cancelled (rentee)
  *   approved → completed (owner), cancelled (either, 24h+ before start)
  */
-router.patch('/bookings/:id', authenticate, validateParams(bookingIdParamSchema), validate(updateStatusSchema), async (req, res, next) => {
+router.patch('/bookings/:id/status', authenticate, validateParams(bookingIdParamSchema), validate(updateStatusSchema), async (req, res, next) => {
   try {
     const booking = await updateBookingStatus(
       req.params.id,

@@ -1,8 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { validateQuery, validateParams } from '../middleware/validate.js';
-import { authenticate } from '../middleware/auth.js';
-import { searchCars, getCarById } from '../services/car.service.js';
+import { searchCars, getInventoryCarById } from '../services/car.service.js';
 
 const router = Router();
 
@@ -37,7 +36,7 @@ const inventoryIdParamSchema = z.object({
  *   sort (price_asc, price_desc, newest, seats_desc),
  *   limit (default 20, max 50), offset (default 0)
  */
-router.get('/inventory', authenticate, validateQuery(searchQuerySchema), async (req, res, next) => {
+router.get('/inventory', validateQuery(searchQuerySchema), async (req, res, next) => {
   try {
     const results = await searchCars(req.query as Record<string, unknown>);
     res.status(200).json(results);
@@ -52,9 +51,9 @@ router.get('/inventory', authenticate, validateQuery(searchQuerySchema), async (
  * Get full car details with owner info. Used by the CarDetails page.
  * Returns computed fields like owner rating and response time.
  */
-router.get('/inventory/:id', authenticate, validateParams(inventoryIdParamSchema), async (req, res, next) => {
+router.get('/inventory/:id', validateParams(inventoryIdParamSchema), async (req, res, next) => {
   try {
-    const car = await getCarById(req.params.id);
+    const car = await getInventoryCarById(req.params.id);
     res.status(200).json(car);
   } catch (err) {
     next(err);

@@ -1,6 +1,6 @@
 import { eq, and, sql } from 'drizzle-orm';
 import { db } from '../config/database.js';
-import { cars, users, userProfiles } from '../db/schema.js';
+import { bookings, cars, users, userProfiles } from '../db/schema.js';
 import { AppError } from '../middleware/errorHandler.js';
 
 /**
@@ -48,6 +48,57 @@ export async function getCarById(carId: string) {
       ratingCount: ownerRatingCount,
       memberSince: ownerCreatedAt,
     },
+  };
+}
+
+/**
+ * Get a single public inventory car by ID with the detail fields
+ * needed by the booking detail page. Unavailable cars are treated
+ * as not found for public inventory consumers.
+ */
+export async function getInventoryCarById(carId: string) {
+  const result = await db.select({
+    car: cars,
+    ownerName: users.name,
+    ownerLocation: userProfiles.location,
+    ownerRatingAvg: userProfiles.ratingAvg,
+    ownerRatingCount: userProfiles.ratingCount,
+    ownerCreatedAt: users.createdAt,
+  })
+    .from(cars)
+    .innerJoin(users, eq(cars.ownerId, users.id))
+    .leftJoin(userProfiles, eq(cars.ownerId, userProfiles.userId))
+    .where(eq(cars.id, carId))
+    .limit(1);
+
+  if (result.length === 0 || !result[0].car.available) {
+    throw new AppError(404, 'NOT_FOUND', 'Car listing not found');
+  }
+
+  const { car, ownerName, ownerLocation, ownerRatingAvg, ownerRatingCount, ownerCreatedAt } = result[0];
+
+  const bookedDateRanges = await db.select({
+    startDate: bookings.startDate,
+    endDate: bookings.endDate,
+  })
+    .from(bookings)
+    .where(and(
+      eq(bookings.carId, carId),
+      eq(bookings.status, 'approved'),
+    ))
+    .orderBy(sql`${bookings.startDate} ASC`);
+
+  return {
+    ...car,
+    owner: {
+      id: car.ownerId,
+      name: ownerName,
+      location: ownerLocation,
+      ratingAvg: ownerRatingAvg,
+      ratingCount: ownerRatingCount,
+      memberSince: ownerCreatedAt,
+    },
+    bookedDateRanges,
   };
 }
 

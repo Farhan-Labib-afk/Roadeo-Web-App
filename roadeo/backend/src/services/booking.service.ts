@@ -1,6 +1,6 @@
 import { eq, and, sql, or } from 'drizzle-orm';
 import { db } from '../config/database.js';
-import { bookings, cars } from '../db/schema.js';
+import { bookings, cars, users } from '../db/schema.js';
 import { AppError } from '../middleware/errorHandler.js';
 import type { BookingStatus } from '../types/index.js';
 
@@ -126,8 +126,6 @@ export async function getBookingById(bookingId: string, userId: string) {
 export async function createBooking(data: {
   carId: string;
   renteeId: string;
-  renteeName: string;
-  renteeEmail: string;
   startDate: string;
   endDate: string;
   message?: string;
@@ -156,9 +154,27 @@ export async function createBooking(data: {
   const startDate = new Date(data.startDate);
   const endDate = new Date(data.endDate);
 
+  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Start date and end date must be valid ISO date strings');
+  }
+
   if (endDate <= startDate) {
     throw new AppError(400, 'VALIDATION_ERROR', 'End date must be after start date');
   }
+
+  const renteeResult = await db.select({
+    name: users.name,
+    email: users.email,
+  })
+    .from(users)
+    .where(eq(users.id, data.renteeId))
+    .limit(1);
+
+  if (renteeResult.length === 0) {
+    throw new AppError(404, 'NOT_FOUND', 'User account not found');
+  }
+
+  const rentee = renteeResult[0];
 
   // Check for date conflicts with existing approved bookings on this car
   const conflicts = await db.select({ id: bookings.id })
@@ -186,8 +202,8 @@ export async function createBooking(data: {
     carId: data.carId,
     renteeId: data.renteeId,
     ownerId: car.ownerId,
-    renteeNameSnapshot: data.renteeName,
-    renteeEmailSnapshot: data.renteeEmail,
+    renteeNameSnapshot: rentee.name,
+    renteeEmailSnapshot: rentee.email,
     startDate,
     endDate,
     totalPrice,
@@ -305,7 +321,7 @@ export async function getCarBookedDates(carId: string) {
     .from(bookings)
     .where(and(
       eq(bookings.carId, carId),
-      or(eq(bookings.status, 'approved'), eq(bookings.status, 'pending'))
+      eq(bookings.status, 'approved')
     ))
     .orderBy(sql`${bookings.startDate} ASC`);
 
