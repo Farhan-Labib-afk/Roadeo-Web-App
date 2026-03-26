@@ -34,6 +34,7 @@ import {
 import { Label } from '../components/ui/label';
 import { Textarea } from '../components/ui/textarea';
 import { useAuth } from '../context/authShared';
+import { fetchOwnerBookings } from '../services/bookingService';
 import type { Booking, Car as CarType, Conversation } from '../types';
 import {
   getBookings,
@@ -145,6 +146,20 @@ function statusChipClass(status: Booking['status']): string {
   return 'border-[#2C2F33]/14 bg-white text-[#2C2F33]/76';
 }
 
+function sortBookingsByRecentActivity(bookings: Booking[]): Booking[] {
+  return [...bookings].sort(
+    (a, b) =>
+      (parseDate(b.createdAt)?.getTime() ?? 0) -
+      (parseDate(a.createdAt)?.getTime() ?? 0)
+  );
+}
+
+function readFallbackOwnerBookings(ownerId: string): Booking[] {
+  return sortBookingsByRecentActivity(
+    getBookings().filter((booking) => booking.ownerId === ownerId)
+  );
+}
+
 export function RenterBookings() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const loadingTimerRef = useRef<number | null>(null);
@@ -179,7 +194,7 @@ export function RenterBookings() {
   }, []);
 
   const loadOwnerBookings = useCallback(
-    (showSkeleton: boolean) => {
+    async (showSkeleton: boolean) => {
       if (!user) return;
 
       if (loadingTimerRef.current) {
@@ -192,19 +207,22 @@ export function RenterBookings() {
 
       try {
         initializeMockData();
-
-        const allCars = getCars();
-        const allBookings = getBookings()
-          .filter((booking) => booking.ownerId === user.id)
-          .sort(
-            (a, b) =>
-              (parseDate(b.createdAt)?.getTime() ?? 0) -
-              (parseDate(a.createdAt)?.getTime() ?? 0)
-          );
         const conversations = getConversations(user.id, 'renter');
+        const fallbackCars = getCars();
+        const fallbackBookings = readFallbackOwnerBookings(user.id);
 
-        setCars(allCars);
-        setBookings(allBookings);
+        let resolvedBookings = fallbackBookings;
+
+        try {
+          resolvedBookings = sortBookingsByRecentActivity(await fetchOwnerBookings());
+        } catch {
+          // Ticket 9 auth migration is not complete yet, so keep a local fallback
+          // until backend auth and the remaining booking pages are cut over.
+          resolvedBookings = fallbackBookings;
+        }
+
+        setCars(fallbackCars);
+        setBookings(resolvedBookings);
         setOwnerConversations(conversations);
 
         if (showSkeleton) {
@@ -226,7 +244,7 @@ export function RenterBookings() {
   useEffect(() => {
     if (!user) return;
     const initialLoadId = window.setTimeout(() => {
-      loadOwnerBookings(true);
+      void loadOwnerBookings(true);
     }, 0);
     const intervalId = window.setInterval(() => {
       setOwnerConversations(getConversations(user.id, 'renter'));
@@ -259,7 +277,7 @@ export function RenterBookings() {
     const carsById = new Map(cars.map((car) => [car.id, car]));
 
     return bookings.map((booking, index) => {
-      const car = carsById.get(booking.carId) || null;
+      const car = booking.car ?? carsById.get(booking.carId) ?? null;
       const conversationKey = `${booking.renteeId}_${booking.carId}`;
       const unreadCount = conversationsByBookingKey.get(conversationKey)?.unreadCount || 0;
       const imageFromCar = car?.imageUrls?.[0] || car?.imageUrl;
@@ -824,7 +842,7 @@ export function RenterBookings() {
                 <p className="mt-2 text-sm text-[#2C2F33]/74">Please try loading your requests again.</p>
                 <button
                   type="button"
-                  onClick={() => loadOwnerBookings(true)}
+                  onClick={() => void loadOwnerBookings(true)}
                   className="mt-5 inline-flex min-h-11 items-center justify-center rounded-full border border-[#2C2F33]/14 bg-white px-5 text-sm font-semibold text-[#121417] transition-colors hover:border-[#121417] hover:bg-[#121417] hover:text-white"
                 >
                   Retry
