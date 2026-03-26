@@ -1,0 +1,15 @@
+# Root-level generated artifacts and machine-local files
+
+# Backend build and dependency output
+/roadeo/backend/dist/
+/roadeo/backend/node_modules/
+
+# Backend local environment and logs
+/roadeo/backend/.env
+/roadeo/backend/.env.*
+!/roadeo/backend/.env.example
+/roadeo/backend/*.log
+
+# Common OS noise
+.DS_Store
+Thumbs.db
