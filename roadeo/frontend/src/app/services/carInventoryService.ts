@@ -57,6 +57,28 @@ export type InventoryTraits = {
   badges: string[];
 };
 
+export type InventoryBookedDateRange = {
+  startDate: string;
+  endDate: string;
+};
+
+export type InventoryOwnerSummary = {
+  id: string;
+  name: string;
+  location?: string;
+  ratingAvg?: number;
+  ratingCount?: number;
+  memberSince?: string;
+};
+
+export type InventoryDetail = {
+  car: Car;
+  owner: InventoryOwnerSummary;
+  traits: InventoryTraits;
+  cargoPresets: CargoPreset[];
+  bookedDateRanges: InventoryBookedDateRange[];
+};
+
 export type InventoryResult = {
   compatible: InventoryItem[];
   incompatible: InventoryItem[];
@@ -64,6 +86,8 @@ export type InventoryResult = {
   hiddenByCargoCount: number;
   totalAvailable: number;
 };
+
+const DEFAULT_API_BASE_URL = 'http://localhost:4000';
 
 export const FALLBACK_IMAGES = [
   'https://images.unsplash.com/photo-1493238792000-8113da705763?auto=format&fit=crop&w=1200&q=80',
@@ -76,6 +100,178 @@ function wait(ms: number): Promise<void> {
   return new Promise((resolve) => {
     window.setTimeout(resolve, ms);
   });
+}
+
+function getApiBaseUrl(): string {
+  const envUrl = import.meta.env.VITE_API_URL as string | undefined;
+  return (envUrl && envUrl.trim() ? envUrl : DEFAULT_API_BASE_URL).replace(/\/$/, '');
+}
+
+function buildApiUrl(path: string): string {
+  return new URL(path, getApiBaseUrl()).toString();
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function unwrapDataEnvelope(value: unknown): unknown {
+  const record = asRecord(value);
+  return record?.data !== undefined ? record.data : value;
+}
+
+function readString(value: unknown, field: string): string {
+  if (typeof value === 'string') return value;
+  throw new Error(`Invalid inventory detail payload: expected string for ${field}`);
+}
+
+function readOptionalString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value : undefined;
+}
+
+function readNumber(value: unknown, field: string): number {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+
+  throw new Error(`Invalid inventory detail payload: expected number for ${field}`);
+}
+
+function readOptionalNumber(value: unknown): number | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+
+  return undefined;
+}
+
+function readBoolean(value: unknown, field: string): boolean {
+  if (typeof value === 'boolean') return value;
+  throw new Error(`Invalid inventory detail payload: expected boolean for ${field}`);
+}
+
+async function parseJsonResponse(response: Response): Promise<unknown> {
+  const text = await response.text();
+  if (!text) return null;
+
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
+}
+
+function normalizeInventoryCar(value: unknown): Car {
+  const record = asRecord(value);
+  if (!record) {
+    throw new Error('Invalid inventory detail payload: expected object');
+  }
+
+  const owner = asRecord(record.owner);
+  const ownerName =
+    readOptionalString(record.ownerName) ??
+    readOptionalString(record.ownerNameSnapshot) ??
+    readOptionalString(owner?.name);
+
+  const imageUrl = readOptionalString(record.imageUrl) ?? getFallbackImage(0);
+  const createdAt = readOptionalString(record.createdAt) ?? new Date(0).toISOString();
+
+  if (!ownerName) {
+    throw new Error('Invalid inventory detail payload: missing owner name');
+  }
+
+  return {
+    id: readString(record.id, 'car.id'),
+    ownerId: readString(record.ownerId, 'car.ownerId'),
+    ownerName,
+    make: readString(record.make, 'car.make'),
+    model: readString(record.model, 'car.model'),
+    year: readNumber(record.year, 'car.year'),
+    imageUrl,
+    imageUrls: Array.isArray(record.imageUrls)
+      ? record.imageUrls.filter((item): item is string => typeof item === 'string')
+      : undefined,
+    pricePerDay: readNumber(record.pricePerDay, 'car.pricePerDay'),
+    location: readString(record.location, 'car.location'),
+    city: readString(record.city, 'car.city'),
+    transmission: readString(record.transmission, 'car.transmission') as Car['transmission'],
+    fuelType: readString(record.fuelType, 'car.fuelType') as Car['fuelType'],
+    seats: readNumber(record.seats, 'car.seats'),
+    driverOption: readOptionalString(record.driverOption) as Car['driverOption'],
+    cargoVolumeL: readNumber(record.cargoVolumeL, 'car.cargoVolumeL'),
+    trunkDepthCm: readNumber(record.trunkDepthCm, 'car.trunkDepthCm'),
+    trunkWidthCm: readNumber(record.trunkWidthCm, 'car.trunkWidthCm'),
+    trunkHeightCm: readNumber(record.trunkHeightCm, 'car.trunkHeightCm'),
+    seatsFoldFlat: readBoolean(record.seatsFoldFlat, 'car.seatsFoldFlat'),
+    description: readString(record.description, 'car.description'),
+    available: readBoolean(record.available, 'car.available'),
+    features: Array.isArray(record.features)
+      ? record.features.filter((item): item is string => typeof item === 'string')
+      : [],
+    createdAt,
+  };
+}
+
+function normalizeInventoryOwner(
+  value: unknown,
+  car: Car,
+): InventoryOwnerSummary {
+  const record = asRecord(value);
+
+  return {
+    id: readOptionalString(record?.id) ?? car.ownerId,
+    name: readOptionalString(record?.name) ?? car.ownerName,
+    location: readOptionalString(record?.location),
+    ratingAvg: readOptionalNumber(record?.ratingAvg),
+    ratingCount: readOptionalNumber(record?.ratingCount),
+    memberSince: readOptionalString(record?.memberSince),
+  };
+}
+
+function normalizeBookedDateRanges(value: unknown): InventoryBookedDateRange[] {
+  if (!Array.isArray(value)) return [];
+
+  return value
+    .map((item) => {
+      const record = asRecord(item);
+      if (!record) return null;
+
+      try {
+        return {
+          startDate: readString(record.startDate, 'bookedDateRanges.startDate'),
+          endDate: readString(record.endDate, 'bookedDateRanges.endDate'),
+        };
+      } catch {
+        return null;
+      }
+    })
+    .filter((item): item is InventoryBookedDateRange => item !== null);
+}
+
+export function normalizeInventoryDetailResponse(payload: unknown): InventoryDetail {
+  const unwrapped = unwrapDataEnvelope(payload);
+  const record = asRecord(unwrapped);
+
+  if (!record) {
+    throw new Error('Invalid inventory detail payload: expected object');
+  }
+
+  const car = normalizeInventoryCar(record);
+
+  return {
+    car,
+    owner: normalizeInventoryOwner(record.owner, car),
+    traits: deriveInventoryTraits(car),
+    cargoPresets: deriveCargoPresetsForCar(car),
+    bookedDateRanges: normalizeBookedDateRanges(record.bookedDateRanges),
+  };
 }
 
 function hash(value: string): number {
@@ -267,4 +463,25 @@ export async function fetchCarInventory(filters: InventoryFilters): Promise<Inve
     hiddenByCargoCount: cargoIncompatible.length,
     totalAvailable: carsWithCargo.length,
   };
+}
+
+export async function fetchInventoryCarDetail(
+  carId: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<InventoryDetail> {
+  const response = await fetch(buildApiUrl(`/api/inventory/${carId}`), {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    signal: options.signal,
+  });
+
+  const payload = await parseJsonResponse(response);
+
+  if (!response.ok) {
+    throw new Error(`Inventory detail request failed with status ${response.status}`);
+  }
+
+  return normalizeInventoryDetailResponse(payload);
 }
