@@ -34,7 +34,12 @@ import {
 import { Label } from '../components/ui/label';
 import { Textarea } from '../components/ui/textarea';
 import { useAuth } from '../context/authShared';
-import { fetchOwnerBookings } from '../services/bookingService';
+import {
+  approveBookingRequest,
+  BookingServiceError,
+  fetchOwnerBookings,
+  rejectBookingRequest,
+} from '../services/bookingService';
 import type { Booking, Car as CarType, Conversation } from '../types';
 import {
   getBookings,
@@ -70,6 +75,7 @@ const FALLBACK_IMAGES = [
 ];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const BOOKING_AUTH_TOKEN_STORAGE_KEYS = ['roadeo_auth_token', 'roadeo_token'] as const;
 
 function parseDate(value: string): Date | null {
   const parsed = new Date(value);
@@ -160,6 +166,18 @@ function readFallbackOwnerBookings(ownerId: string): Booking[] {
   );
 }
 
+function readBookingAuthToken(): string | null {
+  for (const key of BOOKING_AUTH_TOKEN_STORAGE_KEYS) {
+    const localValue = localStorage.getItem(key);
+    if (localValue) return localValue;
+
+    const sessionValue = sessionStorage.getItem(key);
+    if (sessionValue) return sessionValue;
+  }
+
+  return null;
+}
+
 export function RenterBookings() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const loadingTimerRef = useRef<number | null>(null);
@@ -181,6 +199,7 @@ export function RenterBookings() {
   const [showRejectDialog, setShowRejectDialog] = useState(false);
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
   const [rejectNote, setRejectNote] = useState('');
+  const [mutatingBookingId, setMutatingBookingId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!user) navigate('/login?mode=list');
@@ -417,7 +436,50 @@ export function RenterBookings() {
 
   const clearSearch = () => setSearchValue('');
 
-  const handleApprove = (booking: Booking) => {
+  const applyUpdatedBooking = useCallback((updated: Booking) => {
+    saveBooking(updated);
+    setBookings((current) =>
+      sortBookingsByRecentActivity(
+        current.map((item) => (item.id === updated.id ? updated : item))
+      )
+    );
+  }, []);
+
+  const handleBookingMutationError = useCallback(
+    (error: unknown, fallbackMessage: string) => {
+      if (error instanceof BookingServiceError) {
+        if (error.status === 401 || error.code === 'UNAUTHORIZED') {
+          toast.error('Please sign in again to manage booking requests.');
+          navigate('/login?mode=list');
+          return;
+        }
+
+        if (error.code === 'FORBIDDEN') {
+          toast.error('You are not allowed to update this booking request.');
+          return;
+        }
+
+        if (error.code === 'INVALID_TRANSITION') {
+          toast.error('This booking can no longer be moved to that status.');
+          return;
+        }
+
+        if (error.code === 'VALIDATION_ERROR') {
+          toast.error(error.message || 'This booking update did not pass validation.');
+          return;
+        }
+      }
+
+      toast.error(fallbackMessage);
+    },
+    [navigate]
+  );
+
+  const handleApprove = async (booking: Booking) => {
+    if (mutatingBookingId) return;
+
+    setMutatingBookingId(booking.id);
+
     const updated: Booking = {
       ...booking,
       status: 'approved',
@@ -425,13 +487,21 @@ export function RenterBookings() {
     };
 
     try {
-      saveBooking(updated);
-      setBookings((current) =>
-        current.map((item) => (item.id === booking.id ? updated : item))
-      );
+      const authToken = readBookingAuthToken();
+
+      if (!authToken) {
+        applyUpdatedBooking(updated);
+        toast.success('Request approved');
+        return;
+      }
+
+      const approvedBooking = await approveBookingRequest(booking.id);
+      applyUpdatedBooking(approvedBooking);
       toast.success('Request approved');
-    } catch {
-      toast.error('Could not approve request. Please try again.');
+    } catch (error) {
+      handleBookingMutationError(error, 'Could not approve request. Please try again.');
+    } finally {
+      setMutatingBookingId((current) => (current === booking.id ? null : current));
     }
   };
 
@@ -447,8 +517,11 @@ export function RenterBookings() {
     setRejectNote('');
   };
 
-  const handleConfirmReject = () => {
+  const handleConfirmReject = async () => {
     if (!selectedBooking) return;
+    if (mutatingBookingId) return;
+
+    setMutatingBookingId(selectedBooking.id);
 
     const updated: Booking = {
       ...selectedBooking,
@@ -458,14 +531,28 @@ export function RenterBookings() {
     };
 
     try {
-      saveBooking(updated);
-      setBookings((current) =>
-        current.map((item) => (item.id === selectedBooking.id ? updated : item))
+      const authToken = readBookingAuthToken();
+
+      if (!authToken) {
+        applyUpdatedBooking(updated);
+        closeRejectDialog();
+        toast.success('Request declined');
+        return;
+      }
+
+      const rejectedBooking = await rejectBookingRequest(
+        selectedBooking.id,
+        updated.message
       );
+      applyUpdatedBooking(rejectedBooking);
       closeRejectDialog();
       toast.success('Request declined');
-    } catch {
-      toast.error('Could not reject request. Please try again.');
+    } catch (error) {
+      handleBookingMutationError(error, 'Could not reject request. Please try again.');
+    } finally {
+      setMutatingBookingId((current) =>
+        current === selectedBooking.id ? null : current
+      );
     }
   };
 
@@ -893,6 +980,7 @@ export function RenterBookings() {
                     onApprove={() => handleApprove(row.booking)}
                     onReject={() => openRejectDialog(row.booking)}
                     onMessage={() => handleMessageRentee(row.booking)}
+                    isMutating={mutatingBookingId === row.booking.id}
                   />
                 ))}
               </div>
@@ -940,6 +1028,7 @@ export function RenterBookings() {
             <button
               type="button"
               onClick={closeRejectDialog}
+              disabled={mutatingBookingId === selectedBooking?.id}
               className="inline-flex min-h-10 items-center justify-center rounded-full border border-[#2C2F33]/14 bg-white px-4 text-sm font-semibold text-[#121417] transition-colors hover:border-[#121417] hover:bg-[#121417] hover:text-white"
             >
               Cancel
@@ -947,9 +1036,10 @@ export function RenterBookings() {
             <button
               type="button"
               onClick={handleConfirmReject}
+              disabled={mutatingBookingId === selectedBooking?.id}
               className="inline-flex min-h-10 items-center justify-center rounded-full border border-[#D85C2F] bg-[#D85C2F] px-4 text-sm font-semibold text-white transition-colors hover:border-[#121417] hover:bg-[#121417]"
             >
-              Confirm decline
+              {mutatingBookingId === selectedBooking?.id ? 'Declining...' : 'Confirm decline'}
             </button>
           </DialogFooter>
         </DialogContent>
@@ -1032,11 +1122,13 @@ function PendingBookingCard({
   onApprove,
   onReject,
   onMessage,
+  isMutating,
 }: {
   row: BookingCardView;
   onApprove: () => void;
   onReject: () => void;
   onMessage: () => void;
+  isMutating: boolean;
 }) {
   return (
     <article className="booking-card-reveal overflow-hidden rounded-[2rem] border border-[#2C2F33]/12 bg-white shadow-[0_20px_48px_rgba(18,20,23,0.11)]">
@@ -1084,13 +1176,15 @@ function PendingBookingCard({
             <button
               type="button"
               onClick={onApprove}
+              disabled={isMutating}
               className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#D85C2F] bg-[#D85C2F] px-5 text-sm font-semibold text-white transition-colors hover:border-[#121417] hover:bg-[#121417]"
             >
-              Approve
+              {isMutating ? 'Updating...' : 'Approve'}
             </button>
             <button
               type="button"
               onClick={onReject}
+              disabled={isMutating}
               className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#2C2F33]/14 bg-white px-5 text-sm font-semibold text-[#121417] transition-colors hover:border-[#121417] hover:bg-[#121417] hover:text-white"
             >
               Reject
@@ -1098,6 +1192,7 @@ function PendingBookingCard({
             <button
               type="button"
               onClick={onMessage}
+              disabled={isMutating}
               className="inline-flex min-h-11 items-center justify-center gap-1 rounded-full border border-[#2C2F33]/14 bg-white px-5 text-sm font-semibold text-[#121417] transition-colors hover:border-[#121417] hover:bg-[#121417] hover:text-white"
             >
               <MessageCircle className="size-4" />
