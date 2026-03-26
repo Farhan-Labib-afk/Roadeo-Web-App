@@ -31,7 +31,9 @@ import type { CargoPreset } from '../types';
 import { CARGO_CONFIDENCE_TEXT, cargoPresetLabel, evaluateCargoFit } from '../utils/cargoFit';
 import {
   deriveInventoryTraits,
+  fetchInventoryCarDetail,
   getFallbackImage,
+  type InventoryDetail,
   type DriverMode,
   type TravelZone,
   zoneRank,
@@ -230,6 +232,19 @@ function taxRound(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+function buildFallbackInventoryDetail(car: CarType): InventoryDetail {
+  return {
+    car,
+    owner: {
+      id: car.ownerId,
+      name: car.ownerName,
+    },
+    traits: deriveInventoryTraits(car),
+    cargoPresets: [],
+    bookedDateRanges: [],
+  };
+}
+
 export function CarDetails() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const calendarRef = useRef<HTMLDivElement | null>(null);
@@ -241,6 +256,7 @@ export function CarDetails() {
   const { user } = useAuth();
 
   const [isLoading, setIsLoading] = useState(true);
+  const [inventoryDetail, setInventoryDetail] = useState<InventoryDetail | null>(null);
   const [car, setCar] = useState<CarType | null>(null);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [fromDate, setFromDate] = useState('');
@@ -259,27 +275,50 @@ export function CarDetails() {
 
   useEffect(() => {
     let mounted = true;
+    const abortController = new AbortController();
     Promise.resolve().then(() => {
       if (mounted) {
         setIsLoading(true);
       }
     });
-    const timer = window.setTimeout(() => {
+    const timer = window.setTimeout(async () => {
       if (!mounted) return;
       if (!id) {
+        setInventoryDetail(null);
         setCar(null);
         setIsLoading(false);
         return;
       }
-      const foundCar = getCarById(id);
-      setCar(foundCar || null);
-      setIsLoading(false);
+
+      try {
+        const detail = await fetchInventoryCarDetail(id, { signal: abortController.signal });
+        if (!mounted || abortController.signal.aborted) return;
+        setInventoryDetail(detail);
+        setCar(detail.car);
+      } catch {
+        if (!mounted || abortController.signal.aborted) return;
+
+        // Preserve owner preview until the authenticated owner-detail path is migrated.
+        if (isOwnerRoute) {
+          const ownerPreviewCar = getCarById(id);
+          setInventoryDetail(ownerPreviewCar ? buildFallbackInventoryDetail(ownerPreviewCar) : null);
+          setCar(ownerPreviewCar || null);
+        } else {
+          setInventoryDetail(null);
+          setCar(null);
+        }
+      } finally {
+        if (mounted && !abortController.signal.aborted) {
+          setIsLoading(false);
+        }
+      }
     }, 260);
     return () => {
       mounted = false;
+      abortController.abort();
       window.clearTimeout(timer);
     };
-  }, [id]);
+  }, [id, isOwnerRoute]);
 
   useEffect(() => {
     Promise.resolve().then(() => {
@@ -314,7 +353,10 @@ export function CarDetails() {
     return () => window.removeEventListener('resize', updateMonths);
   }, []);
 
-  const traits = useMemo(() => (car ? deriveInventoryTraits(car) : null), [car]);
+  const traits = useMemo(
+    () => inventoryDetail?.traits ?? (car ? deriveInventoryTraits(car) : null),
+    [car, inventoryDetail],
+  );
 
   const galleryImages = useMemo(() => {
     if (!car) return [getFallbackImage(0)];
@@ -626,7 +668,10 @@ export function CarDetails() {
     );
   }
 
-  const ownerDisplayName = car.ownerName?.trim() || 'Roadeo Owner';
+  const ownerDisplayName =
+    inventoryDetail?.owner.name?.trim() ||
+    car.ownerName?.trim() ||
+    'Roadeo Owner';
   const ownerName = ownerFirstName(ownerDisplayName);
   const cityName = car.city?.trim() || 'Calgary';
   const cityLabel = `${cityName}, AB`;
