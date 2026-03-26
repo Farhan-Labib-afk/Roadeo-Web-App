@@ -25,8 +25,8 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu';
 import { useAuth } from '../context/authShared';
-import { fetchRenteeBookings } from '../services/bookingService';
-import { getBookings, getCars, getConversations, getOrCreateConversationId } from '../utils/mockData';
+import { fetchRenteeBookings, readLegacyStoredRenteeBookings } from '../services/bookingService';
+import { getCars, getConversations, getOrCreateConversationId } from '../utils/mockData';
 import { getFallbackImage } from '../services/carInventoryService';
 import type { Booking, BookingStatus, Car as CarType } from '../types';
 
@@ -164,7 +164,7 @@ function buildTripRecords(bookings: Booking[], fallbackCars: CarType[]): TripRec
 async function fetchRenteeTrips(renteeId: string): Promise<TripRecord[]> {
   await wait(260);
   const fallbackCars = getCars();
-  const fallbackBookings = getBookings().filter((booking) => booking.renteeId === renteeId);
+  const fallbackBookings = readLegacyStoredRenteeBookings(renteeId);
 
   try {
     const backendBookings = await fetchRenteeBookings();

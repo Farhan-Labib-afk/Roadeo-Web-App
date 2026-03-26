@@ -27,7 +27,11 @@ import { toast } from 'sonner';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../components/ui/accordion';
 import { Calendar as AvailabilityCalendar } from '../components/ui/calendar';
 import { useAuth } from '../context/authShared';
-import { BookingServiceError, createBookingRequest } from '../services/bookingService';
+import {
+  BookingServiceError,
+  createBookingRequest,
+  mirrorLegacyStoredBooking,
+} from '../services/bookingService';
 import type { CargoPreset } from '../types';
 import { CARGO_CONFIDENCE_TEXT, cargoPresetLabel, evaluateCargoFit } from '../utils/cargoFit';
 import {
@@ -45,7 +49,6 @@ import {
   getConversationMessages,
   getOrCreateConversationId,
   saveCar,
-  saveBooking,
   saveMessage,
 } from '../utils/mockData';
 import type { Booking, Car as CarType, Message } from '../types';
@@ -251,12 +254,6 @@ function buildFallbackInventoryDetail(car: CarType): InventoryDetail {
     cargoPresets: [],
     bookedDateRanges: [],
   };
-}
-
-function mirrorLegacyBooking(booking: Booking): void {
-  // Temporary compatibility mirror until the remaining booking pages stop
-  // reading mock storage as their runtime source of truth.
-  saveBooking(booking);
 }
 
 function readBookingAuthToken(): string | null {
@@ -693,7 +690,7 @@ export function CarDetails() {
           message,
         });
 
-        mirrorLegacyBooking(localBooking);
+        mirrorLegacyStoredBooking(localBooking);
         toast.success('Booking request saved locally. Waiting for owner approval.');
         navigate('/rentee/trips?tab=pending');
         return;
@@ -712,7 +709,7 @@ export function CarDetails() {
       );
 
       await loadCarDetail(car.id);
-      mirrorLegacyBooking(createdBooking);
+      mirrorLegacyStoredBooking(createdBooking);
       toast.success('Booking request sent. Waiting for owner approval.');
       navigate('/rentee/trips?tab=pending');
     } catch (error) {

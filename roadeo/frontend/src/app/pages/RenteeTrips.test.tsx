@@ -1,0 +1,206 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen } from "@testing-library/react";
+import { RouterProvider, createMemoryRouter } from "react-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AuthProvider } from "../context/AuthContext";
+import type { Booking, User } from "../types";
+import { RenteeTrips } from "./RenteeTrips";
+
+const { fetchRenteeBookingsMock } = vi.hoisted(() => ({
+  fetchRenteeBookingsMock: vi.fn(),
+}));
+
+vi.mock("gsap", () => ({
+  gsap: {
+    context: (callback: () => void) => {
+      callback();
+      return { revert: () => undefined };
+    },
+    from: () => undefined,
+  },
+}));
+
+vi.mock("../services/bookingService", async () => {
+  const actual = await vi.importActual("../services/bookingService");
+  return {
+    ...actual,
+    fetchRenteeBookings: fetchRenteeBookingsMock,
+  };
+});
+
+function seedRenteeTripsSession(): void {
+  const user: User = {
+    id: "rentee_trips_test",
+    email: "rentee-trips@example.com",
+    name: "Rentee Trips Test",
+    role: "rentee",
+    createdAt: "2026-03-22T10:00:00Z",
+  };
+
+  localStorage.setItem("roadeo_user", JSON.stringify(user));
+  localStorage.setItem("roadeo_users", JSON.stringify([user]));
+  localStorage.setItem("roadeo_messages", JSON.stringify([]));
+}
+
+function buildBooking(overrides: Partial<Booking>): Booking {
+  return {
+    id: overrides.id ?? "booking_default",
+    carId: overrides.carId ?? "car_default",
+    renteeId: overrides.renteeId ?? "rentee_trips_test",
+    renteeName: overrides.renteeName ?? "Rentee Trips Test",
+    renteeEmail: overrides.renteeEmail ?? "rentee-trips@example.com",
+    ownerId: overrides.ownerId ?? "owner_trips_test",
+    startDate: overrides.startDate ?? "2026-04-10T09:00:00Z",
+    endDate: overrides.endDate ?? "2026-04-12T18:00:00Z",
+    totalPrice: overrides.totalPrice ?? 240,
+    status: overrides.status ?? "pending",
+    message: overrides.message,
+    createdAt: overrides.createdAt ?? "2026-03-20T12:00:00Z",
+    updatedAt: overrides.updatedAt ?? "2026-03-20T12:00:00Z",
+    car:
+      overrides.car ??
+      ({
+        id: overrides.carId ?? "car_default",
+        ownerId: "owner_trips_test",
+        ownerName: "Trips Owner",
+        make: "Toyota",
+        model: "Corolla",
+        year: 2023,
+        imageUrl: "https://example.com/default-car.jpg",
+        imageUrls: ["https://example.com/default-car.jpg"],
+        pricePerDay: 60,
+        location: "Calgary",
+        city: "Calgary",
+        transmission: "automatic",
+        fuelType: "hybrid",
+        seats: 5,
+        driverOption: "both",
+        cargoVolumeL: 520,
+        trunkDepthCm: 102,
+        trunkWidthCm: 118,
+        trunkHeightCm: 58,
+        seatsFoldFlat: true,
+        description: "Trip car",
+        available: true,
+        features: ["Bluetooth"],
+        createdAt: "2026-03-01T08:00:00Z",
+      }),
+  };
+}
+
+function renderRenteeTripsPage() {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+      },
+    },
+  });
+
+  const router = createMemoryRouter(
+    [
+      { path: "/rentee/trips", element: <RenteeTrips /> },
+      { path: "/rentee/car/:id", element: <div>Car detail</div> },
+      { path: "/rentee/inbox", element: <div>Inbox</div> },
+      { path: "/login", element: <div>Login</div> },
+    ],
+    { initialEntries: ["/rentee/trips?tab=upcoming"] },
+  );
+
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <RouterProvider router={router} />
+      </AuthProvider>
+    </QueryClientProvider>,
+  );
+}
+
+describe("RenteeTrips", () => {
+  beforeEach(() => {
+    fetchRenteeBookingsMock.mockReset();
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  it("renders backend upcoming trips while keeping tab selection unchanged", async () => {
+    seedRenteeTripsSession();
+
+    fetchRenteeBookingsMock.mockResolvedValue([
+      buildBooking({
+        id: "booking_pending_trip",
+        status: "pending",
+        carId: "car_pending_trip",
+        car: {
+          id: "car_pending_trip",
+          ownerId: "owner_pending_trip",
+          ownerName: "Pending Owner",
+          make: "Toyota",
+          model: "Corolla",
+          year: 2023,
+          imageUrl: "https://example.com/pending.jpg",
+          imageUrls: ["https://example.com/pending.jpg"],
+          pricePerDay: 58,
+          location: "Kensington, Calgary",
+          city: "Calgary",
+          transmission: "automatic",
+          fuelType: "hybrid",
+          seats: 5,
+          driverOption: "both",
+          cargoVolumeL: 500,
+          trunkDepthCm: 100,
+          trunkWidthCm: 116,
+          trunkHeightCm: 55,
+          seatsFoldFlat: true,
+          description: "Pending trip car",
+          available: true,
+          features: ["Bluetooth"],
+          createdAt: "2026-03-01T08:00:00Z",
+        },
+      }),
+      buildBooking({
+        id: "booking_upcoming_trip",
+        status: "approved",
+        carId: "car_upcoming_trip",
+        startDate: "2026-04-20T09:00:00Z",
+        endDate: "2026-04-22T18:00:00Z",
+        car: {
+          id: "car_upcoming_trip",
+          ownerId: "owner_upcoming_trip",
+          ownerName: "Upcoming Owner",
+          make: "Honda",
+          model: "Civic",
+          year: 2024,
+          imageUrl: "https://example.com/upcoming.jpg",
+          imageUrls: ["https://example.com/upcoming.jpg"],
+          pricePerDay: 72,
+          location: "Downtown Calgary",
+          city: "Calgary",
+          transmission: "automatic",
+          fuelType: "hybrid",
+          seats: 5,
+          driverOption: "both",
+          cargoVolumeL: 520,
+          trunkDepthCm: 102,
+          trunkWidthCm: 118,
+          trunkHeightCm: 58,
+          seatsFoldFlat: true,
+          description: "Upcoming trip car",
+          available: true,
+          features: ["Apple CarPlay"],
+          createdAt: "2026-03-01T08:00:00Z",
+        },
+      }),
+    ]);
+
+    renderRenteeTripsPage();
+
+    expect(
+      await screen.findByRole("heading", { name: "2024 Honda Civic" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "2023 Toyota Corolla" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Upcoming\s*\(1\)/i })).toBeInTheDocument();
+  });
+});

@@ -38,16 +38,16 @@ import {
   approveBookingRequest,
   BookingServiceError,
   fetchOwnerBookings,
+  mirrorLegacyStoredBooking,
+  readLegacyStoredOwnerBookings,
   rejectBookingRequest,
 } from '../services/bookingService';
 import type { Booking, Car as CarType, Conversation } from '../types';
 import {
-  getBookings,
   getCars,
   getConversations,
   getOrCreateConversationId,
   initializeMockData,
-  saveBooking,
 } from '../utils/mockData';
 import { toast } from 'sonner';
 
@@ -162,7 +162,7 @@ function sortBookingsByRecentActivity(bookings: Booking[]): Booking[] {
 
 function readFallbackOwnerBookings(ownerId: string): Booking[] {
   return sortBookingsByRecentActivity(
-    getBookings().filter((booking) => booking.ownerId === ownerId)
+    readLegacyStoredOwnerBookings(ownerId)
   );
 }
 
@@ -437,7 +437,7 @@ export function RenterBookings() {
   const clearSearch = () => setSearchValue('');
 
   const applyUpdatedBooking = useCallback((updated: Booking) => {
-    saveBooking(updated);
+    mirrorLegacyStoredBooking(updated);
     setBookings((current) =>
       sortBookingsByRecentActivity(
         current.map((item) => (item.id === updated.id ? updated : item))

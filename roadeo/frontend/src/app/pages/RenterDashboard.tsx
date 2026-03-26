@@ -39,10 +39,12 @@ import {
   approveBookingRequest,
   BookingServiceError,
   fetchOwnerBookings,
+  mirrorLegacyStoredBooking,
+  readLegacyStoredOwnerBookings,
   rejectBookingRequest,
 } from '../services/bookingService';
 import type { Booking, Car as CarType, Conversation } from '../types';
-import { getBookings, getCars, getConversations, initializeMockData, saveBooking, saveCar } from '../utils/mockData';
+import { getCars, getConversations, initializeMockData, saveCar } from '../utils/mockData';
 import { toast } from 'sonner';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -175,7 +177,7 @@ function zoneRank(zone: TravelZone): number {
 
 function readFallbackOwnerBookings(ownerId?: string): Booking[] {
   if (!ownerId) return [];
-  return getBookings().filter((booking) => booking.ownerId === ownerId);
+  return readLegacyStoredOwnerBookings(ownerId);
 }
 
 function readBookingAuthToken(): string | null {
@@ -511,7 +513,7 @@ export function RenterDashboard() {
   }, [hasListings, isLoading, latestRenteeConversations.length, listingViews.length, requestViews.length, upcomingBookings.length]);
 
   const applyUpdatedBooking = useCallback((updated: Booking) => {
-    saveBooking(updated);
+    mirrorLegacyStoredBooking(updated);
     setBookings((previous) => previous.map((item) => (item.id === updated.id ? updated : item)));
   }, []);
 
