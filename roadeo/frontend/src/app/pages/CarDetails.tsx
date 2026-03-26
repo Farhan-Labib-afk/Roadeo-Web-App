@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, SyntheticEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import type { DateRange } from 'react-day-picker';
@@ -27,11 +27,14 @@ import { toast } from 'sonner';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../components/ui/accordion';
 import { Calendar as AvailabilityCalendar } from '../components/ui/calendar';
 import { useAuth } from '../context/authShared';
+import { BookingServiceError, createBookingRequest } from '../services/bookingService';
 import type { CargoPreset } from '../types';
 import { CARGO_CONFIDENCE_TEXT, cargoPresetLabel, evaluateCargoFit } from '../utils/cargoFit';
 import {
   deriveInventoryTraits,
+  fetchInventoryCarDetail,
   getFallbackImage,
+  type InventoryDetail,
   type DriverMode,
   type TravelZone,
   zoneRank,
@@ -53,6 +56,7 @@ const NOISE_TEXTURE = `url("data:image/svg+xml,${encodeURIComponent(
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const FALLBACK_OWNER_AVATAR = 'RS';
+const BOOKING_AUTH_TOKEN_STORAGE_KEYS = ['roadeo_auth_token', 'roadeo_token'] as const;
 
 type TripContext = {
   city?: string;
@@ -130,6 +134,12 @@ function toDateFromInput(value?: string): Date | undefined {
 
 function toInputDate(value: Date): string {
   return value.toISOString().slice(0, 10);
+}
+
+function startOfLocalDay(value: Date): Date {
+  const next = new Date(value);
+  next.setHours(0, 0, 0, 0);
+  return next;
 }
 
 function formatDate(value?: string): string {
@@ -230,6 +240,66 @@ function taxRound(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+function buildFallbackInventoryDetail(car: CarType): InventoryDetail {
+  return {
+    car,
+    owner: {
+      id: car.ownerId,
+      name: car.ownerName,
+    },
+    traits: deriveInventoryTraits(car),
+    cargoPresets: [],
+    bookedDateRanges: [],
+  };
+}
+
+function mirrorLegacyBooking(booking: Booking): void {
+  // Temporary compatibility mirror until the remaining booking pages stop
+  // reading mock storage as their runtime source of truth.
+  saveBooking(booking);
+}
+
+function readBookingAuthToken(): string | null {
+  for (const key of BOOKING_AUTH_TOKEN_STORAGE_KEYS) {
+    const localToken = localStorage.getItem(key);
+    if (localToken) return localToken;
+
+    const sessionToken = sessionStorage.getItem(key);
+    if (sessionToken) return sessionToken;
+  }
+
+  return null;
+}
+
+function buildLocalPendingBooking(
+  car: CarType,
+  user: NonNullable<ReturnType<typeof useAuth>['user']>,
+  input: {
+    startDate: string;
+    endDate: string;
+    totalPrice: number;
+    message?: string;
+  },
+): Booking {
+  const now = new Date().toISOString();
+
+  return {
+    id: `booking_${Date.now()}`,
+    carId: car.id,
+    renteeId: user.id,
+    renteeName: user.name,
+    renteeEmail: user.email,
+    ownerId: car.ownerId,
+    startDate: input.startDate,
+    endDate: input.endDate,
+    totalPrice: input.totalPrice,
+    status: 'pending',
+    message: input.message,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
 export function CarDetails() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const calendarRef = useRef<HTMLDivElement | null>(null);
@@ -241,11 +311,13 @@ export function CarDetails() {
   const { user } = useAuth();
 
   const [isLoading, setIsLoading] = useState(true);
+  const [inventoryDetail, setInventoryDetail] = useState<InventoryDetail | null>(null);
   const [car, setCar] = useState<CarType | null>(null);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [bookingNote, setBookingNote] = useState('');
+  const [isSubmittingBooking, setIsSubmittingBooking] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
   const [calendarMonths, setCalendarMonths] = useState(1);
   const [isOwnerAvailabilityMinimized, setIsOwnerAvailabilityMinimized] = useState(false);
@@ -257,29 +329,65 @@ export function CarDetails() {
   const backToSearchHref = isOwnerRoute ? '/renter/listings' : renterBackHref;
   const editTripHref = queryString ? `/rentee/trip-details?${queryString}` : '/rentee/trip-details';
 
+  const loadCarDetail = useCallback(
+    async (carId: string, signal?: AbortSignal): Promise<InventoryDetail | null> => {
+      try {
+        const detail = await fetchInventoryCarDetail(carId, { signal });
+        if (signal?.aborted) return null;
+        setInventoryDetail(detail);
+        setCar(detail.car);
+        return detail;
+      } catch {
+        if (signal?.aborted) return null;
+
+        // Preserve owner preview until the authenticated owner-detail path is migrated.
+        if (isOwnerRoute) {
+          const ownerPreviewCar = getCarById(carId);
+          const fallbackDetail = ownerPreviewCar ? buildFallbackInventoryDetail(ownerPreviewCar) : null;
+          setInventoryDetail(fallbackDetail);
+          setCar(ownerPreviewCar || null);
+          return fallbackDetail;
+        }
+
+        setInventoryDetail(null);
+        setCar(null);
+        return null;
+      }
+    },
+    [isOwnerRoute],
+  );
+
   useEffect(() => {
     let mounted = true;
+    const abortController = new AbortController();
     Promise.resolve().then(() => {
       if (mounted) {
         setIsLoading(true);
       }
     });
-    const timer = window.setTimeout(() => {
+    const timer = window.setTimeout(async () => {
       if (!mounted) return;
       if (!id) {
+        setInventoryDetail(null);
         setCar(null);
         setIsLoading(false);
         return;
       }
-      const foundCar = getCarById(id);
-      setCar(foundCar || null);
-      setIsLoading(false);
+
+      try {
+        await loadCarDetail(id, abortController.signal);
+      } finally {
+        if (mounted && !abortController.signal.aborted) {
+          setIsLoading(false);
+        }
+      }
     }, 260);
     return () => {
       mounted = false;
+      abortController.abort();
       window.clearTimeout(timer);
     };
-  }, [id]);
+  }, [id, loadCarDetail]);
 
   useEffect(() => {
     Promise.resolve().then(() => {
@@ -314,7 +422,11 @@ export function CarDetails() {
     return () => window.removeEventListener('resize', updateMonths);
   }, []);
 
-  const traits = useMemo(() => (car ? deriveInventoryTraits(car) : null), [car]);
+  const traits = useMemo(
+    () => inventoryDetail?.traits ?? (car ? deriveInventoryTraits(car) : null),
+    [car, inventoryDetail],
+  );
+  const bookedDateRanges = inventoryDetail?.bookedDateRanges ?? [];
 
   const galleryImages = useMemo(() => {
     if (!car) return [getFallbackImage(0)];
@@ -342,6 +454,21 @@ export function CarDetails() {
     if (!from && !to) return undefined;
     return { from, to };
   }, [fromDate, toDate]);
+  const disabledCalendarDate = useCallback(
+    (date: Date) => {
+      const day = startOfLocalDay(date).getTime();
+      const today = startOfLocalDay(new Date()).getTime();
+
+      if (day < today) return true;
+
+      return bookedDateRanges.some((range) => {
+        const rangeStart = startOfLocalDay(new Date(range.startDate)).getTime();
+        const rangeEnd = startOfLocalDay(new Date(range.endDate)).getTime();
+        return day >= rangeStart && day <= rangeEnd;
+      });
+    },
+    [bookedDateRanges],
+  );
 
   const rentalDays = useMemo(() => dayDifference(fromDate, toDate), [fromDate, toDate]);
   const basePrice = useMemo(() => (car ? car.pricePerDay * rentalDays : 0), [car, rentalDays]);
@@ -422,6 +549,7 @@ export function CarDetails() {
 
     return { label: 'Request Booking', disabled: false, helper: 'Your request goes to the owner for approval.' };
   }, [car, fromDate, hardConflict, rentalDays, toDate, user]);
+  const requestActionLabel = isSubmittingBooking ? 'Sending request...' : requestState.label;
 
   const reviews = useMemo(() => {
     if (!car || !traits) return [];
@@ -527,7 +655,7 @@ export function CarDetails() {
     toast.success(`Opening chat with ${ownerFirstName(safeOwnerName)}.`);
   };
 
-  const onRequestBooking = () => {
+  const onRequestBooking = async () => {
     if (!car) return;
 
     if (!user) {
@@ -551,25 +679,62 @@ export function CarDetails() {
       return;
     }
 
-    const booking: Booking = {
-      id: `booking_${Date.now()}`,
-      carId: car.id,
-      renteeId: user.id,
-      renteeName: user.name,
-      renteeEmail: user.email,
-      ownerId: car.ownerId,
-      startDate: fromDate,
-      endDate: toDate,
-      totalPrice: totalEstimate,
-      status: 'pending',
-      message: bookingNote.trim() || undefined,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
+    const message = bookingNote.trim() || undefined;
+    const bookingAuthToken = readBookingAuthToken();
 
-    saveBooking(booking);
-    toast.success('Booking request sent. Waiting for owner approval.');
-    navigate('/rentee/trips?tab=pending');
+    setIsSubmittingBooking(true);
+
+    try {
+      if (!bookingAuthToken) {
+        const localBooking = buildLocalPendingBooking(car, user, {
+          startDate: fromDate,
+          endDate: toDate,
+          totalPrice: totalEstimate,
+          message,
+        });
+
+        mirrorLegacyBooking(localBooking);
+        toast.success('Booking request saved locally. Waiting for owner approval.');
+        navigate('/rentee/trips?tab=pending');
+        return;
+      }
+
+      const createdBooking = await createBookingRequest(
+        {
+          carId: car.id,
+          startDate: fromDate,
+          endDate: toDate,
+          message,
+        },
+        {
+          token: bookingAuthToken,
+        },
+      );
+
+      await loadCarDetail(car.id);
+      mirrorLegacyBooking(createdBooking);
+      toast.success('Booking request sent. Waiting for owner approval.');
+      navigate('/rentee/trips?tab=pending');
+    } catch (error) {
+      if (error instanceof BookingServiceError) {
+        if (error.code === 'DATE_CONFLICT') {
+          toast.error('These dates are no longer available. Please choose a different range.');
+        } else if (error.code === 'FORBIDDEN') {
+          toast.error('You cannot request this listing with the current account.');
+        } else if (error.code === 'VALIDATION_ERROR') {
+          toast.error(error.message || 'Please review your booking dates and try again.');
+        } else if (error.status === 401) {
+          toast.error('Your session has expired. Sign in again before requesting a booking.');
+          navigate('/login?mode=rent');
+        } else {
+          toast.error(error.message || 'Could not send booking request right now.');
+        }
+      } else {
+        toast.error('Could not send booking request right now.');
+      }
+    } finally {
+      setIsSubmittingBooking(false);
+    }
   };
 
   const onCalendarSelect = (range: DateRange | undefined) => {
@@ -626,7 +791,10 @@ export function CarDetails() {
     );
   }
 
-  const ownerDisplayName = car.ownerName?.trim() || 'Roadeo Owner';
+  const ownerDisplayName =
+    inventoryDetail?.owner.name?.trim() ||
+    car.ownerName?.trim() ||
+    'Roadeo Owner';
   const ownerName = ownerFirstName(ownerDisplayName);
   const cityName = car.city?.trim() || 'Calgary';
   const cityLabel = `${cityName}, AB`;
@@ -885,11 +1053,11 @@ export function CarDetails() {
               <div className="mt-6 grid gap-3 sm:grid-cols-2">
                 <MagneticActionButton
                   onClick={onRequestBooking}
-                  disabled={requestState.disabled}
+                  disabled={requestState.disabled || isSubmittingBooking}
                   kind="primary"
                   icon={<Calendar className="size-4" />}
                 >
-                  {requestState.label}
+                  {requestActionLabel}
                 </MagneticActionButton>
                 <MagneticActionButton
                   onClick={onMessageOwner}
@@ -1122,13 +1290,18 @@ export function CarDetails() {
             </div>
           ) : (
             <div className="mt-4 rounded-3xl border border-[#2C2F33]/12 bg-[#FFF7EF] p-3">
+              {!ownerDetailsMode && bookedDateRanges.length > 0 ? (
+                <p className="px-3 pb-3 pt-1 text-xs text-[#2C2F33]/68">
+                  Approved bookings are blocked on the calendar and refreshed from backend availability data.
+                </p>
+              ) : null}
               <AvailabilityCalendar
                 mode="range"
                 numberOfMonths={calendarMonths}
                 pagedNavigation
                 selected={ownerDetailsMode ? undefined : selectedRange}
                 onSelect={ownerDetailsMode ? undefined : onCalendarSelect}
-                disabled={(date) => date < new Date(new Date().setHours(0, 0, 0, 0))}
+                disabled={disabledCalendarDate}
                 classNames={{
                   months: 'flex flex-col gap-8 md:flex-row md:gap-10 xl:gap-12',
                   month: 'flex flex-col gap-4 rounded-2xl border border-[#2C2F33]/10 bg-white p-4',
@@ -1324,14 +1497,14 @@ export function CarDetails() {
             <button
               type="button"
               onClick={onRequestBooking}
-              disabled={requestState.disabled}
+              disabled={requestState.disabled || isSubmittingBooking}
               className={`inline-flex min-h-11 items-center justify-center rounded-full px-5 text-sm font-semibold transition-colors ${
-                requestState.disabled
+                requestState.disabled || isSubmittingBooking
                   ? 'cursor-not-allowed border border-[#2C2F33]/16 bg-[#2C2F33]/12 text-[#2C2F33]/55'
                   : 'border border-[#D85C2F] bg-[#D85C2F] text-white hover:border-[#121417] hover:bg-[#121417]'
               }`}
             >
-              {requestState.label}
+              {requestActionLabel}
             </button>
           </div>
         )}
