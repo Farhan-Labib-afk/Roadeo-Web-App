@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {
@@ -35,6 +35,12 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu';
 import { useAuth } from '../context/authShared';
+import {
+  approveBookingRequest,
+  BookingServiceError,
+  fetchOwnerBookings,
+  rejectBookingRequest,
+} from '../services/bookingService';
 import type { Booking, Car as CarType, Conversation } from '../types';
 import { getBookings, getCars, getConversations, initializeMockData, saveBooking, saveCar } from '../utils/mockData';
 import { toast } from 'sonner';
@@ -114,6 +120,7 @@ const FALLBACK_IMAGES = [
 ];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const BOOKING_AUTH_TOKEN_STORAGE_KEYS = ['roadeo_auth_token', 'roadeo_token'] as const;
 
 function hash(value: string): number {
   let out = 0;
@@ -166,11 +173,21 @@ function zoneRank(zone: TravelZone): number {
   return 2;
 }
 
-function getOwnerDashboardSnapshot(): { cars: CarType[]; bookings: Booking[] } {
-  return {
-    cars: getCars(),
-    bookings: getBookings(),
-  };
+function readFallbackOwnerBookings(ownerId?: string): Booking[] {
+  if (!ownerId) return [];
+  return getBookings().filter((booking) => booking.ownerId === ownerId);
+}
+
+function readBookingAuthToken(): string | null {
+  for (const key of BOOKING_AUTH_TOKEN_STORAGE_KEYS) {
+    const localValue = localStorage.getItem(key);
+    if (localValue) return localValue;
+
+    const sessionValue = sessionStorage.getItem(key);
+    if (sessionValue) return sessionValue;
+  }
+
+  return null;
 }
 
 function getOwnerConversationSnapshot(userId?: string): {
@@ -204,6 +221,7 @@ export function RenterDashboard() {
     () => getOwnerConversationSnapshot(userId).conversations
   );
   const [unreadCount, setUnreadCount] = useState(() => getOwnerConversationSnapshot(userId).unreadCount);
+  const [mutatingBookingId, setMutatingBookingId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!user) navigate('/login');
@@ -215,15 +233,33 @@ export function RenterDashboard() {
     }
 
     initializeMockData();
+    let cancelled = false;
     const resetTimer = window.setTimeout(() => setIsLoading(true), 0);
     const timer = window.setTimeout(() => {
-      const snapshot = getOwnerDashboardSnapshot();
-      setCars(snapshot.cars);
-      setBookings(snapshot.bookings);
-      setIsLoading(false);
+      void (async () => {
+        const fallbackCars = getCars();
+        const fallbackBookings = readFallbackOwnerBookings(userId);
+
+        let resolvedBookings = fallbackBookings;
+
+        try {
+          resolvedBookings = await fetchOwnerBookings();
+        } catch {
+          // Ticket 9 auth migration is not complete yet, so keep a local fallback
+          // until owner auth/session is fully backend-backed.
+          resolvedBookings = fallbackBookings;
+        }
+
+        if (cancelled) return;
+
+        setCars(fallbackCars);
+        setBookings(resolvedBookings);
+        setIsLoading(false);
+      })();
     }, 420);
 
     return () => {
+      cancelled = true;
       window.clearTimeout(resetTimer);
       window.clearTimeout(timer);
     };
@@ -334,7 +370,7 @@ export function RenterDashboard() {
 
   const requestViews = useMemo<RequestView[]>(() => {
     return pendingBookings.map((booking) => {
-      const car = carsById.get(booking.carId);
+      const car = booking.car ?? carsById.get(booking.carId);
       const seed = hash(`${booking.id}-${booking.renteeId}-${booking.createdAt}`);
       const driverMode: DriverMode = seed % 3 === 0 ? 'With driver option' : 'Without driver';
       const tripZone = ZONES[(seed >> 2) % ZONES.length];
@@ -474,16 +510,79 @@ export function RenterDashboard() {
     };
   }, [hasListings, isLoading, latestRenteeConversations.length, listingViews.length, requestViews.length, upcomingBookings.length]);
 
-  const onDecision = (booking: Booking, status: 'approved' | 'rejected') => {
+  const applyUpdatedBooking = useCallback((updated: Booking) => {
+    saveBooking(updated);
+    setBookings((previous) => previous.map((item) => (item.id === updated.id ? updated : item)));
+  }, []);
+
+  const handleBookingMutationError = useCallback(
+    (error: unknown, fallbackMessage: string) => {
+      if (error instanceof BookingServiceError) {
+        if (error.status === 401 || error.code === 'UNAUTHORIZED') {
+          toast.error('Please sign in again to manage booking requests.');
+          navigate('/login');
+          return;
+        }
+
+        if (error.code === 'FORBIDDEN') {
+          toast.error('You are not allowed to update this booking request.');
+          return;
+        }
+
+        if (error.code === 'INVALID_TRANSITION') {
+          toast.error('This booking can no longer be moved to that status.');
+          return;
+        }
+
+        if (error.code === 'VALIDATION_ERROR') {
+          toast.error(error.message || 'This booking update did not pass validation.');
+          return;
+        }
+      }
+
+      toast.error(fallbackMessage);
+    },
+    [navigate]
+  );
+
+  const onDecision = async (booking: Booking, status: 'approved' | 'rejected') => {
+    if (mutatingBookingId) return;
+
+    setMutatingBookingId(booking.id);
+
     const updated: Booking = {
       ...booking,
       status,
       updatedAt: new Date().toISOString(),
       message: status === 'rejected' ? booking.message || 'Request declined by owner' : booking.message,
     };
-    saveBooking(updated);
-    setBookings((previous) => previous.map((item) => (item.id === booking.id ? updated : item)));
-    toast.success(status === 'approved' ? 'Request approved' : 'Request declined');
+
+    try {
+      const authToken = readBookingAuthToken();
+
+      if (!authToken) {
+        applyUpdatedBooking(updated);
+        toast.success(status === 'approved' ? 'Request approved' : 'Request declined');
+        return;
+      }
+
+      const serverBooking =
+        status === 'approved'
+          ? await approveBookingRequest(booking.id)
+          : await rejectBookingRequest(booking.id, updated.message);
+
+      applyUpdatedBooking(serverBooking);
+      toast.success(status === 'approved' ? 'Request approved' : 'Request declined');
+    } catch (error) {
+      handleBookingMutationError(
+        error,
+        status === 'approved'
+          ? 'Could not approve request. Please try again.'
+          : 'Could not decline request. Please try again.'
+      );
+    } finally {
+      setMutatingBookingId((current) => (current === booking.id ? null : current));
+    }
   };
 
   const onToggleListing = (car: CarType) => {
@@ -811,8 +910,12 @@ export function RenterDashboard() {
                         <p className="mt-4 text-xs text-[#2C2F33]/62">Pickup area: {request.location}</p>
 
                         <div className="mt-5 flex flex-col gap-2 sm:flex-row">
-                          <MagneticButton onClick={() => onDecision(request.booking, 'approved')} tone="accent" className="w-full sm:flex-1">Approve</MagneticButton>
-                          <MagneticButton onClick={() => onDecision(request.booking, 'rejected')} tone="sand" className="w-full sm:flex-1">Decline</MagneticButton>
+                          <MagneticButton onClick={() => onDecision(request.booking, 'approved')} tone="accent" className="w-full sm:flex-1">
+                            {mutatingBookingId === request.booking.id ? 'Updating...' : 'Approve'}
+                          </MagneticButton>
+                          <MagneticButton onClick={() => onDecision(request.booking, 'rejected')} tone="sand" className="w-full sm:flex-1">
+                            {mutatingBookingId === request.booking.id ? 'Updating...' : 'Decline'}
+                          </MagneticButton>
                         </div>
                       </article>
                     ))}
@@ -962,7 +1065,7 @@ export function RenterDashboard() {
                   {upcomingBookings.length ? (
                     <div className="divide-y divide-[#2C2F33]/10">
                       {upcomingBookings.slice(0, 5).map((booking) => {
-                        const car = carsById.get(booking.carId);
+                        const car = booking.car ?? carsById.get(booking.carId);
                         return (
                           <article key={booking.id} className="booking-item flex flex-wrap items-center justify-between gap-3 rounded-[1.4rem] bg-white px-4 py-4">
                             <div>
