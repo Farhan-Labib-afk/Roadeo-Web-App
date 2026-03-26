@@ -47,6 +47,11 @@ export type CreateBookingRequestBody = {
   message?: string;
 };
 
+export type UpdateBookingStatusRequestBody = {
+  status: Exclude<BookingStatus, "pending">;
+  message?: string;
+};
+
 export type BookingServiceRequestOptions = BookingRequestOptions & {
   method?: "GET" | "POST" | "PATCH";
   body?: unknown;
@@ -383,6 +388,21 @@ export function normalizeCreateBookingResponse(payload: unknown): Booking {
   return normalizeBookingDetailResponse(payload);
 }
 
+export function buildUpdateBookingStatusRequestBody(
+  input: UpdateBookingStatusPayload,
+): UpdateBookingStatusRequestBody {
+  const message = input.message?.trim();
+
+  return {
+    status: input.status,
+    ...(message ? { message } : {}),
+  };
+}
+
+export function normalizeUpdateBookingStatusResponse(payload: unknown): Booking {
+  return normalizeBookingDetailResponse(payload);
+}
+
 export async function fetchBookings(
   filters: BookingListFilters = {},
   options: BookingRequestOptions = {},
@@ -446,17 +466,38 @@ export async function updateBookingStatusRequest(
   input: UpdateBookingStatusPayload,
   options: BookingRequestOptions = {},
 ): Promise<Booking> {
+  const body = buildUpdateBookingStatusRequestBody(input);
   const payload = await requestJson<unknown>(`/api/bookings/${bookingId}/status`, {
     method: "PATCH",
     token: options.token,
     signal: options.signal,
-    body: {
-      status: input.status,
-      ...(input.message ? { message: input.message } : {}),
-    },
+    body,
   });
 
-  return normalizeBooking(payload);
+  return normalizeUpdateBookingStatusResponse(payload);
+}
+
+export async function approveBookingRequest(
+  bookingId: string,
+  options: BookingRequestOptions = {},
+): Promise<Booking> {
+  return updateBookingStatusRequest(bookingId, { status: "approved" }, options);
+}
+
+export async function rejectBookingRequest(
+  bookingId: string,
+  message?: string,
+  options: BookingRequestOptions = {},
+): Promise<Booking> {
+  return updateBookingStatusRequest(bookingId, { status: "rejected", message }, options);
+}
+
+export async function cancelBookingRequest(
+  bookingId: string,
+  message?: string,
+  options: BookingRequestOptions = {},
+): Promise<Booking> {
+  return updateBookingStatusRequest(bookingId, { status: "cancelled", message }, options);
 }
 
 export async function fetchBookedDates(
