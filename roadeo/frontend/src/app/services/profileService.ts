@@ -144,23 +144,24 @@ function getCarsByOwner(ownerId: string): Car[] {
   Replace this with GET /api/me
 */
 export async function fetchMe(userId: string): Promise<UnifiedProfile> {
-  await wait(160);
+  const token = localStorage.getItem("roadeo_auth_token");
 
-  const users = readUsers();
-  const user = users.find((item) => item.id === userId);
-  if (!user) throw new Error("User profile not found");
+  const response = await fetch("/api/me", {
+    method: "GET",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  });
 
-  const profileMetaMap = readProfileMeta();
-  const existingMeta = profileMetaMap[user.id] ?? defaultProfileMeta(user);
+  const json = await response.json().catch(() => null);
 
-  if (!profileMetaMap[user.id]) {
-    profileMetaMap[user.id] = existingMeta;
-    writeProfileMeta(profileMetaMap);
+  if (!response.ok) {
+    throw new Error(json?.error?.message || "Failed to fetch profile");
   }
 
-  return toUnifiedProfile(user, existingMeta);
+  return json.data as UnifiedProfile;
 }
-
 /*
   DB handoff note:
   Replace this with PATCH /api/me
