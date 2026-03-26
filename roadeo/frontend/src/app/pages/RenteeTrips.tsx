@@ -25,7 +25,8 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu';
 import { useAuth } from '../context/authShared';
-import { getBookings, getCars, getConversations, getOrCreateConversationId } from '../utils/mockData';
+import { fetchRenteeBookings, readLegacyStoredRenteeBookings } from '../services/bookingService';
+import { getCars, getConversations, getOrCreateConversationId } from '../utils/mockData';
 import { getFallbackImage } from '../services/carInventoryService';
 import type { Booking, BookingStatus, Car as CarType } from '../types';
 
@@ -143,23 +144,36 @@ function buildTripHref(trip: TripRecord): string {
   return params.toString() ? `/rentee/car/${trip.booking.carId}?${params.toString()}` : `/rentee/car/${trip.booking.carId}`;
 }
 
+function buildTripRecords(bookings: Booking[], fallbackCars: CarType[]): TripRecord[] {
+  const carsById = new Map(fallbackCars.map((car) => [car.id, car]));
+
+  return bookings.map((booking, index) => {
+    const car = booking.car ?? carsById.get(booking.carId);
+    const gallery = car?.imageUrls?.length ? car.imageUrls : car?.imageUrl ? [car.imageUrl] : [];
+
+    return {
+      booking,
+      car,
+      imageUrl: gallery[0] || getFallbackImage(index),
+      title: car ? `${car.year} ${car.make} ${car.model}` : 'Listing unavailable',
+      location: car?.location || car?.city || 'Location unavailable',
+    };
+  });
+}
+
 async function fetchRenteeTrips(renteeId: string): Promise<TripRecord[]> {
   await wait(260);
-  const carsById = new Map(getCars().map((car) => [car.id, car]));
+  const fallbackCars = getCars();
+  const fallbackBookings = readLegacyStoredRenteeBookings(renteeId);
 
-  return getBookings()
-    .filter((booking) => booking.renteeId === renteeId)
-    .map((booking, index) => {
-      const car = carsById.get(booking.carId);
-      const gallery = car?.imageUrls?.length ? car.imageUrls : car?.imageUrl ? [car.imageUrl] : [];
-      return {
-        booking,
-        car,
-        imageUrl: gallery[0] || getFallbackImage(index),
-        title: car ? `${car.year} ${car.make} ${car.model}` : 'Listing unavailable',
-        location: car?.location || car?.city || 'Location unavailable',
-      };
-    });
+  try {
+    const backendBookings = await fetchRenteeBookings();
+    return buildTripRecords(backendBookings, fallbackCars);
+  } catch {
+    // Ticket 9 auth migration is not complete yet, so keep a local fallback
+    // until the rentee-side auth/session flow is fully backend-backed.
+    return buildTripRecords(fallbackBookings, fallbackCars);
+  }
 }
 
 export function RenteeTrips() {

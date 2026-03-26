@@ -132,6 +132,51 @@ describe("bookingService", () => {
     });
   });
 
+  it("accepts the current backend booking list route shape even when nested car data is partial", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        bookings: [
+          {
+            id: "booking_backend_list_shape",
+            carId: "car_123",
+            car: {
+              make: "Toyota",
+              model: "RAV4",
+              year: 2024,
+              imageUrl: "https://example.com/car.jpg",
+              city: "Calgary",
+            },
+            renteeId: "rentee_123",
+            renteeNameSnapshot: "Alex Rentee",
+            renteeEmailSnapshot: "alex@example.com",
+            ownerId: "owner_123",
+            ownerName: "Farhan Owner",
+            renteeName: "Alex Rentee",
+            startDate: "2026-04-10T09:00:00.000Z",
+            endDate: "2026-04-13T18:00:00.000Z",
+            totalPrice: "267.00",
+            status: "pending",
+            message: "Please confirm pickup at 9:30 AM.",
+            createdAt: "2026-03-21T12:00:00.000Z",
+            updatedAt: "2026-03-21T14:00:00.000Z",
+          },
+        ],
+      }),
+    );
+
+    const bookings = await fetchOwnerBookings();
+
+    expect(bookings).toHaveLength(1);
+    expect(bookings[0]).toMatchObject({
+      id: "booking_backend_list_shape",
+      status: "pending",
+      renteeName: "Alex Rentee",
+      renteeEmail: "alex@example.com",
+      totalPrice: 267,
+    });
+    expect(bookings[0].car).toBeUndefined();
+  });
+
   it("fetches rentee bookings and preserves the rentee role filter", async () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse({
@@ -187,6 +232,62 @@ describe("bookingService", () => {
     const [url, requestInit] = fetchMock.mock.calls[0];
     expect(String(url)).toContain("/api/bookings/booking_detail");
     expect(requestInit?.method).toBe("GET");
+  });
+
+  it("normalizes the current backend detail create and status route shapes without requiring envelopes", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse({
+          ...buildBookingPayload({
+            id: "booking_detail_route_shape",
+          }),
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {
+            ...buildBookingPayload({
+              id: "booking_create_route_shape",
+              status: "pending",
+              car: undefined,
+            }),
+          },
+          { status: 201 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          ...buildBookingPayload({
+            id: "booking_status_route_shape",
+            status: "approved",
+            car: undefined,
+          }),
+        }),
+      );
+
+    const detail = await fetchBooking("booking_detail_route_shape");
+    const created = await createBookingRequest({
+      carId: "car_123",
+      startDate: "2026-04-10T09:00:00.000Z",
+      endDate: "2026-04-13T18:00:00.000Z",
+      message: "Please confirm pickup.",
+    });
+    const updated = await updateBookingStatusRequest("booking_status_route_shape", {
+      status: "approved",
+    });
+
+    expect(detail.car?.make).toBe("Toyota");
+    expect(created).toMatchObject({
+      id: "booking_create_route_shape",
+      status: "pending",
+      renteeName: "Alex Rentee",
+    });
+    expect(created.car).toBeUndefined();
+    expect(updated).toMatchObject({
+      id: "booking_status_route_shape",
+      status: "approved",
+    });
+    expect(updated.car).toBeUndefined();
   });
 
   it("creates a booking request with only the allowed POST body fields", async () => {

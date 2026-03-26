@@ -34,7 +34,8 @@ import {
 import { Calendar } from '../components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover';
 import { useAuth } from '../context/authShared';
-import { getBookings, getCars, getConversations } from '../utils/mockData';
+import { fetchRenteeBookings, readLegacyStoredRenteeBookings } from '../services/bookingService';
+import { getCars, getConversations } from '../utils/mockData';
 import type { Car as CarType } from '../types';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -227,9 +228,17 @@ function getTripStatusSnapshot(userId?: string): {
     };
   }
 
-  const userBookings = getBookings().filter((booking) => booking.renteeId === userId);
-  const pendingCount = userBookings.filter((booking) => booking.status === 'pending').length;
-  const approvedBookings = userBookings
+  const userBookings = readLegacyStoredRenteeBookings(userId);
+  return buildTripStatusSnapshot(userBookings);
+}
+
+function buildTripStatusSnapshot(bookings: Array<{ status: string; startDate: string; endDate: string }>): {
+  pendingCount: number;
+  approvedCount: number;
+  nextRideCopy: string;
+} {
+  const pendingCount = bookings.filter((booking) => booking.status === 'pending').length;
+  const approvedBookings = bookings
     .filter((booking) => booking.status === 'approved')
     .sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime());
 
@@ -279,17 +288,35 @@ export function RenteeDashboard() {
 
   useEffect(() => {
     const featuredSnapshot = getFeaturedCarsSnapshot();
-    const tripStatusSnapshot = getTripStatusSnapshot(userId);
+    let cancelled = false;
     const resetTimer = window.setTimeout(() => setFeaturedLoading(true), 0);
     const loadingTimer = window.setTimeout(() => {
-      setFeaturedCars(featuredSnapshot);
-      setPendingCount(tripStatusSnapshot.pendingCount);
-      setApprovedCount(tripStatusSnapshot.approvedCount);
-      setNextRideCopy(tripStatusSnapshot.nextRideCopy);
-      setFeaturedLoading(false);
+      void (async () => {
+        const fallbackTripStatusSnapshot = getTripStatusSnapshot(userId);
+
+        let tripStatusSnapshot = fallbackTripStatusSnapshot;
+
+        try {
+          const backendBookings = await fetchRenteeBookings();
+          tripStatusSnapshot = buildTripStatusSnapshot(backendBookings);
+        } catch {
+          // Ticket 9 auth migration is not complete yet, so keep a local fallback
+          // until rentee auth/session is fully backend-backed.
+          tripStatusSnapshot = fallbackTripStatusSnapshot;
+        }
+
+        if (cancelled) return;
+
+        setFeaturedCars(featuredSnapshot);
+        setPendingCount(tripStatusSnapshot.pendingCount);
+        setApprovedCount(tripStatusSnapshot.approvedCount);
+        setNextRideCopy(tripStatusSnapshot.nextRideCopy);
+        setFeaturedLoading(false);
+      })();
     }, 420);
 
     return () => {
+      cancelled = true;
       window.clearTimeout(resetTimer);
       window.clearTimeout(loadingTimer);
     };

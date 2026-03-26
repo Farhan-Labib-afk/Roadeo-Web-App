@@ -8,8 +8,25 @@ class ResizeObserverMock {
   disconnect() {}
 }
 
+function createMediaQueryList(): MediaQueryList {
+  return {
+    matches: false,
+    media: "",
+    onchange: null,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    dispatchEvent: () => false,
+  };
+}
+
 if (!globalThis.ResizeObserver) {
   globalThis.ResizeObserver = ResizeObserverMock as typeof ResizeObserver;
+}
+
+if (!globalThis.matchMedia) {
+  globalThis.matchMedia = () => createMediaQueryList();
 }
 
 afterEach(() => {
