@@ -88,6 +88,7 @@ export type LegacySendConversationMessageRequestBody =
   };
 
 export type MarkConversationReadResult = {
+  conversationId?: string;
   marked: boolean;
 };
 
@@ -701,14 +702,36 @@ export function normalizeMarkConversationReadResponse(payload: unknown): MarkCon
   }
 
   if (typeof record.marked === "boolean") {
-    return { marked: record.marked };
+    return {
+      conversationId: readOptionalString(record.conversationId),
+      marked: record.marked,
+    };
   }
 
   if (typeof record.message === "string") {
-    return { marked: true };
+    return {
+      conversationId: readOptionalString(record.conversationId),
+      marked: true,
+    };
   }
 
   return { marked: true };
+}
+
+export function applyConversationReadToSummaries(
+  conversations: Conversation[],
+  conversationId: string,
+): Conversation[] {
+  return conversations.map((conversation) => {
+    if (conversation.id !== conversationId) {
+      return conversation;
+    }
+
+    return {
+      ...conversation,
+      unreadCount: 0,
+    };
+  });
 }
 
 export function buildCreateConversationRequestBody(
@@ -953,9 +976,10 @@ export async function markConversationRead(
   conversationId: string,
   options: MessagingRequestOptions = {},
 ): Promise<MarkConversationReadResult> {
+  const normalizedConversationId = conversationId.trim();
   const payload = await withLegacyRouteFallback(
     () =>
-      requestJson<unknown>(`/api/conversations/${conversationId.trim()}/read`, {
+      requestJson<unknown>(`/api/conversations/${normalizedConversationId}/read`, {
         method: "POST",
         token: options.token,
         signal: options.signal,
@@ -966,10 +990,14 @@ export async function markConversationRead(
         token: options.token,
         signal: options.signal,
         body: {
-          conversationId: conversationId.trim(),
+          conversationId: normalizedConversationId,
         },
       }),
   );
 
-  return normalizeMarkConversationReadResponse(payload);
+  const result = normalizeMarkConversationReadResponse(payload);
+  return {
+    conversationId: result.conversationId ?? normalizedConversationId,
+    marked: result.marked,
+  };
 }

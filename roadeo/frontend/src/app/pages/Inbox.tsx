@@ -23,6 +23,11 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu';
 import { useAuth } from '../context/authShared';
+import {
+  buildInboxPath,
+  readInboxCarId,
+  readLegacyInboxConversationId,
+} from '../services/messagingNavigation';
 import type { Booking, Car as CarType, Conversation, Message, UserRole } from '../types';
 import {
   getBookings,
@@ -109,13 +114,22 @@ export function InboxPage() {
   const activeRole = roleFromPath(location.pathname);
   const isRenter = activeRole === 'renter';
   const dashboardPath = isRenter ? '/renter/dashboard' : '/rentee/dashboard';
-  const messagesPath = isRenter ? '/renter/messages' : '/rentee/messages';
+  const messagesPath = buildInboxPath(activeRole);
+  const legacyThreadId = useMemo(
+    () => readLegacyInboxConversationId(location.search),
+    [location.search],
+  );
+  const selectedCarId = useMemo(
+    () => readInboxCarId(location.search),
+    [location.search],
+  );
+  const resolvedThreadId = routeThreadId?.trim() || legacyThreadId;
 
   /* ── state ────────────────────────────────────────────── */
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [cars, setCars] = useState<CarType[]>([]);
-  const [selectedConvId, setSelectedConvId] = useState<string | null>(routeThreadId ?? null);
+  const [selectedConvId, setSelectedConvId] = useState<string | null>(resolvedThreadId ?? null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState('');
   const [search, setSearch] = useState('');
@@ -154,6 +168,17 @@ export function InboxPage() {
     return () => window.clearInterval(interval);
   }, [loadConversations, userId]);
 
+  useEffect(() => {
+    if (!legacyThreadId || routeThreadId) return;
+
+    navigate(
+      buildInboxPath(activeRole, legacyThreadId, {
+        carId: selectedCarId,
+      }),
+      { replace: true },
+    );
+  }, [activeRole, legacyThreadId, navigate, routeThreadId, selectedCarId]);
+
   /* ── load messages when the selected thread changes ──── */
   useEffect(() => {
     // Wrapped in setTimeout so setState runs in an async callback,
@@ -171,16 +196,15 @@ export function InboxPage() {
     return () => clearTimeout(timer);
   }, [selectedConvId, userId, loadConversations]);
 
-  // Sync route param → selected conversation when navigating
+  // Sync the canonical thread route (and legacy query fallback) → selected conversation
   useEffect(() => {
-    if (!routeThreadId) return;
     const timer = setTimeout(() => {
       setSelectedConvId((prev) =>
-        prev === routeThreadId ? prev : routeThreadId,
+        prev === (resolvedThreadId ?? null) ? prev : (resolvedThreadId ?? null),
       );
     }, 0);
     return () => clearTimeout(timer);
-  }, [routeThreadId]);
+  }, [resolvedThreadId]);
 
   /* ── auto-scroll to latest message ───────────────────── */
   useEffect(() => {
@@ -274,12 +298,18 @@ export function InboxPage() {
 
   /* ── actions ─────────────────────────────────────────── */
   const handleSelectConversation = (convId: string) => {
-    setSelectedConvId(convId);
+    const selectedConversation = conversations.find((conversation) => conversation.id === convId);
+
+    navigate(
+      buildInboxPath(activeRole, convId, {
+        carId: selectedConversation?.carId,
+      }),
+    );
     setDraft('');
   };
 
   const handleBack = () => {
-    setSelectedConvId(null);
+    navigate(messagesPath);
     setDraft('');
   };
 

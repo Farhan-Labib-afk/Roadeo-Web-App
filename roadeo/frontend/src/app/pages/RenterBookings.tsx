@@ -42,6 +42,7 @@ import {
   readLegacyStoredOwnerBookings,
   rejectBookingRequest,
 } from '../services/bookingService';
+import { buildInboxPath } from '../services/messagingNavigation';
 import type { Booking, Car as CarType, Conversation } from '../types';
 import {
   getCars,
@@ -563,11 +564,7 @@ export function RenterBookings() {
       booking.carId
     );
 
-    const params = new URLSearchParams();
-    params.set('conversation', conversationId);
-    params.set('carId', booking.carId);
-
-    navigate(`/renter/messages?${params.toString()}`);
+    navigate(buildInboxPath('renter', conversationId, { carId: booking.carId }));
   };
 
   const handleLogout = () => {
