@@ -209,36 +209,28 @@ export async function fetchMePreferences(userId: string): Promise<UnifiedPrefere
   return json.data as UnifiedPreferences;
 }
 
-/*
-  DB handoff note:
-  Replace this with PATCH /api/me/preferences
-*/
 export async function patchMePreferences(
   userId: string,
   updates: Partial<UnifiedPreferences>,
 ): Promise<UnifiedPreferences> {
-  await wait(170);
+  const token = localStorage.getItem("roadeo_auth_token");
 
-  const map = readProfilePreferences();
-  const current = map[userId] ?? defaultPreferences();
-
-  const next: UnifiedPreferences = {
-    ...current,
-    ...updates,
-    rentee: {
-      ...current.rentee,
-      ...(updates.rentee ?? {}),
+  const response = await fetch("/api/me/preferences", {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
-    owner: {
-      ...current.owner,
-      ...(updates.owner ?? {}),
-    },
-  };
+    body: JSON.stringify(updates),
+  });
 
-  map[userId] = next;
-  writeProfilePreferences(map);
+  const json = await response.json().catch(() => null);
 
-  return next;
+  if (!response.ok) {
+    throw new Error(json?.error?.message || "Failed to update preferences");
+  }
+
+  return json.data as UnifiedPreferences;
 }
 
 /*
