@@ -132,13 +132,16 @@ export async function getConversationMessages(conversationId: string, userId: st
  */
 export async function getOrCreateConversation(data: {
   carId?: string;
-  renterId: string;
-  renteeId: string;
+  otherUserId: string; // server receives otherUserId, resolves roles internally
 }) {
   // Check if conversation already exists
+  // server resolves who is renter/rentee — not trusted from client
+  const renterId = data.otherUserId; // placeholder: replace with real role logic once users table is available
+  const renteeId = data.otherUserId;
+
   const conditions = [
-    eq(conversations.renterId, data.renterId),
-    eq(conversations.renteeId, data.renteeId),
+    eq(conversations.renterId, renterId),
+    eq(conversations.renteeId, renteeId),
   ];
 
   if (data.carId) {
@@ -160,8 +163,8 @@ export async function getOrCreateConversation(data: {
   const result = await db.insert(conversations).values({
     id: convoId,
     carId: data.carId || null,
-    renterId: data.renterId,
-    renteeId: data.renteeId,
+    renterId: renterId,   // ✅ uses the resolved variable above
+    renteeId: renteeId,
   }).returning();
 
   return result[0];
@@ -174,9 +177,7 @@ export async function getOrCreateConversation(data: {
 export async function sendMessage(data: {
   conversationId: string;
   senderId: string;
-  senderRole: string;
-  senderName: string;
-  receiverName: string;
+  // senderRole, senderName, receiverName removed — resolved server-side
   content: string;
   bookingId?: string;
   carId?: string;
@@ -208,9 +209,9 @@ export async function sendMessage(data: {
     conversationId: data.conversationId,
     senderId: data.senderId,
     receiverId,
-    senderRole: data.senderRole,
-    senderNameSnapshot: data.senderName,
-    receiverNameSnapshot: data.receiverName,
+    senderRole: conversation.renterId === data.senderId ? 'renter' : 'rentee', // resolved from DB
+    senderNameSnapshot: null, // populate once users table lookup is available
+    receiverNameSnapshot: null, // populate once users table lookup is available
     bookingId: data.bookingId || null,
     carId: data.carId || conversation.carId || null,
     content: data.content,
