@@ -139,10 +139,7 @@ function getCarsByOwner(ownerId: string): Car[] {
   return getCars().filter((car) => car.ownerId === ownerId);
 }
 
-/*
-  DB handoff note:
-  Replace this with GET /api/me
-*/
+
 export async function fetchMe(userId: string): Promise<UnifiedProfile> {
   const token = localStorage.getItem("roadeo_auth_token");
 
@@ -162,54 +159,35 @@ export async function fetchMe(userId: string): Promise<UnifiedProfile> {
 
   return json.data as UnifiedProfile;
 }
-/*
-  DB handoff note:
-  Replace this with PATCH /api/me
-*/
-export async function patchMe(userId: string, payload: UpdateProfilePayload): Promise<UnifiedProfile> {
-  await wait(180);
 
-  const users = readUsers();
-  const userIndex = users.findIndex((item) => item.id === userId);
-  if (userIndex < 0) throw new Error("User profile not found");
+export async function patchMe(
+  userId: string,
+  payload: UpdateProfilePayload
+): Promise<UnifiedProfile> {
+  const token = localStorage.getItem("roadeo_auth_token");
 
-  const existing = users[userIndex];
-  const nextUser: User = {
-    ...existing,
-    name: payload.name.trim(),
-    email: payload.email.trim().toLowerCase(),
-    phone: payload.phone?.trim() || undefined,
-  };
+  const response = await fetch("/api/me", {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({
+      name: payload.name.trim(),
+      email: payload.email.trim().toLowerCase(),
+      phone: payload.phone?.trim() || undefined,
+      location: payload.location.trim(),
+    }),
+  });
 
-  users[userIndex] = nextUser;
-  writeUsers(users);
+  const json = await response.json().catch(() => null);
 
-  const activeRaw = localStorage.getItem(STORAGE_KEYS.user);
-  if (activeRaw) {
-    const activeUser = JSON.parse(activeRaw) as User;
-    if (activeUser.id === userId) {
-      localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(nextUser));
-    }
+  if (!response.ok) {
+    throw new Error(json?.error?.message || "Failed to update profile");
   }
 
-  const profileMetaMap = readProfileMeta();
-  const existingMeta = profileMetaMap[userId] ?? defaultProfileMeta(nextUser);
-  const nextMeta = {
-    ...existingMeta,
-    location: payload.location.trim() || existingMeta.location,
-    verification: {
-      ...existingMeta.verification,
-      phoneVerified: Boolean(nextUser.phone),
-      emailVerified: true,
-    },
-  };
-
-  profileMetaMap[userId] = nextMeta;
-  writeProfileMeta(profileMetaMap);
-
-  return toUnifiedProfile(nextUser, nextMeta);
+  return json.data as UnifiedProfile;
 }
-
 /*
   DB handoff note:
   Replace this with GET /api/me/preferences
