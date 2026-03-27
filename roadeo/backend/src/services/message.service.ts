@@ -55,12 +55,14 @@ export async function getUserConversations(userId: string) {
 
     // Determine the other participant's name from the last message snapshots
     const last = lastMsg[0] || null;
-    let otherParticipantName = 'Unknown';
+
+    // otherParticipantName removed — participants shape covers renterName/renteeName directly
+    /** let otherParticipantName = 'Unknown';
     if (last) {
       otherParticipantName = last.senderId === userId
         ? last.receiverNameSnapshot || 'Unknown'
         : last.senderNameSnapshot || 'Unknown';
-    }
+    } **/
 
     return {
       id: convo.id,
