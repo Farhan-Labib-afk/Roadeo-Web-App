@@ -188,21 +188,25 @@ export async function patchMe(
 
   return json.data as UnifiedProfile;
 }
-/*
-  DB handoff note:
-  Replace this with GET /api/me/preferences
-*/
+
 export async function fetchMePreferences(userId: string): Promise<UnifiedPreferences> {
-  await wait(130);
+  const token = localStorage.getItem("roadeo_auth_token");
 
-  const map = readProfilePreferences();
-  const existing = map[userId];
-  if (existing) return existing;
+  const response = await fetch("/api/me/preferences", {
+    method: "GET",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  });
 
-  const defaults = defaultPreferences();
-  map[userId] = defaults;
-  writeProfilePreferences(map);
-  return defaults;
+  const json = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    throw new Error(json?.error?.message || "Failed to fetch preferences");
+  }
+
+  return json.data as UnifiedPreferences;
 }
 
 /*
