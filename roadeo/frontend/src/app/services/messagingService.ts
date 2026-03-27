@@ -64,10 +64,14 @@ export type SendConversationMessagePayload = {
   content: string;
   senderRole: UserRole;
   senderName: string;
+  senderId?: string;
+  receiverId?: string;
   receiverName: string;
   bookingId?: string;
   carId?: string;
 };
+
+export type ConversationMessageSeed = Pick<Conversation, "id" | "carId" | "participants">;
 
 export type SendConversationMessageRequestBody = {
   content: string;
@@ -625,8 +629,68 @@ export function normalizeConversationMessagesResponse(payload: unknown): Convers
   };
 }
 
-export function normalizeSendConversationMessageResponse(payload: unknown): Message {
-  return normalizeConversationMessage(unwrapDataEnvelope(payload));
+export function normalizeSendConversationMessageResponse(
+  payload: unknown,
+  fallbackInput?: SendConversationMessagePayload,
+): Message {
+  const unwrapped = unwrapDataEnvelope(payload);
+  const record = asRecord(unwrapped);
+  const normalizedFallback = fallbackInput
+    ? normalizeSendConversationMessagePayload(fallbackInput)
+    : undefined;
+
+  if (record) {
+    const id = readOptionalString(record.id) ?? `msg_${Date.now()}`;
+    const conversationId =
+      readOptionalString(record.conversationId) ??
+      normalizedFallback?.conversationId;
+    const senderId =
+      readOptionalString(record.senderId) ??
+      normalizedFallback?.senderId;
+    const receiverId =
+      readOptionalString(record.receiverId) ??
+      normalizedFallback?.receiverId;
+    const content =
+      readOptionalString(record.content) ??
+      normalizedFallback?.content;
+    const createdAt =
+      readOptionalString(record.createdAt) ??
+      new Date().toISOString();
+
+    if (conversationId && senderId && receiverId && content) {
+      return {
+        id,
+        conversationId,
+        senderId,
+        senderName:
+          readOptionalString(record.senderName) ??
+          readOptionalString(record.senderNameSnapshot) ??
+          normalizedFallback?.senderName ??
+          "Unknown",
+        senderRole:
+          normalizeUserRole(record.senderRole) ??
+          normalizedFallback?.senderRole ??
+          "rentee",
+        receiverId,
+        receiverName:
+          readOptionalString(record.receiverName) ??
+          readOptionalString(record.receiverNameSnapshot) ??
+          normalizedFallback?.receiverName ??
+          "Unknown",
+        content,
+        bookingId:
+          readOptionalString(record.bookingId) ??
+          normalizedFallback?.bookingId,
+        carId:
+          readOptionalString(record.carId) ??
+          normalizedFallback?.carId,
+        read: readOptionalBoolean(record.read) ?? false,
+        createdAt,
+      };
+    }
+  }
+
+  return normalizeConversationMessage(unwrapped);
 }
 
 export function normalizeMarkConversationReadResponse(payload: unknown): MarkConversationReadResult {
@@ -705,25 +769,98 @@ export function buildCreateConversationPayloadForBooking(
 export function buildSendConversationMessageRequestBody(
   input: SendConversationMessagePayload,
 ): SendConversationMessageRequestBody {
-  const content = input.content.trim();
+  const payload = normalizeSendConversationMessagePayload(input);
 
   return {
-    content,
-    senderRole: input.senderRole,
-    senderName: input.senderName.trim(),
-    receiverName: input.receiverName.trim(),
-    ...(input.bookingId?.trim() ? { bookingId: input.bookingId.trim() } : {}),
-    ...(input.carId?.trim() ? { carId: input.carId.trim() } : {}),
+    content: payload.content,
+    senderRole: payload.senderRole,
+    senderName: payload.senderName,
+    receiverName: payload.receiverName,
+    ...(payload.bookingId ? { bookingId: payload.bookingId } : {}),
+    ...(payload.carId ? { carId: payload.carId } : {}),
   };
 }
 
 export function buildLegacySendConversationMessageRequestBody(
   input: SendConversationMessagePayload,
 ): LegacySendConversationMessageRequestBody {
+  const payload = normalizeSendConversationMessagePayload(input);
+
   return {
-    conversationId: input.conversationId.trim(),
-    ...buildSendConversationMessageRequestBody(input),
+    conversationId: payload.conversationId,
+    ...buildSendConversationMessageRequestBody(payload),
   };
+}
+
+export function normalizeSendConversationMessagePayload(
+  input: SendConversationMessagePayload,
+): SendConversationMessagePayload {
+  const conversationId = input.conversationId.trim();
+  const content = input.content.trim();
+  const senderName = input.senderName.trim();
+  const receiverName = input.receiverName.trim();
+  const senderId = input.senderId?.trim();
+  const receiverId = input.receiverId?.trim();
+  const bookingId = input.bookingId?.trim();
+  const carId = input.carId?.trim();
+
+  if (!conversationId) {
+    throw new Error("Invalid send-message payload: missing conversationId");
+  }
+
+  if (!content) {
+    throw new Error("Invalid send-message payload: missing content");
+  }
+
+  if (!senderName) {
+    throw new Error("Invalid send-message payload: missing senderName");
+  }
+
+  if (!receiverName) {
+    throw new Error("Invalid send-message payload: missing receiverName");
+  }
+
+  return {
+    conversationId,
+    content,
+    senderRole: input.senderRole,
+    senderName,
+    ...(senderId ? { senderId } : {}),
+    ...(receiverId ? { receiverId } : {}),
+    receiverName,
+    ...(bookingId ? { bookingId } : {}),
+    ...(carId ? { carId } : {}),
+  };
+}
+
+export function buildSendConversationMessagePayloadForConversation(
+  conversation: ConversationMessageSeed,
+  context: MessagingParticipantContext,
+  content: string,
+  extras: {
+    bookingId?: string;
+    carId?: string;
+  } = {},
+): SendConversationMessagePayload {
+  const isRenter = context.activeRole === "renter";
+  const receiverId = isRenter
+    ? conversation.participants.renteeId
+    : conversation.participants.renterId;
+  const receiverName = isRenter
+    ? conversation.participants.renteeName
+    : conversation.participants.renterName;
+
+  return normalizeSendConversationMessagePayload({
+    conversationId: conversation.id,
+    content,
+    senderRole: context.activeRole,
+    senderId: context.currentUserId,
+    senderName: context.currentUserName?.trim() || "You",
+    receiverId,
+    receiverName,
+    bookingId: extras.bookingId,
+    carId: extras.carId ?? conversation.carId,
+  });
 }
 
 export async function fetchConversations(
@@ -788,12 +925,13 @@ export async function sendConversationMessage(
   input: SendConversationMessagePayload,
   options: MessagingRequestOptions = {},
 ): Promise<Message> {
-  const modernBody = buildSendConversationMessageRequestBody(input);
-  const legacyBody = buildLegacySendConversationMessageRequestBody(input);
+  const normalizedInput = normalizeSendConversationMessagePayload(input);
+  const modernBody = buildSendConversationMessageRequestBody(normalizedInput);
+  const legacyBody = buildLegacySendConversationMessageRequestBody(normalizedInput);
 
   const payload = await withLegacyRouteFallback(
     () =>
-      requestJson<unknown>(`/api/conversations/${input.conversationId.trim()}/messages`, {
+      requestJson<unknown>(`/api/conversations/${normalizedInput.conversationId}/messages`, {
         method: "POST",
         token: options.token,
         signal: options.signal,
@@ -808,7 +946,7 @@ export async function sendConversationMessage(
       }),
   );
 
-  return normalizeSendConversationMessageResponse(payload);
+  return normalizeSendConversationMessageResponse(payload, normalizedInput);
 }
 
 export async function markConversationRead(
