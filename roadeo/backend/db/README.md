@@ -1,5 +1,7 @@
 # Roadeo Database Schema and Seeding
 
+> **Note:** This schema reflects the current state of the project as of the schema milestone. Some features (e.g., file uploads, real-time messaging via WebSocket) are still in active development, and the schema may be extended before the final project submission.
+
 ## Overview
 
 Roadeo uses **PostgreSQL 16** as its primary database. The schema consists of 7 tables supporting user management, car listings, bookings, and messaging.
