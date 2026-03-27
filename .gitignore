@@ -21,3 +21,6 @@ roadeo/backend/node_modules/
 
 # Ignore local planning and scratch work
 untracked_files/
+
+# Submission documents (local only, uploaded to D2L separately)
+submissions/
