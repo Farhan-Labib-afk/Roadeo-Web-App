@@ -79,6 +79,14 @@ function distanceBandLabel(value: RenteeDistanceBand): string {
   return value;
 }
 
+function getErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+
+  return fallback;
+}
+
 export function UnifiedProfile() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
@@ -165,8 +173,8 @@ export function UnifiedProfile() {
       setIsEditing(false);
       toast.success('Profile updated');
     },
-    onError: () => {
-      toast.error('Failed to update profile');
+    onError: (error) => {
+      toast.error(getErrorMessage(error, 'Failed to update profile'));
     },
   });
 
@@ -176,8 +184,8 @@ export function UnifiedProfile() {
       queryClient.invalidateQueries({ queryKey: ['profile_prefs', user?.id] });
       toast.success('Preferences saved');
     },
-    onError: () => {
-      toast.error('Failed to save preferences');
+    onError: (error) => {
+      toast.error(getErrorMessage(error, 'Failed to save preferences'));
     },
   });
 
