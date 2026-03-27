@@ -63,20 +63,28 @@ export async function getUserConversations(userId: string) {
     }
 
     return {
-      ...convo,
+      id: convo.id,
+      carId: convo.carId,
+      participants: {
+        renterId: convo.renterId,
+        renterName: 'Unknown', // populate from users table when available
+        renteeId: convo.renteeId,
+        renteeName: 'Unknown', // populate from users table when available
+      },
       lastMessage: last ? {
         content: last.content,
         senderId: last.senderId,
         createdAt: last.createdAt,
       } : null,
       unreadCount: unreadResult[0]?.count || 0,
-      car: carInfo,
-      otherParticipantName,
+      carInfo: carInfo ? `${carInfo.make} ${carInfo.model} ${carInfo.year}` : null,
+      updatedAt: convo.updatedAt,
     };
   }));
 
   return results;
 }
+
 
 /**
  * Get messages in a conversation with pagination.
@@ -132,11 +140,12 @@ export async function getConversationMessages(conversationId: string, userId: st
  */
 export async function getOrCreateConversation(data: {
   carId?: string;
-  otherUserId: string; // server receives otherUserId, resolves roles internally
+  currentUserId: string; // the authenticated caller
+  otherUserId: string;   // the other participant
 }) {
   // Check if conversation already exists
   // server resolves who is renter/rentee — not trusted from client
-  const renterId = data.otherUserId; // placeholder: replace with real role logic once users table is available
+  const renterId = data.currentUserId; // placeholder: replace with real role logic once users table is available
   const renteeId = data.otherUserId;
 
   const conditions = [
@@ -245,13 +254,14 @@ export async function markConversationRead(conversationId: string, userId: strin
     throw new AppError(403, 'FORBIDDEN', 'You are not a participant in this conversation');
   }
 
-  await db.update(messages)
+  const updated = await db.update(messages)
     .set({ read: true })
     .where(and(
       eq(messages.conversationId, conversationId),
       eq(messages.receiverId, userId),
       eq(messages.read, false)
-    ));
+    ))
+    .returning();
 
-  return { marked: true };
+  return { marked: true, count: updated.length }; // ticket says "stable success payload with number of rows updated"
 }

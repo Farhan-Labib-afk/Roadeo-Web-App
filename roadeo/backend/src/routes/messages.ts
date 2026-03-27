@@ -83,7 +83,10 @@ router.get('/conversations/:id/messages', authenticate, validateParams(convoIdPa
  */
 router.post('/conversations', authenticate, validate(createConvoSchema), async (req, res, next) => {
   try {
-    const convo = await getOrCreateConversation(req.body);
+    const convo = await getOrCreateConversation({
+    ...req.body,
+    currentUserId: req.user!.userId, // injected from auth
+  });
     res.status(200).json({ data: convo }); // consistent { data } envelope per API contract
   } catch (err) {
     next(err);
@@ -114,9 +117,10 @@ router.post('/conversations/:id/messages', authenticate, validateParams(convoIdP
  * Mark all messages in a conversation as read for the authenticated user.
  */
 router.post('/conversations/:id/read', authenticate, validateParams(convoIdParamSchema), async (req, res, next) => { 
-  try {  // POST not PATCH — marking read is an action, not a partial update
-    await markConversationRead(req.params.id, req.user!.userId);  // id from route param, not body
-    res.status(200).json({ data: { message: 'Messages marked as read' } });
+  // POST not PATCH — marking read is an action, not a partial update
+  try {  
+    const result = await markConversationRead(req.params.id, req.user!.userId);  // id from route param, not body
+    res.status(200).json({ data: result }); // returns { marked: true, count: n }
   } catch (err) {
     next(err);
   }
