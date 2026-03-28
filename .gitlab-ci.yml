@@ -1,5 +1,7 @@
 default:
-  image: node:20-bookworm-slim
+  # Pull Docker Hub images through GitLab's dependency proxy to avoid
+  # unauthenticated Docker Hub rate limits on shared/custom runners.
+  image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/node:20-bookworm-slim
   interruptible: true
 
 workflow:
