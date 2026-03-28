@@ -29,17 +29,12 @@ const createConvoSchema = z.object({
 });
 
 const sendMessageSchema = z.object({
-  conversationId: z.string().min(1, 'Conversation ID is required'),
   content: z.string().min(1, 'Message content is required').max(2000, 'Message is too long'),
   senderRole: z.enum(['renter', 'rentee']),
   senderName: z.string().min(1),
   receiverName: z.string().min(1),
   bookingId: z.string().optional(),
   carId: z.string().optional(),
-});
-
-const markReadSchema = z.object({
-  conversationId: z.string().min(1, 'Conversation ID is required'),
 });
 
 /**
@@ -52,28 +47,6 @@ router.get('/conversations', authenticate, async (req, res, next) => {
   try {
     const convos = await getUserConversations(req.user!.userId);
     res.status(200).json({ conversations: convos });
-  } catch (err) {
-    next(err);
-  }
-});
-
-/**
- * GET /api/conversations/:id
- *
- * Get messages in a specific conversation with pagination.
- * Query params: limit (default 50, max 100), offset (default 0)
- */
-router.get('/conversations/:id', authenticate, validateParams(convoIdParamSchema), validateQuery(convoMessagesQuerySchema), async (req, res, next) => {
-  try {
-    const result = await getConversationMessages(
-      req.params.id,
-      req.user!.userId,
-      {
-        limit: req.query.limit as unknown as number | undefined,
-        offset: req.query.offset as unknown as number | undefined,
-      }
-    );
-    res.status(200).json(result);
   } catch (err) {
     next(err);
   }
@@ -95,15 +68,43 @@ router.post('/conversations', authenticate, validate(createConvoSchema), async (
 });
 
 /**
- * POST /api/messages
+ * GET /api/conversations/:id/messages
  *
- * Send a new message in an existing conversation.
+ * Get messages in a specific conversation with pagination.
+ * Query params: limit (default 50, max 100), offset (default 0)
  */
-router.post('/messages', authenticate, validate(sendMessageSchema), async (req, res, next) => {
+router.get('/conversations/:id/messages', authenticate, validateParams(convoIdParamSchema), validateQuery(convoMessagesQuerySchema), async (req, res, next) => {
+  try {
+    const result = await getConversationMessages(
+      req.params.id,
+      req.user!.userId,
+      {
+        limit: req.query.limit as unknown as number | undefined,
+        offset: req.query.offset as unknown as number | undefined,
+      }
+    );
+    res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/conversations/:id/messages
+ *
+ * Send a new message in a conversation.
+ */
+router.post('/conversations/:id/messages', authenticate, validateParams(convoIdParamSchema), validate(sendMessageSchema), async (req, res, next) => {
   try {
     const msg = await sendMessage({
-      ...req.body,
+      conversationId: req.params.id,
       senderId: req.user!.userId,
+      senderRole: req.body.senderRole,
+      senderName: req.body.senderName,
+      receiverName: req.body.receiverName,
+      content: req.body.content,
+      bookingId: req.body.bookingId,
+      carId: req.body.carId,
     });
     res.status(201).json(msg);
   } catch (err) {
@@ -112,13 +113,13 @@ router.post('/messages', authenticate, validate(sendMessageSchema), async (req, 
 });
 
 /**
- * PATCH /api/messages/read
+ * POST /api/conversations/:id/read
  *
  * Mark all messages in a conversation as read for the authenticated user.
  */
-router.patch('/messages/read', authenticate, validate(markReadSchema), async (req, res, next) => {
+router.post('/conversations/:id/read', authenticate, validateParams(convoIdParamSchema), async (req, res, next) => {
   try {
-    await markConversationRead(req.body.conversationId, req.user!.userId);
+    await markConversationRead(req.params.id, req.user!.userId);
     res.status(200).json({ message: 'Messages marked as read' });
   } catch (err) {
     next(err);

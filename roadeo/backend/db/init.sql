@@ -85,6 +85,7 @@ CREATE TABLE IF NOT EXISTS cars (
   seats_fold_flat BOOLEAN NOT NULL DEFAULT false,
   description TEXT NOT NULL,
   available BOOLEAN NOT NULL DEFAULT true,
+  deleted_at TIMESTAMPTZ,
   features JSONB NOT NULL DEFAULT '[]'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
