@@ -9,6 +9,7 @@ import {
   sendMessage,
   markConversationRead,
 } from '../services/message.service.js';
+import { AppError } from '../middleware/errorHandler.js';
 
 const router = Router();
 
@@ -23,16 +24,67 @@ const convoMessagesQuerySchema = z
   })
   .passthrough();
 
-const createConvoSchema = z.object({
+const modernCreateConvoSchema = z.object({
   carId: z.string().optional(),
   otherUserId: z.string().min(1, 'Other user ID is required'),
 });
+
+const legacyCreateConvoSchema = z.object({
+  carId: z.string().optional(),
+  renterId: z.string().min(1, 'Renter ID is required'),
+  renteeId: z.string().min(1, 'Rentee ID is required'),
+});
+
+const createConvoSchema = z.union([modernCreateConvoSchema, legacyCreateConvoSchema]);
 
 const sendMessageSchema = z.object({
   content: z.string().min(1, 'Message content is required').max(2000, 'Message is too long'),
   bookingId: z.string().optional(),
   carId: z.string().optional(),
 });
+
+type CreateConversationBody = z.infer<typeof createConvoSchema>;
+
+function normalizeCreateConversationBody(body: CreateConversationBody, currentUserId: string) {
+  if ('otherUserId' in body) {
+    if (body.otherUserId === currentUserId) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'You cannot start a conversation with yourself');
+    }
+
+    return {
+      currentUserId,
+      otherUserId: body.otherUserId,
+      carId: body.carId,
+    };
+  }
+
+  if (body.renterId === body.renteeId) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'You cannot start a conversation with yourself');
+  }
+
+  // TODO(Ticket 13): remove renterId/renteeId request-body compatibility once frontend uses otherUserId
+  if (body.renterId === currentUserId) {
+    return {
+      currentUserId,
+      otherUserId: body.renteeId,
+      carId: body.carId,
+    };
+  }
+
+  if (body.renteeId === currentUserId) {
+    return {
+      currentUserId,
+      otherUserId: body.renterId,
+      carId: body.carId,
+    };
+  }
+
+  throw new AppError(
+    400,
+    'VALIDATION_ERROR',
+    'Authenticated user must match one of the supplied conversation participants',
+  );
+}
 
 router.get('/conversations', authenticate, async (req, res, next) => {
   try {
@@ -63,10 +115,7 @@ router.get(
 
 router.post('/conversations', authenticate, validate(createConvoSchema), async (req, res, next) => {
   try {
-    const conversation = await getOrCreateConversation({
-      ...req.body,
-      currentUserId: req.user!.userId,
-    });
+    const conversation = await getOrCreateConversation(normalizeCreateConversationBody(req.body, req.user!.userId));
     res.status(200).json({ data: conversation });
   } catch (err) {
     next(err);

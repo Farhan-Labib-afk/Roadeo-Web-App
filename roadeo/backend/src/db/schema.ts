@@ -1,4 +1,5 @@
-import { pgTable, text, boolean, integer, numeric, timestamp, jsonb, unique } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { pgTable, text, boolean, integer, numeric, timestamp, jsonb, unique, uniqueIndex } from 'drizzle-orm/pg-core';
 
 // 1. Users
 export const users = pgTable('users', {
@@ -102,6 +103,9 @@ export const conversations = pgTable('conversations', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({
   uniqueParticipants: unique('uq_convo_participants').on(table.carId, table.renterId, table.renteeId),
+  uniqueNullCarParticipants: uniqueIndex('uq_convo_null_car_participants')
+    .on(table.renterId, table.renteeId)
+    .where(sql`${table.carId} IS NULL`),
 }));
 
 // 7. Messages
