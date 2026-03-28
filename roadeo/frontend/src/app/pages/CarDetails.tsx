@@ -32,6 +32,7 @@ import {
   createBookingRequest,
   mirrorLegacyStoredBooking,
 } from '../services/bookingService';
+import { buildInboxPath } from '../services/messagingNavigation';
 import type { CargoPreset } from '../types';
 import { CARGO_CONFIDENCE_TEXT, cargoPresetLabel, evaluateCargoFit } from '../utils/cargoFit';
 import {
@@ -648,7 +649,7 @@ export function CarDetails() {
       saveMessage(introMessage);
     }
 
-    navigate(`/rentee/messages/${threadId}?carId=${car.id}`);
+    navigate(buildInboxPath('rentee', threadId, { carId: car.id }));
     toast.success(`Opening chat with ${ownerFirstName(safeOwnerName)}.`);
   };
 
@@ -800,7 +801,7 @@ export function CarDetails() {
   const ownerDetailsMode = isOwnerRoute || isOwnListing;
   const detailBackHref = ownerDetailsMode ? '/renter/listings' : backToSearchHref;
   const ownerEditHref = `/renter/listings/edit/${car.id}`;
-  const ownerInboxHref = '/renter/messages';
+  const ownerInboxHref = buildInboxPath('renter');
   const ownerStatusLabel = car.available ? 'Published' : 'Paused';
   const ownerDriverLabel = ownerDriverOptionLabel(car.driverOption, traits.driverAvailable);
   const ownerVisibilityNote = car.available
@@ -827,7 +828,7 @@ export function CarDetails() {
     const matchingConversation = conversations.find((conversation) => conversation.carId === car.id);
 
     if (matchingConversation) {
-      navigate(`/renter/messages?conversation=${matchingConversation.id}&carId=${car.id}`);
+      navigate(buildInboxPath('renter', matchingConversation.id, { carId: car.id }));
       return;
     }
 

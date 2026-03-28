@@ -1,5 +1,7 @@
 default:
-  image: node:20-bookworm-slim
+  # Use a public non-Docker-Hub Node image to avoid Docker Hub rate limits
+  # and broken dependency-proxy routes on the current GitLab instance.
+  image: mcr.microsoft.com/devcontainers/javascript-node:1-20-bookworm
   interruptible: true
 
 workflow:

@@ -26,6 +26,7 @@ import {
 } from '../components/ui/dropdown-menu';
 import { useAuth } from '../context/authShared';
 import { fetchRenteeBookings, readLegacyStoredRenteeBookings } from '../services/bookingService';
+import { buildInboxPath } from '../services/messagingNavigation';
 import { getCars, getConversations, getOrCreateConversationId } from '../utils/mockData';
 import { getFallbackImage } from '../services/carInventoryService';
 import type { Booking, BookingStatus, Car as CarType } from '../types';
@@ -316,7 +317,7 @@ export function RenteeTrips() {
   const handleMessageOwner = (trip: TripRecord) => {
     if (!user) return;
     const threadId = getOrCreateConversationId(trip.booking.ownerId, user.id, trip.booking.carId);
-    navigate(`/rentee/messages/${threadId}?carId=${trip.booking.carId}`);
+    navigate(buildInboxPath('rentee', threadId, { carId: trip.booking.carId }));
   };
 
   if (!user) return null;
