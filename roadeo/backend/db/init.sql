@@ -161,4 +161,54 @@ CREATE INDEX IF NOT EXISTS idx_msgs_unread ON messages(receiver_id, read, create
 CREATE INDEX IF NOT EXISTS idx_convos_renter ON conversations(renter_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_convos_rentee ON conversations(rentee_id, updated_at DESC);
 
+WITH ranked_null_car_conversations AS (
+  SELECT
+    id,
+    renter_id,
+    rentee_id,
+    created_at,
+    updated_at,
+    row_number() OVER (
+      PARTITION BY renter_id, rentee_id
+      ORDER BY created_at ASC, id ASC
+    ) AS conversation_rank,
+    first_value(id) OVER (
+      PARTITION BY renter_id, rentee_id
+      ORDER BY created_at ASC, id ASC
+    ) AS keep_id
+  FROM conversations
+  WHERE car_id IS NULL
+),
+duplicate_null_car_conversations AS (
+  SELECT id, keep_id
+  FROM ranked_null_car_conversations
+  WHERE conversation_rank > 1
+),
+repoint_messages AS (
+  UPDATE messages
+  SET conversation_id = duplicate_null_car_conversations.keep_id
+  FROM duplicate_null_car_conversations
+  WHERE messages.conversation_id = duplicate_null_car_conversations.id
+  RETURNING duplicate_null_car_conversations.keep_id
+),
+merged_timestamps AS (
+  SELECT keep_id, MAX(updated_at) AS merged_updated_at
+  FROM ranked_null_car_conversations
+  GROUP BY keep_id
+),
+refresh_kept_conversations AS (
+  UPDATE conversations
+  SET updated_at = GREATEST(conversations.updated_at, merged_timestamps.merged_updated_at)
+  FROM merged_timestamps
+  WHERE conversations.id = merged_timestamps.keep_id
+  RETURNING conversations.id
+)
+DELETE FROM conversations
+USING duplicate_null_car_conversations
+WHERE conversations.id = duplicate_null_car_conversations.id;
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_convo_null_car_participants
+  ON conversations(renter_id, rentee_id)
+  WHERE car_id IS NULL;
+
 COMMIT;
