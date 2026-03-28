@@ -175,7 +175,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(async (
   email:         string,
   password:      string,
-  __sessionRole?: UserRole, // FIX: double-underscore prefix silences unused-var lint rule for intentional compat param
+  _sessionRole?: UserRole, // eslint-disable-next-line @typescript-eslint/no-unused-vars
+
 ): Promise<AuthActionResult> => {
   try {
     const response = await apiFetch<AuthResponse>('/auth/login', {
