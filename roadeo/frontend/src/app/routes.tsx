@@ -36,6 +36,7 @@ export const router = createBrowserRouter([
       { path: 'renter/car/:id', Component: CarDetails },
       { path: 'renter/bookings', Component: RenterBookings },
       { path: 'renter/messages', Component: InboxPage },
+      { path: 'renter/messages/:threadId', Component: InboxPage },
       { path: 'renter/profile', Component: UnifiedProfile },
       
       // Rentee routes

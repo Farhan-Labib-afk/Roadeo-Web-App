@@ -43,6 +43,7 @@ import {
   readLegacyStoredOwnerBookings,
   rejectBookingRequest,
 } from '../services/bookingService';
+import { buildInboxPath } from '../services/messagingNavigation';
 import type { Booking, Car as CarType, Conversation } from '../types';
 import { getCars, getConversations, initializeMockData, saveCar } from '../utils/mockData';
 import { toast } from 'sonner';
@@ -979,7 +980,7 @@ export function RenterDashboard() {
                               latest message from rentee
                             </span>
                             <Link
-                              to={`/renter/messages?conversation=${conversation.id}`}
+                              to={buildInboxPath('renter', conversation.id, { carId: conversation.carId })}
                               className="inline-flex items-center gap-1 rounded-full border border-[#2C2F33]/14 bg-white px-3 py-1.5 text-xs font-medium text-[#121417] transition-colors hover:border-[#D85C2F]/36 hover:text-[#D85C2F]"
                             >
                               Open thread
