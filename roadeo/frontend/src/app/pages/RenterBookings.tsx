@@ -230,15 +230,20 @@ export function RenterBookings() {
         const conversations = getConversations(user.id, 'renter');
         const fallbackCars = getCars();
         const fallbackBookings = readFallbackOwnerBookings(user.id);
+        const authToken = readBookingAuthToken();
 
         let resolvedBookings = fallbackBookings;
 
-        try {
-          resolvedBookings = sortBookingsByRecentActivity(await fetchOwnerBookings());
-        } catch {
-          // Ticket 9 auth migration is not complete yet, so keep a local fallback
-          // until backend auth and the remaining booking pages are cut over.
-          resolvedBookings = fallbackBookings;
+        if (authToken) {
+          try {
+            resolvedBookings = sortBookingsByRecentActivity(
+              await fetchOwnerBookings(undefined, { token: authToken })
+            );
+          } catch {
+            // Ticket 9 auth migration is not complete yet, so keep a local fallback
+            // until backend auth and the remaining booking pages are cut over.
+            resolvedBookings = fallbackBookings;
+          }
         }
 
         setCars(fallbackCars);
