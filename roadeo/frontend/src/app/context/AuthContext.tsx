@@ -175,7 +175,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(async (
   email:         string,
   password:      string,
-  _sessionRole?: UserRole, // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  //_sessionRole?: UserRole, 
 
 ): Promise<AuthActionResult> => {
   try {
