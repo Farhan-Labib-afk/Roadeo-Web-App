@@ -71,6 +71,26 @@ function resolveParticipantName(
   return fallbackName ?? 'Unknown';
 }
 
+async function findConversationByParticipants(data: {
+  carId: string | null;
+  renterId: string;
+  renteeId: string;
+}) {
+  const conditions = [
+    eq(conversations.renterId, data.renterId),
+    eq(conversations.renteeId, data.renteeId),
+  ];
+
+  if (data.carId) {
+    conditions.push(eq(conversations.carId, data.carId));
+  } else {
+    conditions.push(sql`${conversations.carId} IS NULL`);
+  }
+
+  const [existing] = await db.select().from(conversations).where(and(...conditions)).limit(1);
+  return existing;
+}
+
 async function resolveConversationParticipants(data: {
   carId?: string;
   currentUserId: string;
@@ -260,36 +280,47 @@ export async function getOrCreateConversation(data: {
     throw new AppError(400, 'VALIDATION_ERROR', 'You cannot start a conversation with yourself');
   }
 
-  const { renterId, renteeId, carId } = await resolveConversationParticipants(data);
-  const conditions = [
-    eq(conversations.renterId, renterId),
-    eq(conversations.renteeId, renteeId),
-  ];
-
-  if (carId) {
-    conditions.push(eq(conversations.carId, carId));
-  } else {
-    conditions.push(sql`${conversations.carId} IS NULL`);
-  }
-
-  const existing = await db.select().from(conversations).where(and(...conditions)).limit(1);
-
-  if (existing.length > 0) {
-    return existing[0];
+  const participants = await resolveConversationParticipants(data);
+  const existing = await findConversationByParticipants(participants);
+  if (existing) {
+    return existing;
   }
 
   const convoId = `conv_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-  const result = await db
-    .insert(conversations)
-    .values({
-      id: convoId,
-      carId,
-      renterId,
-      renteeId,
-    })
-    .returning();
+  const values = {
+    id: convoId,
+    carId: participants.carId,
+    renterId: participants.renterId,
+    renteeId: participants.renteeId,
+  };
 
-  return result[0];
+  const result = participants.carId
+    ? await db
+        .insert(conversations)
+        .values(values)
+        .onConflictDoNothing({
+          target: [conversations.carId, conversations.renterId, conversations.renteeId],
+        })
+        .returning()
+    : await db
+        .insert(conversations)
+        .values(values)
+        .onConflictDoNothing({
+          target: [conversations.renterId, conversations.renteeId],
+          where: sql`${conversations.carId} IS NULL`,
+        })
+        .returning();
+
+  if (result[0]) {
+    return result[0];
+  }
+
+  const conflicted = await findConversationByParticipants(participants);
+  if (conflicted) {
+    return conflicted;
+  }
+
+  throw new AppError(409, 'CONFLICT', 'Conversation already exists');
 }
 
 export async function sendMessage(data: {

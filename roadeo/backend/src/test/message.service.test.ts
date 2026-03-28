@@ -22,6 +22,7 @@ type QueryChain = {
   offset: ReturnType<typeof vi.fn>;
   set: ReturnType<typeof vi.fn>;
   values: ReturnType<typeof vi.fn>;
+  onConflictDoNothing: ReturnType<typeof vi.fn>;
   returning: ReturnType<typeof vi.fn>;
   then: (resolve: (value: unknown[]) => unknown, reject?: (reason: unknown) => unknown) => Promise<unknown>;
 };
@@ -41,6 +42,7 @@ function makeChain(rows: unknown[]): QueryChain {
   chain.offset = vi.fn(() => chain);
   chain.set = vi.fn(() => chain);
   chain.values = vi.fn(() => chain);
+  chain.onConflictDoNothing = vi.fn(() => chain);
   chain.returning = vi.fn(() => Promise.resolve(rows));
   chain.then = (resolve, reject) => Promise.resolve(rows).then(resolve, reject);
   return chain;
@@ -248,6 +250,38 @@ describe('message.service getOrCreateConversation', () => {
       renteeId: 'user_rentee_1',
     });
     expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
+  it('returns the existing null-car conversation when insert loses a race', async () => {
+    selectResults = [
+      [{ id: 'user_renter_1', role: 'renter' }],
+      [{ id: 'user_rentee_1', role: 'rentee' }],
+      [],
+      [
+        {
+          id: 'conv_existing_after_race',
+          carId: null,
+          renterId: 'user_renter_1',
+          renteeId: 'user_rentee_1',
+        },
+      ],
+    ];
+    insertResults = [[]];
+
+    const result = await getOrCreateConversation({
+      currentUserId: 'user_renter_1',
+      otherUserId: 'user_rentee_1',
+    });
+
+    expect(result).toMatchObject({
+      id: 'conv_existing_after_race',
+      renterId: 'user_renter_1',
+      renteeId: 'user_rentee_1',
+    });
+    expect(createdInsertChains[0].onConflictDoNothing).toHaveBeenCalledWith({
+      target: expect.any(Array),
+      where: expect.anything(),
+    });
   });
 });
 
