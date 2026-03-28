@@ -46,6 +46,14 @@ export default defineConfig(({ mode }) => {
   return {
     base: resolveBasePath(env.VITE_BASE_PATH, env.CI_PAGES_URL),
     plugins: [react(), tailwindcss()],
+    server: {
+      proxy: {
+        "/api": {
+          target: env.VITE_BACKEND_URL || "http://localhost:4000",
+          changeOrigin: true,
+        },
+      },
+    },
     test: {
       environment: "jsdom",
       setupFiles: "./src/test/setup.ts",

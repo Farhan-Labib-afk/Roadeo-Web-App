@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "react-router";
 import { Toaster } from "./components/ui/sonner";
 import { AuthProvider } from "./context/AuthContext";
 import { router } from "./routes";
-import { initializeMockData } from "./utils/mockData";
+// import { initializeMockData } from "./utils/mockData";
 
 export default function App() {
   const [queryClient] = useState(
@@ -20,10 +20,10 @@ export default function App() {
       })
   );
 
-  useEffect(() => {
+  /**useEffect(() => {
     // Initialize mock data on first load
     initializeMockData();
-  }, []);
+  }, []); **/
 
   return (
     <QueryClientProvider client={queryClient}>
