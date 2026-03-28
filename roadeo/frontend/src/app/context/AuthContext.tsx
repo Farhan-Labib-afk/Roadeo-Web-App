@@ -1,8 +1,9 @@
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useState, useEffect, type ReactNode } from 'react';
 import type { User, UserRole } from '../types';
 import { AuthContext, type AuthActionResult, type RegisterData } from './authShared';
+import { apiFetch, ApiError, setToken, clearToken, getToken } from '../services/api';
 
-function normalizeEmail(email: string): string {
+/**function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
@@ -45,16 +46,106 @@ function fallbackUserForRole(role: UserRole, email: string): User {
     role,
     createdAt: new Date().toISOString(),
   };
+} **/
+
+interface AuthResponse {
+  token: string;
+  user: {
+    id:    string;
+    email: string;
+    name:  string;
+    role:  string;
+  };
+}
+
+interface SessionUser {
+  id:        string;
+  email:     string;
+  name:      string;
+  role:      string;
+  phone?:    string | null;
+  createdAt: string;
+}
+
+const USER_CACHE_KEY = 'roadeo_user';
+
+function readCachedUser(): User | null {
+  try {
+    const raw = localStorage.getItem(USER_CACHE_KEY);
+    return raw ? (JSON.parse(raw) as User) : null;
+  } catch {
+    return null;
+  }
+}
+
+function cacheUser(user: User): void {
+  localStorage.setItem(USER_CACHE_KEY, JSON.stringify(user));
+}
+
+function clearCachedUser(): void {
+  localStorage.removeItem(USER_CACHE_KEY);
+}
+
+function mapToUser(src: AuthResponse['user'] | SessionUser): User {
+  return {
+    id:        src.id,
+    email:     src.email,
+    name:      src.name,
+    role:      src.role as UserRole,
+    phone:     'phone' in src && src.phone ? src.phone : undefined,
+    createdAt: 'createdAt' in src ? src.createdAt : new Date().toISOString(),
+  };
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(() => readStoredUser());
+  const [user, setUser] = useState<User | null>(() => readCachedUser());
 
-  const syncUserFromStorage = useCallback(() => {
+  useEffect(() => {
+  const token = getToken();
+
+  if (!token) {
+    clearCachedUser();
+    setUser(null);
+    return;
+  }
+
+  apiFetch<SessionUser>('/auth/session')
+    .then((sessionUser) => {
+      const mapped = mapToUser(sessionUser);
+      setUser(mapped);
+      cacheUser(mapped);
+    })
+    .catch(() => {
+      clearToken();
+      clearCachedUser();
+      setUser(null);
+    });
+}, []);
+
+  /**const syncUserFromStorage = useCallback(() => {
     setUser(readStoredUser());
-  }, []);
+  }, []); **/
+  const syncUserFromStorage = useCallback(() => {
+  const token = getToken();
+  if (!token) {
+    setUser(null);
+    return;
+  }
 
-  const login = async (
+  apiFetch<SessionUser>('/auth/session')
+    .then((sessionUser) => {
+      const mapped = mapToUser(sessionUser);
+      setUser(mapped);
+      cacheUser(mapped);
+    })
+    .catch(() => {
+      clearToken();
+      clearCachedUser();
+      setUser(null);
+    });
+}, []);
+
+  /**const login = async (
     email: string,
     _password: string,
     sessionRole?: UserRole
@@ -79,9 +170,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(authenticatedUser);
     localStorage.setItem('roadeo_user', JSON.stringify(authenticatedUser));
     return { success: true };
-  };
+  }; **/
 
-  const register = async (data: RegisterData): Promise<AuthActionResult> => {
+  const login = useCallback(async (
+  email:         string,
+  password:      string,
+  _sessionRole?: UserRole,
+): Promise<AuthActionResult> => {
+  try {
+    const response = await apiFetch<AuthResponse>('/auth/login', {
+      method: 'POST',
+      body:   JSON.stringify({ email, password }),
+    });
+    setToken(response.token);
+    const mapped = mapToUser(response.user);
+    setUser(mapped);
+    cacheUser(mapped);
+    return { success: true };
+  } catch (err) {
+    if (err instanceof ApiError) {
+      if (err.isAuthError()) {
+        return { success: false, error: 'Invalid email or password' };
+      }
+      return { success: false, error: err.message };
+    }
+    return { success: false, error: 'Unable to reach the server. Check your connection and try again.' };
+  }
+}, []);
+
+  /**const register = async (data: RegisterData): Promise<AuthActionResult> => {
     const users = readUsersFromStorage();
 
     // Check if user already exists
@@ -106,13 +223,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem('roadeo_user');
 
     return { success: true };
-  };
+  }; **/
 
-  const logout = () => {
+  const register = useCallback(async (data: RegisterData): Promise<AuthActionResult> => {
+  try {
+    await apiFetch<AuthResponse>('/auth/register', {
+      method: 'POST',
+      body:   JSON.stringify(data),
+    });
+    return { success: true };
+  } catch (err) {
+    if (err instanceof ApiError) {
+      if (err.status === 409) {
+        return { success: false, error: 'An account with this email already exists' };
+      }
+      return { success: false, error: err.message };
+    }
+    return { success: false, error: 'Unable to reach the server. Check your connection and try again.' };
+  }
+}, []);
+
+  /** const logout = () => {
     setUser(null);
     localStorage.removeItem('roadeo_user');
-  };
+  }; **/
 
+
+  const logout = useCallback(() => {
+    clearToken();
+    clearCachedUser();
+    setUser(null);
+    apiFetch('/auth/logout', { method: 'POST' }).catch(() => {});
+  }, []);
   return (
     <AuthContext.Provider
       value={{
