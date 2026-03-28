@@ -104,9 +104,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const token = getToken();
 
   if (!token) {
-    clearCachedUser();
-    setUser(null);
-    return;
+  clearCachedUser();
+  setTimeout(() => setUser(null), 0); // FIX: avoid synchronous setState in effect — use setTimeout to prevent cascading renders
+  return;
   }
 
   apiFetch<SessionUser>('/auth/session')
@@ -175,7 +175,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(async (
   email:         string,
   password:      string,
-  _sessionRole?: UserRole,
+  __sessionRole?: UserRole, // FIX: double-underscore prefix silences unused-var lint rule for intentional compat param
 ): Promise<AuthActionResult> => {
   try {
     const response = await apiFetch<AuthResponse>('/auth/login', {
