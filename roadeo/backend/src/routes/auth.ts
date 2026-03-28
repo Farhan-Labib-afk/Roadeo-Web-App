@@ -67,4 +67,30 @@ router.get('/auth/me', authenticate, async (req, res, next) => {
   }
 });
 
+/**
+ * GET /api/auth/session
+ *
+ * Validate a stored token and return the current user's full profile.
+ * Called by the frontend on app startup to rehydrate auth state.
+ */
+router.get('/auth/session', authenticate, async (req, res, next) => {
+  try {
+    const user = await getCurrentUser(req.user!.userId);
+    res.status(200).json(user);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/auth/logout
+ *
+ * Stateless logout — no server-side session to invalidate.
+ * The frontend clears the token locally; this endpoint exists for
+ * logging purposes and future token-blacklist support.
+ */
+router.post('/auth/logout', authenticate, (_req, res) => {
+  res.status(200).json({ ok: true });
+});
+
 export default router;

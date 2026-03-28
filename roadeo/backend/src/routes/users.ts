@@ -114,4 +114,22 @@ router.get('/users/:id/public', authenticate, validateParams(userIdParamSchema),
   }
 });
 
+/**
+ * GET /api/owner/status
+ *
+ * Return whether the authenticated user has owner mode enabled.
+ * Used by the frontend to gate owner-specific UI elements.
+ */
+router.get('/owner/status', authenticate, async (req, res, next) => {
+  try {
+    const prefs = await getPreferences(req.user!.userId);
+    res.status(200).json({
+      ownerEnabled: prefs.ownerEnabled,
+      activeMode:   prefs.activeMode,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 export default router;
