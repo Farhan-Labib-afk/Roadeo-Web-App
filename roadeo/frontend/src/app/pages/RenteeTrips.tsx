@@ -25,7 +25,7 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu';
 import { useAuth } from '../context/authShared';
-import { fetchRenteeBookings, readLegacyStoredRenteeBookings } from '../services/bookingService';
+import { fetchRenteeBookings } from '../services/bookingService';
 import {
   buildCreateConversationPayloadForBooking,
   fetchConversations,
@@ -34,8 +34,8 @@ import {
   type MessagingParticipantContext,
 } from '../services/messagingService';
 import { buildInboxPath } from '../services/messagingNavigation';
-import { getCars } from '../utils/mockData';
 import { getFallbackImage } from '../services/carInventoryService';
+import { readAuthToken } from '../services/authStorage';
 import type { Booking, BookingStatus, Car as CarType } from '../types';
 import { toast } from 'sonner';
 
@@ -44,8 +44,6 @@ const NOISE_TEXTURE = `url("data:image/svg+xml,${encodeURIComponent(
 )}")`;
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
-const BOOKING_AUTH_TOKEN_STORAGE_KEYS = ['roadeo_auth_token', 'roadeo_token'] as const;
-
 type TripsTab = 'all' | 'pending' | 'upcoming' | 'past';
 
 type TripRecord = {
@@ -60,12 +58,6 @@ const EMPTY_TRIPS: TripRecord[] = [];
 
 function isTripsTab(value: string | null): value is TripsTab {
   return value === 'all' || value === 'pending' || value === 'upcoming' || value === 'past';
-}
-
-function wait(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    window.setTimeout(resolve, ms);
-  });
 }
 
 function toStartOfDay(value: Date): Date {
@@ -154,11 +146,9 @@ function buildTripHref(trip: TripRecord): string {
   return params.toString() ? `/rentee/car/${trip.booking.carId}?${params.toString()}` : `/rentee/car/${trip.booking.carId}`;
 }
 
-function buildTripRecords(bookings: Booking[], fallbackCars: CarType[]): TripRecord[] {
-  const carsById = new Map(fallbackCars.map((car) => [car.id, car]));
-
+function buildTripRecords(bookings: Booking[]): TripRecord[] {
   return bookings.map((booking, index) => {
-    const car = booking.car ?? carsById.get(booking.carId);
+    const car = booking.car;
     const gallery = car?.imageUrls?.length ? car.imageUrls : car?.imageUrl ? [car.imageUrl] : [];
 
     return {
@@ -171,31 +161,10 @@ function buildTripRecords(bookings: Booking[], fallbackCars: CarType[]): TripRec
   });
 }
 
-function readBookingAuthToken(): string | null {
-  for (const key of BOOKING_AUTH_TOKEN_STORAGE_KEYS) {
-    const localValue = localStorage.getItem(key);
-    if (localValue) return localValue;
-
-    const sessionValue = sessionStorage.getItem(key);
-    if (sessionValue) return sessionValue;
-  }
-
-  return null;
-}
-
 async function fetchRenteeTrips(renteeId: string): Promise<TripRecord[]> {
-  await wait(260);
-  const fallbackCars = getCars();
-  const fallbackBookings = readLegacyStoredRenteeBookings(renteeId);
-
-  try {
-    const backendBookings = await fetchRenteeBookings();
-    return buildTripRecords(backendBookings, fallbackCars);
-  } catch {
-    // Ticket 9 auth migration is not complete yet, so keep a local fallback
-    // until the rentee-side auth/session flow is fully backend-backed.
-    return buildTripRecords(fallbackBookings, fallbackCars);
-  }
+  if (!renteeId) return [];
+  const backendBookings = await fetchRenteeBookings();
+  return buildTripRecords(backendBookings);
 }
 
 export function RenteeTrips() {
@@ -229,7 +198,7 @@ export function RenteeTrips() {
       return;
     }
 
-    if (!readBookingAuthToken()) {
+    if (!readAuthToken()) {
       Promise.resolve().then(() => setUnreadCount(0));
       return;
     }
@@ -372,7 +341,7 @@ export function RenteeTrips() {
       return;
     }
 
-    if (!participantContext || !readBookingAuthToken()) {
+    if (!participantContext || !readAuthToken()) {
       toast.error('Sign in again to message this owner.');
       return;
     }

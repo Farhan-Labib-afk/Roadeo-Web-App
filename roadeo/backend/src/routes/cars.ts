@@ -94,7 +94,7 @@ router.get('/cars/:id', authenticate, validateParams(carIdParamSchema), async (r
  */
 router.post('/cars', authenticate, requireRole('renter', 'admin'), validate(createCarSchema), async (req, res, next) => {
   try {
-    const car = await createCar(req.user!.userId, req.body.ownerName || 'Owner', req.body);
+    const car = await createCar(req.user!.userId, req.body);
     res.status(201).json(car);
   } catch (err) {
     next(err);

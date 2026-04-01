@@ -7,7 +7,14 @@ import type { Conversation, Message, User } from "../types";
 import { CarDetails } from "./CarDetails";
 
 const {
+  MockAuthServiceError,
+  fetchCurrentUserMock,
+  loginWithBackendMock,
+  registerWithBackendMock,
+  logoutFromBackendStorageMock,
   fetchInventoryCarDetailMock,
+  fetchOwnerListingDetailMock,
+  updateOwnerListingMock,
   createBookingRequestMock,
   fetchConversationsMock,
   getOrCreateConversationMock,
@@ -17,7 +24,24 @@ const {
   toastError,
 } =
   vi.hoisted(() => ({
+    MockAuthServiceError: class MockAuthServiceError extends Error {
+      status: number;
+      code: string;
+
+      constructor(message: string, status: number, code: string) {
+        super(message);
+        this.name = "AuthServiceError";
+        this.status = status;
+        this.code = code;
+      }
+    },
+    fetchCurrentUserMock: vi.fn(),
+    loginWithBackendMock: vi.fn(),
+    registerWithBackendMock: vi.fn(),
+    logoutFromBackendStorageMock: vi.fn(),
     fetchInventoryCarDetailMock: vi.fn(),
+    fetchOwnerListingDetailMock: vi.fn(),
+    updateOwnerListingMock: vi.fn(),
     createBookingRequestMock: vi.fn(),
     fetchConversationsMock: vi.fn(),
     getOrCreateConversationMock: vi.fn(),
@@ -32,6 +56,14 @@ vi.mock("sonner", () => ({
     success: toastSuccess,
     error: toastError,
   },
+}));
+
+vi.mock("../services/authService", () => ({
+  AuthServiceError: MockAuthServiceError,
+  fetchCurrentUser: fetchCurrentUserMock,
+  loginWithBackend: loginWithBackendMock,
+  registerWithBackend: registerWithBackendMock,
+  logoutFromBackendStorage: logoutFromBackendStorageMock,
 }));
 
 vi.mock("gsap", () => ({
@@ -63,6 +95,15 @@ vi.mock("../services/carInventoryService", async () => {
   };
 });
 
+vi.mock("../services/listingService", async () => {
+  const actual = await vi.importActual("../services/listingService");
+  return {
+    ...actual,
+    fetchOwnerListingDetail: fetchOwnerListingDetailMock,
+    updateOwnerListing: updateOwnerListingMock,
+  };
+});
+
 vi.mock("../services/messagingService", async () => {
   const actual = await vi.importActual("../services/messagingService");
   return {
@@ -71,19 +112,6 @@ vi.mock("../services/messagingService", async () => {
     getOrCreateConversation: getOrCreateConversationMock,
     fetchConversationMessages: fetchConversationMessagesMock,
     sendConversationMessage: sendConversationMessageMock,
-  };
-});
-
-vi.mock("../utils/mockData", async () => {
-  const actual = await vi.importActual("../utils/mockData");
-  return {
-    ...actual,
-    getCarById: vi.fn(() => undefined),
-    getConversations: vi.fn(() => []),
-    getConversationMessages: vi.fn(() => []),
-    getOrCreateConversationId: vi.fn(() => "conversation_detail_test"),
-    saveCar: vi.fn(),
-    saveMessage: vi.fn(),
   };
 });
 
@@ -97,7 +125,7 @@ function seedRenteeSession(): void {
   };
 
   localStorage.setItem("roadeo_user", JSON.stringify(user));
-  localStorage.setItem("roadeo_users", JSON.stringify([user]));
+  fetchCurrentUserMock.mockResolvedValue(user);
 }
 
 function seedOwnerSession(): void {
@@ -110,7 +138,7 @@ function seedOwnerSession(): void {
   };
 
   localStorage.setItem("roadeo_user", JSON.stringify(user));
-  localStorage.setItem("roadeo_users", JSON.stringify([user]));
+  fetchCurrentUserMock.mockResolvedValue(user);
 }
 
 function seedBackendAuthToken(): void {
@@ -187,7 +215,13 @@ function renderCarDetailsPage(initialEntries: string[] = ["/rentee/car/car_detai
 
 describe("CarDetails", () => {
   beforeEach(() => {
+    fetchCurrentUserMock.mockReset();
+    loginWithBackendMock.mockReset();
+    registerWithBackendMock.mockReset();
+    logoutFromBackendStorageMock.mockReset();
     fetchInventoryCarDetailMock.mockReset();
+    fetchOwnerListingDetailMock.mockReset();
+    updateOwnerListingMock.mockReset();
     createBookingRequestMock.mockReset();
     fetchConversationsMock.mockReset();
     getOrCreateConversationMock.mockReset();
@@ -197,6 +231,9 @@ describe("CarDetails", () => {
     toastError.mockClear();
     localStorage.clear();
     sessionStorage.clear();
+    fetchCurrentUserMock.mockRejectedValue(
+      new MockAuthServiceError("Missing authentication token", 401, "TOKEN_MISSING"),
+    );
     fetchConversationsMock.mockResolvedValue([]);
     getOrCreateConversationMock.mockResolvedValue(buildConversation());
     fetchConversationMessagesMock.mockResolvedValue({
@@ -253,6 +290,33 @@ describe("CarDetails", () => {
           endDate: "2026-04-16T00:00:00Z",
         },
       ],
+    });
+
+    fetchOwnerListingDetailMock.mockResolvedValue({
+      id: "car_detail_test",
+      ownerId: "owner_detail_test",
+      ownerName: "Owner Detail",
+      make: "Honda",
+      model: "Civic",
+      year: 2024,
+      imageUrl: "https://example.com/civic-cover.jpg",
+      imageUrls: ["https://example.com/civic-cover.jpg"],
+      pricePerDay: 75,
+      location: "Downtown Calgary",
+      city: "Calgary",
+      transmission: "automatic",
+      fuelType: "hybrid",
+      seats: 5,
+      driverOption: "both",
+      cargoVolumeL: 520,
+      trunkDepthCm: 102,
+      trunkWidthCm: 118,
+      trunkHeightCm: 58,
+      seatsFoldFlat: true,
+      description: "Backend detail car for testing.",
+      available: true,
+      features: ["Apple CarPlay", "Heated seats"],
+      createdAt: "2026-03-20T08:00:00Z",
     });
   });
 

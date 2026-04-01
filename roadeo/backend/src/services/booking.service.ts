@@ -51,11 +51,7 @@ export async function getUserBookings(userId: string, filters: {
 
   const results = await db.select({
     booking: bookings,
-    carMake: cars.make,
-    carModel: cars.model,
-    carYear: cars.year,
-    carImageUrl: cars.imageUrl,
-    carCity: cars.city,
+    car: cars,
     ownerName: sql<string>`owner_user.name`.as('owner_name'),
     renteeName: sql<string>`rentee_user.name`.as('rentee_name'),
   })
@@ -72,15 +68,9 @@ export async function getUserBookings(userId: string, filters: {
     .where(and(...conditions))
     .orderBy(sql`${bookings.createdAt} DESC`);
 
-  return results.map(({ booking, carMake, carModel, carYear, carImageUrl, carCity, ownerName, renteeName }) => ({
+  return results.map(({ booking, car, ownerName, renteeName }) => ({
     ...booking,
-    car: {
-      make: carMake,
-      model: carModel,
-      year: carYear,
-      imageUrl: carImageUrl,
-      city: carCity,
-    },
+    car,
     ownerName,
     renteeName,
   }));

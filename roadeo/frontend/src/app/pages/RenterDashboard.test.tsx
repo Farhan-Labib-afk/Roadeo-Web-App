@@ -7,17 +7,39 @@ import type { Booking, Car, Conversation, User } from "../types";
 import { RenterDashboard } from "./RenterDashboard";
 
 const {
+  MockAuthServiceError,
+  fetchCurrentUserMock,
+  loginWithBackendMock,
+  registerWithBackendMock,
+  logoutFromBackendStorageMock,
   fetchOwnerBookingsMock,
   approveBookingRequestMock,
   rejectBookingRequestMock,
   fetchConversationsMock,
+  fetchOwnerListingsMock,
   toastSuccess,
   toastError,
 } = vi.hoisted(() => ({
+  MockAuthServiceError: class MockAuthServiceError extends Error {
+    status: number;
+    code: string;
+
+    constructor(message: string, status: number, code: string) {
+      super(message);
+      this.name = "AuthServiceError";
+      this.status = status;
+      this.code = code;
+    }
+  },
+  fetchCurrentUserMock: vi.fn(),
+  loginWithBackendMock: vi.fn(),
+  registerWithBackendMock: vi.fn(),
+  logoutFromBackendStorageMock: vi.fn(),
   fetchOwnerBookingsMock: vi.fn(),
   approveBookingRequestMock: vi.fn(),
   rejectBookingRequestMock: vi.fn(),
   fetchConversationsMock: vi.fn(),
+  fetchOwnerListingsMock: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }));
@@ -27,6 +49,14 @@ vi.mock("sonner", () => ({
     success: toastSuccess,
     error: toastError,
   },
+}));
+
+vi.mock("../services/authService", () => ({
+  AuthServiceError: MockAuthServiceError,
+  fetchCurrentUser: fetchCurrentUserMock,
+  loginWithBackend: loginWithBackendMock,
+  registerWithBackend: registerWithBackendMock,
+  logoutFromBackendStorage: logoutFromBackendStorageMock,
 }));
 
 vi.mock("gsap", () => ({
@@ -61,6 +91,14 @@ vi.mock("../services/messagingService", async () => {
   return {
     ...actual,
     fetchConversations: fetchConversationsMock,
+  };
+});
+
+vi.mock("../services/listingService", async () => {
+  const actual = await vi.importActual("../services/listingService");
+  return {
+    ...actual,
+    fetchOwnerListings: fetchOwnerListingsMock,
   };
 });
 
@@ -101,10 +139,7 @@ function seedRenterDashboardSession(): { owner: User; ownerCar: Car } {
   };
 
   localStorage.setItem("roadeo_user", JSON.stringify(owner));
-  localStorage.setItem("roadeo_users", JSON.stringify([owner]));
-  localStorage.setItem("roadeo_cars", JSON.stringify([ownerCar]));
-  localStorage.setItem("roadeo_bookings", JSON.stringify([]));
-  localStorage.setItem("roadeo_messages", JSON.stringify([]));
+  fetchCurrentUserMock.mockResolvedValue(owner);
 
   return { owner, ownerCar };
 }
@@ -182,14 +217,23 @@ function renderRenterDashboardPage() {
 
 describe("RenterDashboard", () => {
   beforeEach(() => {
+    fetchCurrentUserMock.mockReset();
+    loginWithBackendMock.mockReset();
+    registerWithBackendMock.mockReset();
+    logoutFromBackendStorageMock.mockReset();
     fetchOwnerBookingsMock.mockReset();
     approveBookingRequestMock.mockReset();
     rejectBookingRequestMock.mockReset();
     fetchConversationsMock.mockReset();
+    fetchOwnerListingsMock.mockReset();
     toastSuccess.mockClear();
     toastError.mockClear();
     localStorage.clear();
     sessionStorage.clear();
+    fetchCurrentUserMock.mockRejectedValue(
+      new MockAuthServiceError("Missing authentication token", 401, "TOKEN_MISSING"),
+    );
+    fetchOwnerListingsMock.mockResolvedValue([]);
     fetchConversationsMock.mockResolvedValue([]);
   });
 
@@ -210,6 +254,7 @@ describe("RenterDashboard", () => {
         endDate: "2026-04-20T18:00:00Z",
       }),
     ]);
+    fetchOwnerListingsMock.mockResolvedValue([ownerCar]);
 
     renderRenterDashboardPage();
 
@@ -224,6 +269,7 @@ describe("RenterDashboard", () => {
     seedBackendAuthToken();
 
     fetchOwnerBookingsMock.mockResolvedValue([]);
+    fetchOwnerListingsMock.mockResolvedValue([ownerCar]);
     fetchConversationsMock.mockResolvedValue([buildConversation(owner, ownerCar)]);
 
     renderRenterDashboardPage();

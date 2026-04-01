@@ -38,8 +38,6 @@ import {
   approveBookingRequest,
   BookingServiceError,
   fetchOwnerBookings,
-  mirrorLegacyStoredBooking,
-  readLegacyStoredOwnerBookings,
   rejectBookingRequest,
 } from '../services/bookingService';
 import {
@@ -51,11 +49,8 @@ import {
 } from '../services/messagingService';
 import { buildInboxPath } from '../services/messagingNavigation';
 import type { Booking, Car as CarType, Conversation } from '../types';
-import {
-  getCars,
-  initializeMockData,
-} from '../utils/mockData';
 import { toast } from 'sonner';
+import { readAuthToken } from '../services/authStorage';
 
 type TabKey = 'pending' | 'approved' | 'history';
 type SortMode = 'latest' | 'start_soonest' | 'price_high' | 'price_low';
@@ -81,8 +76,6 @@ const FALLBACK_IMAGES = [
 ];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const BOOKING_AUTH_TOKEN_STORAGE_KEYS = ['roadeo_auth_token', 'roadeo_token'] as const;
-
 function parseDate(value: string): Date | null {
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? null : parsed;
@@ -166,24 +159,6 @@ function sortBookingsByRecentActivity(bookings: Booking[]): Booking[] {
   );
 }
 
-function readFallbackOwnerBookings(ownerId: string): Booking[] {
-  return sortBookingsByRecentActivity(
-    readLegacyStoredOwnerBookings(ownerId)
-  );
-}
-
-function readBookingAuthToken(): string | null {
-  for (const key of BOOKING_AUTH_TOKEN_STORAGE_KEYS) {
-    const localValue = localStorage.getItem(key);
-    if (localValue) return localValue;
-
-    const sessionValue = sessionStorage.getItem(key);
-    if (sessionValue) return sessionValue;
-  }
-
-  return null;
-}
-
 export function RenterBookings() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const loadingTimerRef = useRef<number | null>(null);
@@ -235,7 +210,7 @@ export function RenterBookings() {
       return;
     }
 
-    const authToken = readBookingAuthToken();
+    const authToken = readAuthToken();
     if (!authToken) {
       setOwnerConversations([]);
       return;
@@ -262,26 +237,16 @@ export function RenterBookings() {
       setErrorMessage(null);
 
       try {
-        initializeMockData();
-        const fallbackCars = getCars();
-        const fallbackBookings = readFallbackOwnerBookings(user.id);
-        const authToken = readBookingAuthToken();
+        const authToken = readAuthToken();
+        const resolvedBookings = sortBookingsByRecentActivity(
+          await fetchOwnerBookings(undefined, authToken ? { token: authToken } : undefined)
+        );
 
-        let resolvedBookings = fallbackBookings;
-
-        if (authToken) {
-          try {
-            resolvedBookings = sortBookingsByRecentActivity(
-              await fetchOwnerBookings(undefined, { token: authToken })
-            );
-          } catch {
-            // Ticket 9 auth migration is not complete yet, so keep a local fallback
-            // until backend auth and the remaining booking pages are cut over.
-            resolvedBookings = fallbackBookings;
-          }
-        }
-
-        setCars(fallbackCars);
+        setCars(
+          resolvedBookings
+            .map((booking) => booking.car)
+            .filter((car): car is CarType => Boolean(car))
+        );
         setBookings(resolvedBookings);
 
         if (showSkeleton) {
@@ -481,7 +446,6 @@ export function RenterBookings() {
   const clearSearch = () => setSearchValue('');
 
   const applyUpdatedBooking = useCallback((updated: Booking) => {
-    mirrorLegacyStoredBooking(updated);
     setBookings((current) =>
       sortBookingsByRecentActivity(
         current.map((item) => (item.id === updated.id ? updated : item))
@@ -524,18 +488,11 @@ export function RenterBookings() {
 
     setMutatingBookingId(booking.id);
 
-    const updated: Booking = {
-      ...booking,
-      status: 'approved',
-      updatedAt: new Date().toISOString(),
-    };
-
     try {
-      const authToken = readBookingAuthToken();
-
+      const authToken = readAuthToken();
       if (!authToken) {
-        applyUpdatedBooking(updated);
-        toast.success('Request approved');
+        toast.error('Please sign in again to manage booking requests.');
+        navigate('/login?mode=list');
         return;
       }
 
@@ -567,26 +524,18 @@ export function RenterBookings() {
 
     setMutatingBookingId(selectedBooking.id);
 
-    const updated: Booking = {
-      ...selectedBooking,
-      status: 'rejected',
-      message: rejectNote.trim() || 'Request declined by owner',
-      updatedAt: new Date().toISOString(),
-    };
-
     try {
-      const authToken = readBookingAuthToken();
+      const authToken = readAuthToken();
 
       if (!authToken) {
-        applyUpdatedBooking(updated);
-        closeRejectDialog();
-        toast.success('Request declined');
+        toast.error('Please sign in again to manage booking requests.');
+        navigate('/login?mode=list');
         return;
       }
 
       const rejectedBooking = await rejectBookingRequest(
         selectedBooking.id,
-        updated.message
+        rejectNote.trim() || 'Request declined by owner'
       );
       applyUpdatedBooking(rejectedBooking);
       closeRejectDialog();
@@ -606,7 +555,7 @@ export function RenterBookings() {
       return;
     }
 
-    if (!participantContext || !readBookingAuthToken()) {
+    if (!participantContext || !readAuthToken()) {
       toast.error('Sign in again to message this rentee.');
       return;
     }

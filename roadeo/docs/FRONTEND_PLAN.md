@@ -8,8 +8,8 @@ Build the frontend using the intended product behavior and route set as guidance
 
 ## Constraints
 
-- Postgres is intentionally out of scope for this phase.
-- Use mock data, `localStorage`, and service-layer abstractions for now.
+- This plan started as a frontend-first phase, but the current repo is now mixed: auth, listings, bookings, profile/preferences, inventory reads, and messaging are backend-backed in touched flows.
+- Do not add new `mockData.ts` or `localStorage` authority in pages that already have backend-backed services.
 - Keep the app runnable after every work session.
 - Prefer small commits that reflect one completed unit of work.
 
@@ -27,14 +27,14 @@ Build the frontend using the intended product behavior and route set as guidance
 
 This plan is currently aligned with `docs/IMPLEMENTATION_TRACKER.md`.
 
-- Completed tickets: `12 / 21`
-- Current focus: `Ticket 13 - Shared Utility Pages and Reusable Components`
+- Completed tickets: `13 / 21`
+- Current focus: `Ticket 14 - Feature Parity Review and Gap List`
 - Ticket 8 completion state: `RenteeDashboard`, `TripDetailsFilters`, and the trip-details-to-search handoff are implemented.
-- Ticket 9 completion state: `CarSearch` is implemented with inventory querying, filter chips, sort controls, and compatible/incompatible result handling.
-- Ticket 10 completion state: `CarDetails` and `RenteeTrips` are implemented, with booking and messaging flows connected to mock/local state.
-- Note: `Ticket 11` (`RenterDashboard` and `RenterListings`) is also already implemented out of the original sequence.
-- Note: `Ticket 12` (`NewListing` and `RenterBookings`) is implemented, including shared create/edit listing behavior and local mock-data persistence.
-- Note: `Ticket 13` is partially started because `Inbox` is implemented, while `UnifiedProfile` is the only remaining placeholder-backed route page.
+- Ticket 9 completion state: `CarSearch` is implemented with API-backed inventory querying, filter chips, sort controls, and compatible/incompatible result handling.
+- Ticket 10 completion state: `CarDetails` and `RenteeTrips` are implemented, with backend-backed booking and messaging flows.
+- Note: `Ticket 11` (`RenterDashboard` and `RenterListings`) is also already implemented out of the original sequence and now reads listings through service-backed data.
+- Note: `Ticket 12` (`NewListing` and `RenterBookings`) is implemented, including shared create/edit listing behavior and backend-backed listing and booking flows.
+- Note: `Ticket 13` is complete as a backend-backed messaging migration and shared-utility ticket, and `UnifiedProfile` is now implemented as a real page.
 - Note: frontend GitLab CI/CD, GitLab Pages deployment support, the initial frontend test layer, and frontend-only Docker support are implemented outside the route-ticket sequence.
 
 ## Ticket 1: Project Scaffold
@@ -177,7 +177,7 @@ Status: Done
 
 - [x] Build `src/app/context/AuthContext.tsx`.
 - [x] Implement `login`, `register`, `logout`, and `syncUserFromStorage`.
-- [x] Use `localStorage` for session persistence.
+- [x] Use backend JWT auth with local token and user-cache support for session persistence.
 - [x] Wrap the app with `AuthProvider`.
 - [x] Add shared providers such as React Query and toaster notifications.
 
@@ -188,10 +188,10 @@ Suggested commits:
 
 Verification:
 
-- [x] Registration stores a new user.
-- [x] Login updates session state.
-- [x] Refresh keeps the current user logged in.
-- [x] Logout clears the session.
+- [x] Registration creates a backend user account.
+- [x] Login updates session state through backend auth.
+- [x] Refresh hydrates the current user from the stored token when available.
+- [x] Logout clears token and cached user state.
 
 ## Ticket 7: Public Entry Pages
 
@@ -267,7 +267,7 @@ Status: Done
 - [x] Build `CarDetails`.
 - [x] Build `RenteeTrips`.
 - [x] Implement the flow from search to a specific car.
-- [x] Confirm trip-related views use mock data consistently.
+- [x] Confirm trip-related views use booking and messaging services consistently.
 
 Suggested commits:
 
@@ -278,7 +278,7 @@ Verification:
 
 - [x] Car detail route loads by ID.
 - [x] Detail page shows the expected car data.
-- [x] Trips page renders without backend integration.
+- [x] Trips page renders with backend-backed booking data.
 
 ## Ticket 11: Renter Flow Part 1
 
@@ -288,7 +288,7 @@ Current note: this ticket was implemented earlier than the original order while 
 
 - [x] Build `RenterDashboard`.
 - [x] Build `RenterListings`.
-- [x] Display current listings from mock data or local state.
+- [x] Display current listings from service-backed data.
 - [x] Implement navigation into create and edit listing routes.
 
 Suggested commits:
@@ -309,32 +309,35 @@ Status: Done
 - [x] Build `NewListing`.
 - [x] Support both create and edit behavior in the same page.
 - [x] Build `RenterBookings`.
-- [x] Persist listing changes in local state or `localStorage`.
+- [x] Persist listing changes through backend listing APIs.
 
 Suggested commits:
 
 1. `build listing create and edit form`
 2. `build renter bookings page`
-3. `persist listing changes locally`
+3. `persist listing changes through backend services`
 
 Verification:
 
 - [x] New listings can be created.
 - [x] Existing listings can be edited.
 - [x] Listings page reflects saved changes.
-- [x] Bookings page renders without missing data errors.
+- [x] Bookings page renders without missing backend data errors.
 
 ## Ticket 13: Shared Utility Pages and Reusable Components
 
-Status: In progress
+Status: Done
 
 - [x] Build `Inbox`.
-- [ ] Build `UnifiedProfile`.
+- [x] Complete the frontend messaging migration and mock-data retirement work scoped to Ticket 13.
+- [x] Standardize thread entry and unread-count behavior across renter and rentee messaging surfaces.
+- [x] Add page and integration-style regression coverage for inbox and thread-entry flows.
+- [x] Build `UnifiedProfile`.
 - [ ] Create only the shared components actually needed by completed pages.
 - [ ] Reuse UI primitives from `src/app/components/ui` as needed instead of adding everything blindly.
 - [ ] Clean up duplicate logic by moving it into shared components where it clearly helps.
 
-Current note: `Inbox` is implemented and routed for both renter and rentee message views. `UnifiedProfile` and the broader shared-component cleanup are still pending.
+Current note: `Inbox`, `UnifiedProfile`, and the full Ticket 13 messaging migration are complete. Any remaining shared-component cleanup should now be tracked under the parity and consistency tickets rather than reopening messaging work.
 
 Suggested commits:
 
@@ -344,8 +347,8 @@ Suggested commits:
 
 Verification:
 
-- [ ] Both roles can access shared pages.
-- [ ] Shared components compile cleanly.
+- [x] Both roles can access shared pages.
+- [x] Shared components compile cleanly.
 - [ ] No obvious duplicated page-level code remains where a shared component is already used.
 
 ## Ticket 14: Feature Parity Review and Gap List
@@ -354,6 +357,7 @@ Status: Not started
 
 - [ ] Run a full manual route-by-route test pass.
 - [ ] Compare the frontend app against the intended route behavior and UI goals.
+- [ ] Verify the touched backend-backed routes still work with backend authority enabled.
 - [ ] Create a gap list of missing UI states, styling mismatches, and incomplete interactions.
 - [ ] Fix the highest-risk flow breakages first.
 - [ ] Remove any placeholder code that still blocks real usage.
@@ -418,12 +422,12 @@ Status: Not started
 - [ ] Test direct route access with missing or invalid params.
 - [ ] Add safe handling for empty states, missing records, and cleared `localStorage`.
 - [ ] Verify refresh behavior on protected and in-progress flows.
-- [ ] Fix any state bugs caused by reloads, stale mock data, or role switching.
+- [ ] Fix any state bugs caused by reloads, stale auth or API state, or role switching.
 
 Suggested commits:
 
 1. `handle empty states and invalid route params`
-2. `fix session and local storage edge cases`
+2. `fix session and api edge cases`
 
 Verification:
 
@@ -438,6 +442,7 @@ Status: Not started
 - [ ] Run the full public flow from landing through login and register.
 - [ ] Run the full rentee flow from dashboard to trip details, search, car details, and trips.
 - [ ] Run the full renter flow from dashboard to listings, new listing, edit listing, and bookings.
+- [ ] Run the main QA path with backend and database available for backend-backed routes.
 - [ ] Keep a short issue list and fix the most important flow breaks the same day.
 
 Suggested commits:
@@ -447,7 +452,7 @@ Suggested commits:
 
 Verification:
 
-- [ ] All three major route groups work end to end.
+- [ ] All three major route groups work end to end with backend authority enabled where applicable.
 - [ ] No major blocker remains in the primary user journeys.
 - [ ] Regressions found during QA are resolved or clearly logged.
 
@@ -456,7 +461,7 @@ Verification:
 Status: In progress
 
 - [x] Update the new project's README with setup and run instructions.
-- [x] Document that the app is frontend-only and Postgres integration is still pending.
+- [x] Document the current mixed state and which major flows are backend-backed versus still pending.
 - [x] Add a repo-safe GitLab CI/CD document for the frontend build and deployment path.
 - [x] Add a repo-safe Docker document and local frontend compose setup.
 - [x] Keep the CI/CD docs in sync with the current `frontend:lint`, `frontend:test`, `frontend:build`, and `pages` pipeline.
@@ -465,7 +470,7 @@ Status: In progress
 
 Suggested commits:
 
-1. `document frontend-only build setup`
+1. `document current frontend and backend-backed setup`
 2. `clean up naming comments and minor technical debt`
 
 Verification:
@@ -502,7 +507,7 @@ Status: Not started
 - [ ] Run one final route-by-route regression pass.
 - [ ] Compare the frontend app against the intended route behavior one last time.
 - [ ] Fix final console errors, broken links, or obvious styling mismatches.
-- [ ] Confirm the app runs cleanly without Postgres connected.
+- [ ] Confirm frontend-only routes still render and backend-backed routes work with backend and database available.
 - [ ] Make a final small polish commit instead of bundling unrelated changes.
 
 Suggested commits:
@@ -514,7 +519,7 @@ Verification:
 
 - [ ] Every route loads.
 - [ ] Major flows work end to end.
-- [ ] The app runs without a database.
+- [ ] Frontend-only routes render without regressions and backend-backed routes run with required services available.
 - [ ] The app is in a presentable submission state.
 
 ## Commit Strategy for the Full Three Weeks
@@ -538,6 +543,6 @@ By the end of Ticket 21:
 
 - [ ] The new frontend app runs independently in the new folder.
 - [ ] The major flows match the intended product behavior closely.
-- [ ] The app uses mock data and `localStorage` instead of Postgres.
-- [ ] Service abstractions are in place for future database integration.
+- [ ] The app uses the existing backend services where they are already authoritative, without reintroducing local authority in those flows.
+- [ ] Service abstractions remain in place for remaining backend and database work.
 - [ ] Your git history shows steady progress across the full three-week period.

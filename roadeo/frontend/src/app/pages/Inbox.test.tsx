@@ -156,6 +156,7 @@ function renderInboxPage(initialEntry = '/renter/messages') {
 
 describe('InboxPage', () => {
   beforeEach(() => {
+    vi.useRealTimers();
     fetchConversationsMock.mockReset();
     fetchConversationMessagesMock.mockReset();
     sendConversationMessageMock.mockReset();
@@ -408,5 +409,120 @@ describe('InboxPage', () => {
 
     expect(await screen.findByText('No conversations found')).toBeInTheDocument();
     expect(toastError).toHaveBeenCalledWith('Unable to load conversations right now');
+  });
+
+  it('renders backend last-message previews and supports searching by partner name', async () => {
+    seedRenterInboxSession();
+
+    fetchConversationsMock.mockResolvedValue([
+      buildConversation({
+        id: 'conv_search_match',
+        carId: 'car_search_match',
+        participants: {
+          renterId: 'owner_inbox_test',
+          renterName: 'Owner Inbox Test',
+          renteeId: 'rentee_search_match',
+          renteeName: 'Taylor Price',
+        },
+        lastMessage: buildMessage({
+          id: 'msg_search_match',
+          conversationId: 'conv_search_match',
+          senderId: 'owner_inbox_test',
+          senderName: 'Owner Inbox Test',
+          senderRole: 'renter',
+          receiverId: 'rentee_search_match',
+          receiverName: 'Taylor Price',
+          carId: 'car_search_match',
+          content: 'You are confirmed for tomorrow.',
+        }),
+      }),
+      buildConversation({
+        id: 'conv_search_other',
+        carId: 'car_search_other',
+        participants: {
+          renterId: 'owner_inbox_test',
+          renterName: 'Owner Inbox Test',
+          renteeId: 'rentee_search_other',
+          renteeName: 'Jordan Miles',
+        },
+        lastMessage: buildMessage({
+          id: 'msg_search_other',
+          conversationId: 'conv_search_other',
+          senderId: 'rentee_search_other',
+          senderName: 'Jordan Miles',
+          senderRole: 'rentee',
+          receiverId: 'owner_inbox_test',
+          receiverName: 'Owner Inbox Test',
+          carId: 'car_search_other',
+          content: 'Thanks for the update.',
+        }),
+      }),
+    ]);
+
+    fetchOwnerBookingsMock.mockResolvedValue([]);
+    fetchConversationMessagesMock.mockResolvedValue({ messages: [] });
+    markConversationReadMock.mockResolvedValue({ marked: true });
+
+    renderInboxPage();
+
+    expect(await screen.findByText('Taylor Price')).toBeInTheDocument();
+    expect(screen.getByText('You: You are confirmed for tomorrow.')).toBeInTheDocument();
+    expect(screen.getByText('Thanks for the update.')).toBeInTheDocument();
+
+    await userEvent.setup().type(screen.getByPlaceholderText('Search conversations'), 'Taylor');
+
+    expect(screen.getByText('Taylor Price')).toBeInTheDocument();
+    expect(screen.queryByText('Jordan Miles')).not.toBeInTheDocument();
+  });
+
+  it('keeps thread messages grouped by day separators from backend data', async () => {
+    seedRenterInboxSession();
+
+    fetchConversationsMock.mockResolvedValue([
+      buildConversation({
+        id: 'conv_grouped',
+        carId: 'car_grouped',
+        participants: {
+          renterId: 'owner_inbox_test',
+          renterName: 'Owner Inbox Test',
+          renteeId: 'rentee_grouped',
+          renteeName: 'Alex Rider',
+        },
+      }),
+    ]);
+    fetchOwnerBookingsMock.mockResolvedValue([
+      buildBooking({
+        id: 'booking_grouped',
+        carId: 'car_grouped',
+        renteeId: 'rentee_grouped',
+        status: 'approved',
+      }),
+    ]);
+    fetchConversationMessagesMock.mockResolvedValue({
+      messages: [
+        buildMessage({
+          id: 'msg_yesterday',
+          conversationId: 'conv_grouped',
+          carId: 'car_grouped',
+          content: 'March first message',
+          createdAt: '2024-03-01T15:00:00Z',
+        }),
+        buildMessage({
+          id: 'msg_today',
+          conversationId: 'conv_grouped',
+          carId: 'car_grouped',
+          content: 'March second message',
+          createdAt: '2024-03-02T15:00:00Z',
+        }),
+      ],
+    });
+    markConversationReadMock.mockResolvedValue({ marked: true });
+
+    renderInboxPage('/renter/messages/conv_grouped?carId=car_grouped');
+
+    expect(await screen.findByText('March first message')).toBeInTheDocument();
+    expect(screen.getByText('March second message')).toBeInTheDocument();
+    expect(screen.getByText('Mar 1, 2024')).toBeInTheDocument();
+    expect(screen.getByText('Mar 2, 2024')).toBeInTheDocument();
   });
 });
