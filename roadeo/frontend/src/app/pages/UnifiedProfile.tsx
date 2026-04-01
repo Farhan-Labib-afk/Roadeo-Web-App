@@ -30,7 +30,7 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu';
 import { useAuth } from '../context/authShared';
-import { getConversations } from '../utils/mockData';
+import { getConversations, initializeMockData } from '../utils/mockData';
 import { toast } from 'sonner';
 import {
   fetchMe,
@@ -124,6 +124,7 @@ export function UnifiedProfile() {
       return;
     }
     const updateUnread = () => {
+      initializeMockData();
       const role = isRenterContext ? 'renter' : 'rentee';
       const conversations = getConversations(user.id, role);
       const total = conversations.reduce((sum, c) => sum + c.unreadCount, 0);

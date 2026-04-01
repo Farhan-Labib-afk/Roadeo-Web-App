@@ -34,7 +34,7 @@ import {
   type MessagingParticipantContext,
 } from '../services/messagingService';
 import { buildInboxPath } from '../services/messagingNavigation';
-import { getCars } from '../utils/mockData';
+import { getCars, initializeMockData } from '../utils/mockData';
 import { getFallbackImage } from '../services/carInventoryService';
 import type { Booking, BookingStatus, Car as CarType } from '../types';
 import { toast } from 'sonner';
@@ -185,6 +185,7 @@ function readBookingAuthToken(): string | null {
 
 async function fetchRenteeTrips(renteeId: string): Promise<TripRecord[]> {
   await wait(260);
+  initializeMockData();
   const fallbackCars = getCars();
   const fallbackBookings = readLegacyStoredRenteeBookings(renteeId);
 

@@ -1,5 +1,5 @@
 import type { Car, User } from "../types";
-import { getCars, STORAGE_KEYS } from "../utils/mockData";
+import { getCars, initializeMockData, STORAGE_KEYS } from "../utils/mockData";
 
 export type UnifiedProfileMode = "rentee" | "owner";
 export type RenteeDriverPreference = "with" | "without";
@@ -57,6 +57,7 @@ function wait(ms: number): Promise<void> {
 }
 
 function readUsers(): User[] {
+  initializeMockData();
   const raw = localStorage.getItem(STORAGE_KEYS.users);
   return raw ? (JSON.parse(raw) as User[]) : [];
 }
@@ -136,6 +137,7 @@ function toUnifiedProfile(user: User, meta: Pick<UnifiedProfile, "location" | "v
 }
 
 function getCarsByOwner(ownerId: string): Car[] {
+  initializeMockData();
   return getCars().filter((car) => car.ownerId === ownerId);
 }
 

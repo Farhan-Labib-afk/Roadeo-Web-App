@@ -39,7 +39,7 @@ import {
   fetchConversations,
   type MessagingParticipantContext,
 } from '../services/messagingService';
-import { getCars } from '../utils/mockData';
+import { getCars, initializeMockData } from '../utils/mockData';
 import type { Car as CarType } from '../types';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -306,6 +306,7 @@ export function RenteeDashboard() {
   const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
+    initializeMockData();
     const featuredSnapshot = getFeaturedCarsSnapshot();
     let cancelled = false;
     const resetTimer = window.setTimeout(() => setFeaturedLoading(true), 0);

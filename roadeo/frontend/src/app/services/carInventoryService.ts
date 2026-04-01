@@ -5,7 +5,7 @@ import {
   hasActiveCargoFilters,
   type CargoFitStatus,
 } from '../utils/cargoFit';
-import { getCars } from '../utils/mockData';
+import { getCars, initializeMockData } from '../utils/mockData';
 
 export type DriverMode = 'with' | 'without';
 export type TravelZone = 'city' | 'province' | 'canada' | 'unsure';
@@ -421,6 +421,7 @@ function splitByZone(items: InventoryItem[], travelZone?: TravelZone): { compati
 */
 export async function fetchCarInventory(filters: InventoryFilters): Promise<InventoryResult> {
   await wait(280);
+  initializeMockData();
 
   const filtersWithCargo = {
     cargoPreset: filters.cargoPreset || null,

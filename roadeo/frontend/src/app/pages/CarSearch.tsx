@@ -56,7 +56,7 @@ import {
   fetchConversations,
   type MessagingParticipantContext,
 } from '../services/messagingService';
-import { getBookings } from '../utils/mockData';
+import { getBookings, initializeMockData } from '../utils/mockData';
 
 type FilterSection =
   | 'pickup'
@@ -298,6 +298,7 @@ export function CarSearch() {
   const [visibleCount, setVisibleCount] = useState(9);
   const [showIncompatible, setShowIncompatible] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [, setLocalFallbackVersion] = useState(0);
 
   const commitFilters = useCallback(
     (next: URLFilterState) => {
@@ -311,6 +312,15 @@ export function CarSearch() {
   useEffect(() => {
     if (!user) navigate('/login?mode=rent');
   }, [navigate, user]);
+
+  useEffect(() => {
+    const timerId = window.setTimeout(() => {
+      initializeMockData();
+      setLocalFallbackVersion((current) => current + 1);
+    }, 0);
+
+    return () => window.clearTimeout(timerId);
+  }, []);
 
   useEffect(() => {
     if (!participantContext) {
@@ -347,7 +357,7 @@ export function CarSearch() {
     };
   }, [participantContext]);
 
-  const renterNotificationMeta = useMemo(() => {
+  const renterNotificationMeta = (() => {
     if (!user) return { pendingCount: 0, upcomingCount: 0 };
     const today = new Date();
     const bookings = getBookings().filter((booking) => booking.renteeId === user.id);
@@ -358,7 +368,7 @@ export function CarSearch() {
       return !Number.isNaN(end.getTime()) && end.getTime() >= today.getTime();
     }).length;
     return { pendingCount, upcomingCount };
-  }, [user]);
+  })();
 
   useEffect(() => {
     const onScroll = () => setIsScrolled(window.scrollY > 24);
