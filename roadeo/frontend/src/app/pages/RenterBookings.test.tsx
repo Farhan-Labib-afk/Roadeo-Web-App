@@ -11,6 +11,16 @@ const { toastSuccess, toastError } = vi.hoisted(() => ({
   toastError: vi.fn(),
 }));
 
+const {
+  fetchOwnerBookingsMock,
+  fetchConversationsMock,
+  getOrCreateConversationMock,
+} = vi.hoisted(() => ({
+  fetchOwnerBookingsMock: vi.fn(),
+  fetchConversationsMock: vi.fn(),
+  getOrCreateConversationMock: vi.fn(),
+}));
+
 vi.mock("sonner", () => ({
   toast: {
     success: toastSuccess,
@@ -27,6 +37,23 @@ vi.mock("gsap", () => ({
     fromTo: () => undefined,
   },
 }));
+
+vi.mock("../services/bookingService", async () => {
+  const actual = await vi.importActual("../services/bookingService");
+  return {
+    ...actual,
+    fetchOwnerBookings: fetchOwnerBookingsMock,
+  };
+});
+
+vi.mock("../services/messagingService", async () => {
+  const actual = await vi.importActual("../services/messagingService");
+  return {
+    ...actual,
+    fetchConversations: fetchConversationsMock,
+    getOrCreateConversation: getOrCreateConversationMock,
+  };
+});
 
 function seedOwnerBookingsSession() {
   const owner: User = {
@@ -91,11 +118,16 @@ function seedOwnerBookingsSession() {
   localStorage.setItem("roadeo_messages", JSON.stringify([]));
 }
 
+function seedBackendAuthToken() {
+  localStorage.setItem("roadeo_auth_token", "owner-bookings-token");
+}
+
 function renderRenterBookingsPage() {
   const router = createMemoryRouter(
     [
       { path: "/renter/bookings", element: <RenterBookings /> },
       { path: "/renter/messages", element: <div>Messages</div> },
+      { path: "/renter/messages/:threadId", element: <div>Renter thread</div> },
       { path: "/login", element: <div>Login</div> },
     ],
     { initialEntries: ["/renter/bookings"] },
@@ -110,9 +142,28 @@ function renderRenterBookingsPage() {
 
 describe("RenterBookings", () => {
   beforeEach(() => {
+    fetchOwnerBookingsMock.mockReset();
+    fetchConversationsMock.mockReset();
+    getOrCreateConversationMock.mockReset();
     toastSuccess.mockClear();
     toastError.mockClear();
     localStorage.clear();
+    sessionStorage.clear();
+    fetchOwnerBookingsMock.mockRejectedValue(new Error("no backend"));
+    fetchConversationsMock.mockResolvedValue([]);
+    getOrCreateConversationMock.mockResolvedValue({
+      id: "conversation_owner_bookings",
+      participants: {
+        renterId: "owner_bookings_test",
+        renterName: "Owner Booking Test",
+        renteeId: "rentee_booking_test",
+        renteeName: "Alex Chen",
+      },
+      carId: "car_owner_bookings",
+      carInfo: "Honda CR-V 2023",
+      unreadCount: 2,
+      updatedAt: "2026-03-24T09:00:00Z",
+    });
   });
 
   it("approves a pending owner booking and persists the new status", async () => {
@@ -137,5 +188,43 @@ describe("RenterBookings", () => {
     expect(screen.getByRole("button", { name: "Pending (0)" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Approved (1)" })).toBeInTheDocument();
     expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("uses backend conversation summaries for unread badges and opens canonical renter threads", async () => {
+    const user = userEvent.setup();
+    seedOwnerBookingsSession();
+    seedBackendAuthToken();
+
+    fetchConversationsMock.mockResolvedValue([
+      {
+        id: "conversation_owner_bookings",
+        participants: {
+          renterId: "owner_bookings_test",
+          renterName: "Owner Booking Test",
+          renteeId: "rentee_booking_test",
+          renteeName: "Alex Chen",
+        },
+        carId: "car_owner_bookings",
+        carInfo: "Honda CR-V 2023",
+        unreadCount: 2,
+        updatedAt: "2026-03-24T09:00:00Z",
+      },
+    ]);
+
+    renderRenterBookingsPage();
+
+    expect(await screen.findByText("2 unread")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Message rentee/i }));
+
+    await waitFor(() => {
+      expect(getOrCreateConversationMock).toHaveBeenCalledWith({
+        carId: "car_owner_bookings",
+        renterId: "owner_bookings_test",
+        renteeId: "rentee_booking_test",
+      });
+    });
+
+    expect(await screen.findByText("Renter thread")).toBeInTheDocument();
   });
 });

@@ -886,6 +886,30 @@ export function buildSendConversationMessagePayloadForConversation(
   });
 }
 
+export function buildSendConversationMessagePayloadForParticipant(
+  conversationId: string,
+  context: MessagingParticipantContext,
+  otherParticipantId: string,
+  otherParticipantName: string,
+  content: string,
+  extras: {
+    bookingId?: string;
+    carId?: string;
+  } = {},
+): SendConversationMessagePayload {
+  return normalizeSendConversationMessagePayload({
+    conversationId,
+    content,
+    senderRole: context.activeRole,
+    senderId: context.currentUserId,
+    senderName: context.currentUserName?.trim() || "You",
+    receiverId: otherParticipantId,
+    receiverName: otherParticipantName,
+    bookingId: extras.bookingId,
+    carId: extras.carId,
+  });
+}
+
 export async function fetchConversations(
   options: ConversationListRequestOptions,
 ): Promise<Conversation[]> {

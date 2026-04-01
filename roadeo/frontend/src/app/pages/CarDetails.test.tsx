@@ -1,14 +1,28 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { RouterProvider, createMemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "../context/AuthContext";
-import type { User } from "../types";
+import type { Conversation, Message, User } from "../types";
 import { CarDetails } from "./CarDetails";
 
-const { fetchInventoryCarDetailMock, createBookingRequestMock, toastSuccess, toastError } =
+const {
+  fetchInventoryCarDetailMock,
+  createBookingRequestMock,
+  fetchConversationsMock,
+  getOrCreateConversationMock,
+  fetchConversationMessagesMock,
+  sendConversationMessageMock,
+  toastSuccess,
+  toastError,
+} =
   vi.hoisted(() => ({
     fetchInventoryCarDetailMock: vi.fn(),
     createBookingRequestMock: vi.fn(),
+    fetchConversationsMock: vi.fn(),
+    getOrCreateConversationMock: vi.fn(),
+    fetchConversationMessagesMock: vi.fn(),
+    sendConversationMessageMock: vi.fn(),
     toastSuccess: vi.fn(),
     toastError: vi.fn(),
   }));
@@ -49,6 +63,17 @@ vi.mock("../services/carInventoryService", async () => {
   };
 });
 
+vi.mock("../services/messagingService", async () => {
+  const actual = await vi.importActual("../services/messagingService");
+  return {
+    ...actual,
+    fetchConversations: fetchConversationsMock,
+    getOrCreateConversation: getOrCreateConversationMock,
+    fetchConversationMessages: fetchConversationMessagesMock,
+    sendConversationMessage: sendConversationMessageMock,
+  };
+});
+
 vi.mock("../utils/mockData", async () => {
   const actual = await vi.importActual("../utils/mockData");
   return {
@@ -75,14 +100,82 @@ function seedRenteeSession(): void {
   localStorage.setItem("roadeo_users", JSON.stringify([user]));
 }
 
-function renderCarDetailsPage() {
+function seedOwnerSession(): void {
+  const user: User = {
+    id: "owner_detail_test",
+    email: "owner-detail@example.com",
+    name: "Owner Detail",
+    role: "renter",
+    createdAt: "2026-03-22T10:00:00Z",
+  };
+
+  localStorage.setItem("roadeo_user", JSON.stringify(user));
+  localStorage.setItem("roadeo_users", JSON.stringify([user]));
+}
+
+function seedBackendAuthToken(): void {
+  localStorage.setItem("roadeo_auth_token", "detail-token");
+}
+
+function buildConversation(overrides: Partial<Conversation> = {}): Conversation {
+  const lastMessage: Message = {
+    id: "message_detail_1",
+    conversationId: overrides.id ?? "conversation_detail_backend",
+    senderId: "rentee_detail_test",
+    senderName: "Detail Rentee",
+    senderRole: "rentee",
+    receiverId: "owner_detail_test",
+    receiverName: "Owner Detail",
+    content: "Hello from backend",
+    read: false,
+    createdAt: "2026-03-24T09:00:00Z",
+  };
+
+  return {
+    id: overrides.id ?? "conversation_detail_backend",
+    participants: overrides.participants ?? {
+      renterId: "owner_detail_test",
+      renterName: "Owner Detail",
+      renteeId: "rentee_detail_test",
+      renteeName: "Detail Rentee",
+    },
+    carId: overrides.carId ?? "car_detail_test",
+    carInfo: overrides.carInfo ?? "2024 Honda Civic",
+    lastMessage: overrides.lastMessage ?? lastMessage,
+    unreadCount: overrides.unreadCount ?? 0,
+    updatedAt: overrides.updatedAt ?? "2026-03-24T09:00:00Z",
+  };
+}
+
+function buildMessage(overrides: Partial<Message> = {}): Message {
+  return {
+    id: overrides.id ?? "message_detail_backend",
+    conversationId: overrides.conversationId ?? "conversation_detail_backend",
+    senderId: overrides.senderId ?? "rentee_detail_test",
+    senderName: overrides.senderName ?? "Detail Rentee",
+    senderRole: overrides.senderRole ?? "rentee",
+    receiverId: overrides.receiverId ?? "owner_detail_test",
+    receiverName: overrides.receiverName ?? "Owner Detail",
+    content: overrides.content ?? "Trip details from backend",
+    bookingId: overrides.bookingId,
+    carId: overrides.carId ?? "car_detail_test",
+    read: overrides.read ?? false,
+    createdAt: overrides.createdAt ?? "2026-03-24T09:00:00Z",
+  };
+}
+
+function renderCarDetailsPage(initialEntries: string[] = ["/rentee/car/car_detail_test?from=2026-04-10&to=2026-04-12"]) {
   const router = createMemoryRouter(
     [
       { path: "/rentee/car/:id", element: <CarDetails /> },
+      { path: "/renter/car/:id", element: <CarDetails /> },
       { path: "/rentee/trips", element: <div>Trips</div> },
+      { path: "/rentee/messages/:threadId", element: <div>Rentee thread</div> },
+      { path: "/renter/messages", element: <div>Renter inbox</div> },
+      { path: "/renter/messages/:threadId", element: <div>Renter thread</div> },
       { path: "/login", element: <div>Login</div> },
     ],
-    { initialEntries: ["/rentee/car/car_detail_test?from=2026-04-10&to=2026-04-12"] },
+    { initialEntries },
   );
 
   return render(
@@ -96,10 +189,21 @@ describe("CarDetails", () => {
   beforeEach(() => {
     fetchInventoryCarDetailMock.mockReset();
     createBookingRequestMock.mockReset();
+    fetchConversationsMock.mockReset();
+    getOrCreateConversationMock.mockReset();
+    fetchConversationMessagesMock.mockReset();
+    sendConversationMessageMock.mockReset();
     toastSuccess.mockClear();
     toastError.mockClear();
     localStorage.clear();
     sessionStorage.clear();
+    fetchConversationsMock.mockResolvedValue([]);
+    getOrCreateConversationMock.mockResolvedValue(buildConversation());
+    fetchConversationMessagesMock.mockResolvedValue({
+      messages: [],
+      pagination: { total: 0, limit: 1, offset: 0 },
+    });
+    sendConversationMessageMock.mockResolvedValue(buildMessage());
 
     fetchInventoryCarDetailMock.mockResolvedValue({
       car: {
@@ -169,5 +273,76 @@ describe("CarDetails", () => {
     ).toBeInTheDocument();
 
     expect(screen.getAllByRole("button", { name: /Request Booking/i }).length).toBeGreaterThan(0);
+  });
+
+  it("creates or reuses a backend conversation and sends the intro message when the thread is empty", async () => {
+    const user = userEvent.setup();
+    seedRenteeSession();
+    seedBackendAuthToken();
+    renderCarDetailsPage();
+
+    await screen.findByText("2024 Honda Civic");
+    await user.click(screen.getAllByRole("button", { name: /Message Owner/i })[0]);
+
+    await waitFor(() => {
+      expect(getOrCreateConversationMock).toHaveBeenCalled();
+    });
+
+    expect(fetchConversationMessagesMock).toHaveBeenCalledWith("conversation_detail_backend", {
+      limit: 1,
+      offset: 0,
+    });
+    expect(sendConversationMessageMock).toHaveBeenCalled();
+    expect(await screen.findByText("Rentee thread")).toBeInTheDocument();
+  });
+
+  it("does not resend the intro message when the backend thread already has messages", async () => {
+    const user = userEvent.setup();
+    seedRenteeSession();
+    seedBackendAuthToken();
+    fetchConversationMessagesMock.mockResolvedValue({
+      messages: [buildMessage()],
+      pagination: { total: 1, limit: 1, offset: 0 },
+    });
+
+    renderCarDetailsPage();
+
+    await screen.findByText("2024 Honda Civic");
+    await user.click(screen.getAllByRole("button", { name: /Message Owner/i })[0]);
+
+    await waitFor(() => {
+      expect(getOrCreateConversationMock).toHaveBeenCalled();
+    });
+
+    expect(sendConversationMessageMock).not.toHaveBeenCalled();
+    expect(await screen.findByText("Rentee thread")).toBeInTheDocument();
+  });
+
+  it("uses backend conversation summaries for the owner preview inbox entry point", async () => {
+    const user = userEvent.setup();
+    seedOwnerSession();
+    seedBackendAuthToken();
+    fetchConversationsMock.mockResolvedValue([
+      buildConversation({
+        id: "conversation_owner_preview",
+        participants: {
+          renterId: "owner_detail_test",
+          renterName: "Owner Detail",
+          renteeId: "rentee_preview_test",
+          renteeName: "Preview Rentee",
+        },
+      }),
+    ]);
+
+    renderCarDetailsPage(["/renter/car/car_detail_test"]);
+
+    await screen.findByText("2024 Honda Civic");
+    await user.click(screen.getAllByRole("button", { name: /Open messages/i })[0]);
+
+    await waitFor(() => {
+      expect(fetchConversationsMock).toHaveBeenCalled();
+    });
+
+    expect(await screen.findByText("Renter thread")).toBeInTheDocument();
   });
 });

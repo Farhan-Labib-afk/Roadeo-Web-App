@@ -32,6 +32,16 @@ import {
   createBookingRequest,
   mirrorLegacyStoredBooking,
 } from '../services/bookingService';
+import {
+  buildCreateConversationPayloadForCarOwner,
+  buildSendConversationMessagePayloadForParticipant,
+  fetchConversationMessages,
+  fetchConversations,
+  getOrCreateConversation,
+  MessagingServiceError,
+  sendConversationMessage,
+  type MessagingParticipantContext,
+} from '../services/messagingService';
 import { buildInboxPath } from '../services/messagingNavigation';
 import type { CargoPreset } from '../types';
 import { CARGO_CONFIDENCE_TEXT, cargoPresetLabel, evaluateCargoFit } from '../utils/cargoFit';
@@ -46,13 +56,9 @@ import {
 } from '../services/carInventoryService';
 import {
   getCarById,
-  getConversations,
-  getConversationMessages,
-  getOrCreateConversationId,
   saveCar,
-  saveMessage,
 } from '../utils/mockData';
-import type { Booking, Car as CarType, Message } from '../types';
+import type { Booking, Car as CarType } from '../types';
 
 const NOISE_TEXTURE = `url("data:image/svg+xml,${encodeURIComponent(
   "<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/></filter><rect width='180' height='180' filter='url(%23n)'/></svg>"
@@ -323,6 +329,17 @@ export function CarDetails() {
   const tripContext = useMemo(() => buildTripContext(searchParams), [searchParams]);
   const queryString = searchParams.toString();
   const isOwnerRoute = location.pathname.startsWith('/renter/');
+  const messagingParticipantContext = useMemo<MessagingParticipantContext | null>(() => {
+    if (!user) {
+      return null;
+    }
+
+    return {
+      currentUserId: user.id,
+      currentUserName: user.name,
+      activeRole: isOwnerRoute ? 'renter' : 'rentee',
+    };
+  }, [isOwnerRoute, user]);
   const renterBackHref = queryString ? `/rentee/search?${queryString}` : '/rentee/search';
   const backToSearchHref = isOwnerRoute ? '/renter/listings' : renterBackHref;
   const editTripHref = queryString ? `/rentee/trip-details?${queryString}` : '/rentee/trip-details';
@@ -614,7 +631,7 @@ export function CarDetails() {
     }
   };
 
-  const onMessageOwner = () => {
+  const onMessageOwner = async () => {
     if (!car) return;
     const safeOwnerName = car.ownerName?.trim() || 'Roadeo Owner';
 
@@ -628,29 +645,55 @@ export function CarDetails() {
       return;
     }
 
-    const threadId = getOrCreateConversationId(car.ownerId, user.id, car.id);
-    const hasMessages = getConversationMessages(threadId).length > 0;
-
-    if (!hasMessages) {
-      const introMessage: Message = {
-        id: `msg_${Date.now()}`,
-        conversationId: threadId,
-        senderId: user.id,
-        senderName: user.name,
-        senderRole: 'rentee',
-        receiverId: car.ownerId,
-        receiverName: safeOwnerName,
-        content: bookingNote.trim() || buildOpeningMessage(car, fromDate, toDate),
-        carId: car.id,
-        read: false,
-        createdAt: new Date().toISOString(),
-      };
-
-      saveMessage(introMessage);
+    if (!messagingParticipantContext || !readBookingAuthToken()) {
+      toast.error('Sign in again to message this owner.');
+      return;
     }
 
-    navigate(buildInboxPath('rentee', threadId, { carId: car.id }));
-    toast.success(`Opening chat with ${ownerFirstName(safeOwnerName)}.`);
+    try {
+      const conversation = await getOrCreateConversation(
+        buildCreateConversationPayloadForCarOwner(car, user.id),
+      );
+      const threadResult = await fetchConversationMessages(conversation.id, {
+        limit: 1,
+        offset: 0,
+      });
+
+      if (threadResult.messages.length === 0) {
+        await sendConversationMessage(
+          buildSendConversationMessagePayloadForParticipant(
+            conversation.id,
+            messagingParticipantContext,
+            car.ownerId,
+            safeOwnerName,
+            bookingNote.trim() || buildOpeningMessage(car, fromDate, toDate),
+            {
+              carId: car.id,
+            },
+          ),
+        );
+      }
+
+      navigate(buildInboxPath('rentee', conversation.id, { carId: car.id }));
+      toast.success(`Opening chat with ${ownerFirstName(safeOwnerName)}.`);
+    } catch (error) {
+      if (error instanceof MessagingServiceError) {
+        if (error.status === 401) {
+          toast.error('Sign in again to message this owner.');
+          return;
+        }
+
+        if (error.status === 403) {
+          toast.error('You are not allowed to message this owner right now.');
+          return;
+        }
+
+        toast.error(error.message || 'Could not open this conversation right now.');
+        return;
+      }
+
+      toast.error('Could not open this conversation right now.');
+    }
   };
 
   const onRequestBooking = async () => {
@@ -816,7 +859,7 @@ export function CarDetails() {
       ? car.description
       : 'Owner-provided listing details will appear here.';
 
-  const onOpenOwnerInbox = () => {
+  const onOpenOwnerInbox = async () => {
     if (!car) return;
 
     if (!user) {
@@ -824,15 +867,33 @@ export function CarDetails() {
       return;
     }
 
-    const conversations = getConversations(user.id, 'renter');
-    const matchingConversation = conversations.find((conversation) => conversation.carId === car.id);
-
-    if (matchingConversation) {
-      navigate(buildInboxPath('renter', matchingConversation.id, { carId: car.id }));
+    if (!messagingParticipantContext || !readBookingAuthToken()) {
+      toast.error('Sign in again to open owner messages.');
       return;
     }
 
-    navigate(ownerInboxHref);
+    try {
+      const conversations = await fetchConversations({
+        participantContext: messagingParticipantContext,
+      });
+      const matchingConversation = conversations.find(
+        (conversation) => conversation.carId === car.id,
+      );
+
+      if (matchingConversation) {
+        navigate(buildInboxPath('renter', matchingConversation.id, { carId: car.id }));
+        return;
+      }
+
+      navigate(ownerInboxHref);
+    } catch (error) {
+      if (error instanceof MessagingServiceError && error.status === 401) {
+        toast.error('Sign in again to open owner messages.');
+        return;
+      }
+
+      toast.error('Could not open owner messages right now.');
+    }
   };
 
   const onToggleListingAvailability = () => {

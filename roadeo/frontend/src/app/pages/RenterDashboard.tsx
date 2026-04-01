@@ -43,9 +43,13 @@ import {
   readLegacyStoredOwnerBookings,
   rejectBookingRequest,
 } from '../services/bookingService';
+import {
+  fetchConversations,
+  type MessagingParticipantContext,
+} from '../services/messagingService';
 import { buildInboxPath } from '../services/messagingNavigation';
 import type { Booking, Car as CarType, Conversation } from '../types';
-import { getCars, getConversations, initializeMockData, saveCar } from '../utils/mockData';
+import { getCars, initializeMockData, saveCar } from '../utils/mockData';
 import { toast } from 'sonner';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -193,42 +197,60 @@ function readBookingAuthToken(): string | null {
   return null;
 }
 
-function getOwnerConversationSnapshot(userId?: string): {
-  conversations: Conversation[];
-  unreadCount: number;
-} {
-  if (!userId) {
-    return {
-      conversations: [],
-      unreadCount: 0,
-    };
-  }
-
-  const conversations = getConversations(userId, 'renter');
-  const unreadCount = conversations.reduce((sum, item) => sum + item.unreadCount, 0);
-  return { conversations, unreadCount };
-}
-
 export function RenterDashboard() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
   const { user, logout } = useAuth();
   const userId = user?.id;
   const userName = user?.name ?? '';
+  const participantContext = useMemo<MessagingParticipantContext | null>(() => {
+    if (!userId) {
+      return null;
+    }
+
+    return {
+      currentUserId: userId,
+      currentUserName: user?.name,
+      activeRole: 'renter',
+    };
+  }, [user?.name, userId]);
 
   const [isScrolled, setIsScrolled] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [cars, setCars] = useState<CarType[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
-  const [ownerConversations, setOwnerConversations] = useState<Conversation[]>(
-    () => getOwnerConversationSnapshot(userId).conversations
-  );
-  const [unreadCount, setUnreadCount] = useState(() => getOwnerConversationSnapshot(userId).unreadCount);
+  const [ownerConversations, setOwnerConversations] = useState<Conversation[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [mutatingBookingId, setMutatingBookingId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!user) navigate('/login');
   }, [navigate, user]);
+
+  const loadOwnerConversationSummaries = useCallback(async () => {
+    if (!participantContext) {
+      setOwnerConversations([]);
+      setUnreadCount(0);
+      return;
+    }
+
+    const authToken = readBookingAuthToken();
+    if (!authToken) {
+      setOwnerConversations([]);
+      setUnreadCount(0);
+      return;
+    }
+
+    try {
+      const conversations = await fetchConversations({ participantContext });
+      setOwnerConversations(conversations);
+      setUnreadCount(
+        conversations.reduce((sum, conversation) => sum + conversation.unreadCount, 0),
+      );
+    } catch {
+      // Keep the last successful summary snapshot on background fetch failures.
+    }
+  }, [participantContext]);
 
   useEffect(() => {
     if (!userId) {
@@ -269,27 +291,24 @@ export function RenterDashboard() {
   }, [userId]);
 
   useEffect(() => {
-    if (!userId) {
+    if (!participantContext) {
+      setOwnerConversations([]);
+      setUnreadCount(0);
       return;
     }
 
     const initialTimer = window.setTimeout(() => {
-      const snapshot = getOwnerConversationSnapshot(userId);
-      setOwnerConversations(snapshot.conversations);
-      setUnreadCount(snapshot.unreadCount);
+      void loadOwnerConversationSummaries();
     }, 0);
-    const intervalId = window.setInterval(updateUnread, 5000);
-    function updateUnread() {
-      const snapshot = getOwnerConversationSnapshot(userId);
-      setOwnerConversations(snapshot.conversations);
-      setUnreadCount(snapshot.unreadCount);
-    }
+    const intervalId = window.setInterval(() => {
+      void loadOwnerConversationSummaries();
+    }, 5000);
 
     return () => {
       window.clearTimeout(initialTimer);
       window.clearInterval(intervalId);
     };
-  }, [userId]);
+  }, [loadOwnerConversationSummaries, participantContext]);
 
   useEffect(() => {
     const onScroll = () => setIsScrolled(window.scrollY > 36);
