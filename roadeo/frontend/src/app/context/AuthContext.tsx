@@ -1,6 +1,13 @@
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { User, UserRole } from '../types';
 import { AuthContext, type AuthActionResult, type RegisterData } from './authShared';
+import {
+  AuthServiceError,
+  fetchCurrentUser,
+  loginWithBackend,
+  logoutFromBackendStorage,
+  registerWithBackend,
+} from '../services/authService';
 
 function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
@@ -19,34 +26,6 @@ function readStoredUser(): User | null {
   }
 }
 
-function readUsersFromStorage(): User[] {
-  const raw = localStorage.getItem('roadeo_users');
-  if (!raw) {
-    return [];
-  }
-
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as User[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeUsersToStorage(users: User[]): void {
-  localStorage.setItem('roadeo_users', JSON.stringify(users));
-}
-
-function fallbackUserForRole(role: UserRole, email: string): User {
-  return {
-    id: `temp_${role}_${Date.now()}`,
-    email: email || `${role}@roadeo.local`,
-    name: role === 'renter' ? 'Demo Owner' : 'Demo Driver',
-    role,
-    createdAt: new Date().toISOString(),
-  };
-}
-
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(() => readStoredUser());
 
@@ -54,62 +33,72 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(readStoredUser());
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        const currentUser = await fetchCurrentUser();
+        if (cancelled) return;
+        setUser(currentUser);
+        localStorage.setItem('roadeo_user', JSON.stringify(currentUser));
+      } catch (error) {
+        if (cancelled) return;
+
+        if (error instanceof AuthServiceError && error.status === 401) {
+          logoutFromBackendStorage();
+          localStorage.removeItem('roadeo_user');
+          setUser(null);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const login = async (
     email: string,
-    _password: string,
+    password: string,
     sessionRole?: UserRole
   ): Promise<AuthActionResult> => {
-    const normalizedEmail = normalizeEmail(email);
-    const users = readUsersFromStorage();
+    void sessionRole;
+    try {
+      const authenticatedUser = await loginWithBackend(normalizeEmail(email), password);
+      setUser(authenticatedUser);
+      localStorage.setItem('roadeo_user', JSON.stringify(authenticatedUser));
+      return { success: true };
+    } catch (error) {
+      if (error instanceof AuthServiceError) {
+        return { success: false, error: error.message };
+      }
 
-    const matchingUser =
-      (normalizedEmail ? users.find((candidate) => normalizeEmail(candidate.email) === normalizedEmail) : undefined) ||
-      (sessionRole ? users.find((candidate) => candidate.role === sessionRole) : undefined) ||
-      users[0];
-
-    let authenticatedUser: User;
-
-    if (matchingUser) {
-      authenticatedUser = sessionRole ? { ...matchingUser, role: sessionRole } : matchingUser;
-    } else {
-      authenticatedUser = fallbackUserForRole(sessionRole ?? 'rentee', normalizedEmail);
-      writeUsersToStorage([...users, authenticatedUser]);
+      return { success: false, error: 'Login failed' };
     }
-
-    setUser(authenticatedUser);
-    localStorage.setItem('roadeo_user', JSON.stringify(authenticatedUser));
-    return { success: true };
   };
 
   const register = async (data: RegisterData): Promise<AuthActionResult> => {
-    const users = readUsersFromStorage();
+    try {
+      await registerWithBackend({
+        ...data,
+        email: normalizeEmail(data.email),
+      });
+      setUser(null);
+      localStorage.removeItem('roadeo_user');
+      return { success: true };
+    } catch (error) {
+      if (error instanceof AuthServiceError) {
+        return { success: false, error: error.message };
+      }
 
-    // Check if user already exists
-    if (users.find(u => normalizeEmail(u.email) === normalizeEmail(data.email))) {
-      return { success: false, error: 'Email already registered' };
+      return { success: false, error: 'Registration failed' };
     }
-
-    const newUser: User = {
-      id: `user_${Date.now()}`,
-      email: data.email,
-      name: data.name,
-      role: data.role,
-      phone: data.phone,
-      createdAt: new Date().toISOString(),
-    };
-
-    users.push(newUser);
-    writeUsersToStorage(users);
-
-    // Registration should not auto-authenticate; user signs in explicitly.
-    setUser(null);
-    localStorage.removeItem('roadeo_user');
-
-    return { success: true };
   };
 
   const logout = () => {
     setUser(null);
+    logoutFromBackendStorage();
     localStorage.removeItem('roadeo_user');
   };
 

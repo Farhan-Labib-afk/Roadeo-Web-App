@@ -5,10 +5,47 @@ import { AuthProvider } from "../context/AuthContext";
 import type { Car, User } from "../types";
 import { NewListing } from "./NewListing";
 
-const { toastSuccess, toastError } = vi.hoisted(() => ({
-  toastSuccess: vi.fn(),
-  toastError: vi.fn(),
-}));
+const {
+  MockAuthServiceError,
+  fetchCurrentUserMock,
+  loginWithBackendMock,
+  registerWithBackendMock,
+  logoutFromBackendStorageMock,
+  fetchOwnerBookingsMock,
+  fetchConversationsMock,
+  fetchOwnerListingDetailMock,
+  createOwnerListingMock,
+  updateOwnerListingMock,
+  toastSuccess,
+  toastError,
+} = vi.hoisted(() => {
+  class MockAuthServiceError extends Error {
+    status: number;
+    code: string;
+
+    constructor(message: string, status: number, code: string) {
+      super(message);
+      this.name = "AuthServiceError";
+      this.status = status;
+      this.code = code;
+    }
+  }
+
+  return {
+    MockAuthServiceError,
+    fetchCurrentUserMock: vi.fn(),
+    loginWithBackendMock: vi.fn(),
+    registerWithBackendMock: vi.fn(),
+    logoutFromBackendStorageMock: vi.fn(),
+    fetchOwnerBookingsMock: vi.fn(),
+    fetchConversationsMock: vi.fn(),
+    fetchOwnerListingDetailMock: vi.fn(),
+    createOwnerListingMock: vi.fn(),
+    updateOwnerListingMock: vi.fn(),
+    toastSuccess: vi.fn(),
+    toastError: vi.fn(),
+  };
+});
 
 vi.mock("sonner", () => ({
   toast: {
@@ -16,6 +53,40 @@ vi.mock("sonner", () => ({
     error: toastError,
   },
 }));
+
+vi.mock("../services/authService", () => ({
+  AuthServiceError: MockAuthServiceError,
+  fetchCurrentUser: fetchCurrentUserMock,
+  loginWithBackend: loginWithBackendMock,
+  registerWithBackend: registerWithBackendMock,
+  logoutFromBackendStorage: logoutFromBackendStorageMock,
+}));
+
+vi.mock("../services/bookingService", async () => {
+  const actual = await vi.importActual("../services/bookingService");
+  return {
+    ...actual,
+    fetchOwnerBookings: fetchOwnerBookingsMock,
+  };
+});
+
+vi.mock("../services/messagingService", async () => {
+  const actual = await vi.importActual("../services/messagingService");
+  return {
+    ...actual,
+    fetchConversations: fetchConversationsMock,
+  };
+});
+
+vi.mock("../services/listingService", async () => {
+  const actual = await vi.importActual("../services/listingService");
+  return {
+    ...actual,
+    fetchOwnerListingDetail: fetchOwnerListingDetailMock,
+    createOwnerListing: createOwnerListingMock,
+    updateOwnerListing: updateOwnerListingMock,
+  };
+});
 
 function seedOwnerSession() {
   const owner: User = {
@@ -58,10 +129,12 @@ function seedOwnerSession() {
   };
 
   localStorage.setItem("roadeo_user", JSON.stringify(owner));
-  localStorage.setItem("roadeo_users", JSON.stringify([owner]));
-  localStorage.setItem("roadeo_cars", JSON.stringify([ownedCar]));
-  localStorage.setItem("roadeo_bookings", JSON.stringify([]));
-  localStorage.setItem("roadeo_messages", JSON.stringify([]));
+  localStorage.setItem("roadeo_auth_token", "owner-new-listing-token");
+
+  fetchCurrentUserMock.mockResolvedValue(owner);
+  fetchOwnerBookingsMock.mockResolvedValue([]);
+  fetchConversationsMock.mockResolvedValue([]);
+  fetchOwnerListingDetailMock.mockResolvedValue(ownedCar);
 }
 
 function renderEditListingPage() {
@@ -83,9 +156,25 @@ function renderEditListingPage() {
 
 describe("NewListing", () => {
   beforeEach(() => {
+    fetchCurrentUserMock.mockReset();
+    loginWithBackendMock.mockReset();
+    registerWithBackendMock.mockReset();
+    logoutFromBackendStorageMock.mockReset();
+    fetchOwnerBookingsMock.mockReset();
+    fetchConversationsMock.mockReset();
+    fetchOwnerListingDetailMock.mockReset();
+    createOwnerListingMock.mockReset();
+    updateOwnerListingMock.mockReset();
     toastSuccess.mockClear();
     toastError.mockClear();
     localStorage.clear();
+    sessionStorage.clear();
+
+    fetchCurrentUserMock.mockRejectedValue(
+      new MockAuthServiceError("Missing authentication token", 401, "TOKEN_MISSING"),
+    );
+    fetchOwnerBookingsMock.mockResolvedValue([]);
+    fetchConversationsMock.mockResolvedValue([]);
   });
 
   it("prefills the form from an existing owner listing in edit mode", async () => {

@@ -34,13 +34,14 @@ import {
 import { Calendar } from '../components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover';
 import { useAuth } from '../context/authShared';
-import { fetchRenteeBookings, readLegacyStoredRenteeBookings } from '../services/bookingService';
+import { fetchRenteeBookings } from '../services/bookingService';
 import {
   fetchConversations,
   type MessagingParticipantContext,
 } from '../services/messagingService';
-import { getCars, initializeMockData } from '../utils/mockData';
-import type { Car as CarType } from '../types';
+import { buildInboxPath } from '../services/messagingNavigation';
+import { fetchCarInventory, type InventoryItem } from '../services/carInventoryService';
+import { readAuthToken } from '../services/authStorage';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -67,39 +68,6 @@ type HowStep = {
 const NOISE_TEXTURE = `url("data:image/svg+xml,${encodeURIComponent(
   "<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/></filter><rect width='180' height='180' filter='url(%23n)'/></svg>"
 )}")`;
-
-const FALLBACK_CARS: FeaturedCar[] = [
-  {
-    id: 'fallback_1',
-    title: 'Toyota Camry 2022',
-    imageUrl:
-      'https://images.unsplash.com/photo-1621007947382-bb3c3994e3fb?auto=format&fit=crop&w=1200&q=80',
-    location: 'Downtown, San Francisco',
-    pricePerDay: 45,
-    rating: 4.8,
-    badges: ['200 km/day included', 'Within province', 'Driver available'],
-  },
-  {
-    id: 'fallback_2',
-    title: 'Honda CR-V 2023',
-    imageUrl:
-      'https://images.unsplash.com/photo-1645099383164-319a0925f8bc?q=80&w=1170&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D',
-    location: 'Marina District, San Francisco',
-    pricePerDay: 65,
-    rating: 4.7,
-    badges: ['200 km/day included', 'City + province', 'Self-drive ready'],
-  },
-  {
-    id: 'fallback_3',
-    title: 'Tesla Model 3 2024',
-    imageUrl:
-      'https://images.unsplash.com/photo-1560958089-b8a1929cea89?q=80&w=1171&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D',
-    location: 'SoMa, San Francisco',
-    pricePerDay: 85,
-    rating: 4.9,
-    badges: ['220 km/day included', 'Within province', 'Driver available'],
-  },
-];
 
 const HOW_STEPS: HowStep[] = [
   {
@@ -131,38 +99,15 @@ const HOW_STEPS: HowStep[] = [
     icon: KeyRound,
   },
 ];
-const BOOKING_AUTH_TOKEN_STORAGE_KEYS = ['roadeo_auth_token', 'roadeo_token'] as const;
-
-function hashFromId(id: string): number {
-  let hash = 0;
-  for (let i = 0; i < id.length; i += 1) {
-    hash = (hash * 31 + id.charCodeAt(i)) % 100000;
-  }
-  return Math.abs(hash);
-}
-
-function ratingFromId(id: string): number {
-  const hash = hashFromId(id);
-  return Number((4.6 + (hash % 4) * 0.1).toFixed(1));
-}
-
-function badgesFromCar(car: CarType): string[] {
-  const hash = hashFromId(car.id);
-  const kmCap = 180 + (hash % 5) * 20;
-  const zone = hash % 3 === 0 ? 'City only' : 'Within province';
-  const driver = hash % 2 === 0 ? 'Driver available' : 'Self-drive ready';
-  return [`${kmCap} km/day included`, zone, driver];
-}
-
-function toFeaturedCar(car: CarType): FeaturedCar {
+function toFeaturedCarFromInventory(item: InventoryItem): FeaturedCar {
   return {
-    id: car.id,
-    title: `${car.make} ${car.model} ${car.year}`,
-    imageUrl: car.imageUrl,
-    location: car.location || car.city,
-    pricePerDay: car.pricePerDay,
-    rating: ratingFromId(car.id),
-    badges: badgesFromCar(car),
+    id: item.id,
+    title: item.title,
+    imageUrl: item.imageUrl,
+    location: item.location,
+    pricePerDay: item.car.pricePerDay,
+    rating: item.rating,
+    badges: item.badges,
   };
 }
 
@@ -215,28 +160,6 @@ function formatTripWindow(startDate: string, endDate: string): string {
   return `${fmt.format(start)} - ${fmt.format(end)}`;
 }
 
-function getFeaturedCarsSnapshot(): FeaturedCar[] {
-  const availableCars = getCars().filter((car) => car.available);
-  return availableCars.length ? availableCars.map(toFeaturedCar) : FALLBACK_CARS;
-}
-
-function getTripStatusSnapshot(userId?: string): {
-  pendingCount: number;
-  approvedCount: number;
-  nextRideCopy: string;
-} {
-  if (!userId) {
-    return {
-      pendingCount: 0,
-      approvedCount: 0,
-      nextRideCopy: 'No approved ride yet',
-    };
-  }
-
-  const userBookings = readLegacyStoredRenteeBookings(userId);
-  return buildTripStatusSnapshot(userBookings);
-}
-
 function buildTripStatusSnapshot(bookings: Array<{ status: string; startDate: string; endDate: string }>): {
   pendingCount: number;
   approvedCount: number;
@@ -254,18 +177,6 @@ function buildTripStatusSnapshot(bookings: Array<{ status: string; startDate: st
       ? `Next pickup ${formatTripWindow(approvedBookings[0].startDate, approvedBookings[0].endDate)}`
       : 'No approved ride yet',
   };
-}
-
-function readBookingAuthToken(): string | null {
-  for (const key of BOOKING_AUTH_TOKEN_STORAGE_KEYS) {
-    const localValue = localStorage.getItem(key);
-    if (localValue) return localValue;
-
-    const sessionValue = sessionStorage.getItem(key);
-    if (sessionValue) return sessionValue;
-  }
-
-  return null;
 }
 
 export function RenteeDashboard() {
@@ -294,43 +205,54 @@ export function RenteeDashboard() {
   const [isFromPickerOpen, setIsFromPickerOpen] = useState(false);
   const [isToPickerOpen, setIsToPickerOpen] = useState(false);
 
-  const [featuredCars, setFeaturedCars] = useState<FeaturedCar[]>(() => getFeaturedCarsSnapshot());
+  const [featuredCars, setFeaturedCars] = useState<FeaturedCar[]>([]);
   const [featuredLoading, setFeaturedLoading] = useState(true);
   const featuredCarouselRef = useRef<HTMLDivElement | null>(null);
   const [canScrollPrev, setCanScrollPrev] = useState(false);
   const [canScrollNext, setCanScrollNext] = useState(false);
 
-  const [pendingCount, setPendingCount] = useState(() => getTripStatusSnapshot(userId).pendingCount);
-  const [approvedCount, setApprovedCount] = useState(() => getTripStatusSnapshot(userId).approvedCount);
-  const [nextRideCopy, setNextRideCopy] = useState(() => getTripStatusSnapshot(userId).nextRideCopy);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [approvedCount, setApprovedCount] = useState(0);
+  const [nextRideCopy, setNextRideCopy] = useState('No approved ride yet');
   const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
-    initializeMockData();
-    const featuredSnapshot = getFeaturedCarsSnapshot();
+    if (!userId) return;
+
     let cancelled = false;
     const resetTimer = window.setTimeout(() => setFeaturedLoading(true), 0);
     const loadingTimer = window.setTimeout(() => {
       void (async () => {
-        const fallbackTripStatusSnapshot = getTripStatusSnapshot(userId);
-
-        let tripStatusSnapshot = fallbackTripStatusSnapshot;
-
-        try {
-          const backendBookings = await fetchRenteeBookings();
-          tripStatusSnapshot = buildTripStatusSnapshot(backendBookings);
-        } catch {
-          // Ticket 9 auth migration is not complete yet, so keep a local fallback
-          // until rentee auth/session is fully backend-backed.
-          tripStatusSnapshot = fallbackTripStatusSnapshot;
-        }
+        const [inventoryResult, bookingsResult] = await Promise.allSettled([
+          fetchCarInventory({
+            driverMode: 'without',
+            sort: 'recommended',
+            carType: 'all',
+          }),
+          fetchRenteeBookings(),
+        ]);
 
         if (cancelled) return;
 
-        setFeaturedCars(featuredSnapshot);
-        setPendingCount(tripStatusSnapshot.pendingCount);
-        setApprovedCount(tripStatusSnapshot.approvedCount);
-        setNextRideCopy(tripStatusSnapshot.nextRideCopy);
+        if (inventoryResult.status === 'fulfilled') {
+          setFeaturedCars(
+            inventoryResult.value.compatible.slice(0, 8).map(toFeaturedCarFromInventory)
+          );
+        } else {
+          setFeaturedCars([]);
+        }
+
+        if (bookingsResult.status === 'fulfilled') {
+          const tripStatusSnapshot = buildTripStatusSnapshot(bookingsResult.value);
+          setPendingCount(tripStatusSnapshot.pendingCount);
+          setApprovedCount(tripStatusSnapshot.approvedCount);
+          setNextRideCopy(tripStatusSnapshot.nextRideCopy);
+        } else {
+          setPendingCount(0);
+          setApprovedCount(0);
+          setNextRideCopy('No approved ride yet');
+        }
+
         setFeaturedLoading(false);
       })();
     }, 420);
@@ -348,7 +270,7 @@ export function RenteeDashboard() {
       return;
     }
 
-    if (!readBookingAuthToken()) {
+    if (!readAuthToken()) {
       Promise.resolve().then(() => setUnreadCount(0));
       return;
     }
@@ -483,6 +405,7 @@ export function RenteeDashboard() {
 
   const greeting = useMemo(() => greetingForTime(new Date()), []);
   const displayName = userName ? userName.split(' ')[0] : 'Traveler';
+  const renteeInboxHref = buildInboxPath('rentee');
   const initials = userName
     ? userName
         .split(' ')
@@ -584,7 +507,7 @@ export function RenteeDashboard() {
             <div className="flex items-center gap-2">
               
               <Link
-                to="/rentee/inbox"
+                to={renteeInboxHref}
                 className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-current/25 bg-white/10 px-4 text-sm font-medium transition hover:scale-[1.03]"
                 aria-label="Messages"
               >
@@ -617,7 +540,7 @@ export function RenteeDashboard() {
                   {unreadCount > 0 && (
                     <DropdownMenuItem
                       className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium text-[#121417] focus:bg-[#D85C2F]/14 focus:text-[#121417]"
-                      onSelect={() => navigate('/rentee/inbox')}
+                      onSelect={() => navigate(renteeInboxHref)}
                     >
                       {unreadCount} unread message{unreadCount > 1 ? 's' : ''}
                     </DropdownMenuItem>

@@ -19,6 +19,7 @@ import {
 import { gsap } from 'gsap';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../context/authShared';
+import { fetchRenteeBookings } from '../services/bookingService';
 import type { CargoPreset } from '../types';
 import { CARGO_CONFIDENCE_TEXT, CARGO_PRESET_OPTIONS, cargoPresetLabel } from '../utils/cargoFit';
 import {
@@ -56,7 +57,8 @@ import {
   fetchConversations,
   type MessagingParticipantContext,
 } from '../services/messagingService';
-import { getBookings, initializeMockData } from '../utils/mockData';
+import { buildInboxPath } from '../services/messagingNavigation';
+import { readAuthToken } from '../services/authStorage';
 
 type FilterSection =
   | 'pickup'
@@ -116,8 +118,6 @@ const CAR_TYPE_OPTIONS: Array<{ value: CarTypeFilter; label: string }> = [
   { value: 'suv', label: 'SUV' },
   { value: 'luxury', label: 'Luxury' },
 ];
-const BOOKING_AUTH_TOKEN_STORAGE_KEYS = ['roadeo_auth_token', 'roadeo_token'] as const;
-
 function parsePositiveInt(value: string | null): number | undefined {
   if (!value) return undefined;
   const parsed = Number.parseInt(value, 10);
@@ -246,18 +246,6 @@ function baseState(): URLFilterState {
   };
 }
 
-function readBookingAuthToken(): string | null {
-  for (const key of BOOKING_AUTH_TOKEN_STORAGE_KEYS) {
-    const localValue = localStorage.getItem(key);
-    if (localValue) return localValue;
-
-    const sessionValue = sessionStorage.getItem(key);
-    if (sessionValue) return sessionValue;
-  }
-
-  return null;
-}
-
 export function CarSearch() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
@@ -298,7 +286,6 @@ export function CarSearch() {
   const [visibleCount, setVisibleCount] = useState(9);
   const [showIncompatible, setShowIncompatible] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [, setLocalFallbackVersion] = useState(0);
 
   const commitFilters = useCallback(
     (next: URLFilterState) => {
@@ -314,21 +301,12 @@ export function CarSearch() {
   }, [navigate, user]);
 
   useEffect(() => {
-    const timerId = window.setTimeout(() => {
-      initializeMockData();
-      setLocalFallbackVersion((current) => current + 1);
-    }, 0);
-
-    return () => window.clearTimeout(timerId);
-  }, []);
-
-  useEffect(() => {
     if (!participantContext) {
       Promise.resolve().then(() => setUnreadCount(0));
       return;
     }
 
-    if (!readBookingAuthToken()) {
+    if (!readAuthToken()) {
       Promise.resolve().then(() => setUnreadCount(0));
       return;
     }
@@ -357,18 +335,25 @@ export function CarSearch() {
     };
   }, [participantContext]);
 
-  const renterNotificationMeta = (() => {
-    if (!user) return { pendingCount: 0, upcomingCount: 0 };
-    const today = new Date();
-    const bookings = getBookings().filter((booking) => booking.renteeId === user.id);
-    const pendingCount = bookings.filter((booking) => booking.status === 'pending').length;
-    const upcomingCount = bookings.filter((booking) => {
-      if (booking.status !== 'approved') return false;
-      const end = new Date(booking.endDate);
-      return !Number.isNaN(end.getTime()) && end.getTime() >= today.getTime();
-    }).length;
-    return { pendingCount, upcomingCount };
-  })();
+  const bookingsNotificationQuery = useQuery({
+    queryKey: ['rentee_search_notifications', user?.id || 'guest'],
+    queryFn: () => fetchRenteeBookings(),
+    enabled: !!user && !!readAuthToken(),
+  });
+
+  const renterNotificationMeta = useMemo(() => {
+    const bookings = bookingsNotificationQuery.data ?? [];
+    const now = new Date();
+
+    return {
+      pendingCount: bookings.filter((booking) => booking.status === 'pending').length,
+      upcomingCount: bookings.filter((booking) => {
+        if (booking.status !== 'approved') return false;
+        const end = new Date(booking.endDate);
+        return !Number.isNaN(end.getTime()) && end.getTime() >= now.getTime();
+      }).length,
+    };
+  }, [bookingsNotificationQuery.data]);
 
   useEffect(() => {
     const onScroll = () => setIsScrolled(window.scrollY > 24);
@@ -429,6 +414,7 @@ export function CarSearch() {
   const hasMore = visibleCount < compatibleCars.length;
   const countVisible = showIncompatible ? compatibleCars.length + incompatibleCars.length : compatibleCars.length;
   const detailsQuery = queryString;
+  const renteeInboxHref = buildInboxPath('rentee');
 
   useEffect(() => {
     if (inventoryQuery.isLoading) return;
@@ -669,7 +655,7 @@ export function CarSearch() {
               </Link>
 
               <Link
-                to="/rentee/inbox"
+                to={renteeInboxHref}
                 className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-current/25 bg-white/70 px-4 text-sm font-medium transition hover:scale-[1.03]"
                 aria-label="Messages"
               >
@@ -702,7 +688,7 @@ export function CarSearch() {
                   {unreadCount > 0 && (
                     <DropdownMenuItem
                       className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium text-[#121417] focus:bg-[#D85C2F]/14 focus:text-[#121417]"
-                      onSelect={() => navigate('/rentee/inbox')}
+                      onSelect={() => navigate(renteeInboxHref)}
                     >
                       {unreadCount} unread message{unreadCount > 1 ? 's' : ''}
                     </DropdownMenuItem>

@@ -8,11 +8,31 @@ import type { Booking, User } from "../types";
 import { RenteeTrips } from "./RenteeTrips";
 
 const {
+  MockAuthServiceError,
+  fetchCurrentUserMock,
+  loginWithBackendMock,
+  registerWithBackendMock,
+  logoutFromBackendStorageMock,
   fetchRenteeBookingsMock,
   fetchConversationsMock,
   getOrCreateConversationMock,
   toastError,
 } = vi.hoisted(() => ({
+  MockAuthServiceError: class MockAuthServiceError extends Error {
+    status: number;
+    code: string;
+
+    constructor(message: string, status: number, code: string) {
+      super(message);
+      this.name = "AuthServiceError";
+      this.status = status;
+      this.code = code;
+    }
+  },
+  fetchCurrentUserMock: vi.fn(),
+  loginWithBackendMock: vi.fn(),
+  registerWithBackendMock: vi.fn(),
+  logoutFromBackendStorageMock: vi.fn(),
   fetchRenteeBookingsMock: vi.fn(),
   fetchConversationsMock: vi.fn(),
   getOrCreateConversationMock: vi.fn(),
@@ -34,6 +54,14 @@ vi.mock("sonner", () => ({
     error: toastError,
     success: vi.fn(),
   },
+}));
+
+vi.mock("../services/authService", () => ({
+  AuthServiceError: MockAuthServiceError,
+  fetchCurrentUser: fetchCurrentUserMock,
+  loginWithBackend: loginWithBackendMock,
+  registerWithBackend: registerWithBackendMock,
+  logoutFromBackendStorage: logoutFromBackendStorageMock,
 }));
 
 vi.mock("../services/bookingService", async () => {
@@ -63,8 +91,7 @@ function seedRenteeTripsSession(): void {
   };
 
   localStorage.setItem("roadeo_user", JSON.stringify(user));
-  localStorage.setItem("roadeo_users", JSON.stringify([user]));
-  localStorage.setItem("roadeo_messages", JSON.stringify([]));
+  fetchCurrentUserMock.mockResolvedValue(user);
 }
 
 function seedBackendAuthToken(): void {
@@ -148,12 +175,19 @@ function renderRenteeTripsPage() {
 
 describe("RenteeTrips", () => {
   beforeEach(() => {
+    fetchCurrentUserMock.mockReset();
+    loginWithBackendMock.mockReset();
+    registerWithBackendMock.mockReset();
+    logoutFromBackendStorageMock.mockReset();
     fetchRenteeBookingsMock.mockReset();
     fetchConversationsMock.mockReset();
     getOrCreateConversationMock.mockReset();
     toastError.mockClear();
     localStorage.clear();
     sessionStorage.clear();
+    fetchCurrentUserMock.mockRejectedValue(
+      new MockAuthServiceError("Missing authentication token", 401, "TOKEN_MISSING"),
+    );
     fetchConversationsMock.mockResolvedValue([]);
     getOrCreateConversationMock.mockResolvedValue({
       id: "conversation_rentee_trips",

@@ -106,7 +106,7 @@ export async function getInventoryCarById(carId: string) {
 /**
  * Create a new car listing. Only renters (car owners) can create listings.
  */
-export async function createCar(ownerId: string, ownerName: string, data: {
+export async function createCar(ownerId: string, data: {
   make: string;
   model: string;
   year: number;
@@ -127,12 +127,21 @@ export async function createCar(ownerId: string, ownerName: string, data: {
   description: string;
   features?: string[];
 }) {
+  const ownerResult = await db.select({ name: users.name })
+    .from(users)
+    .where(eq(users.id, ownerId))
+    .limit(1);
+
+  if (ownerResult.length === 0) {
+    throw new AppError(404, 'NOT_FOUND', 'Owner account not found');
+  }
+
   const carId = `car_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
   const result = await db.insert(cars).values({
     id: carId,
     ownerId,
-    ownerNameSnapshot: ownerName,
+    ownerNameSnapshot: ownerResult[0].name,
     make: data.make,
     model: data.model,
     year: data.year,
