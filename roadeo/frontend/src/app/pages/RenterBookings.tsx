@@ -42,12 +42,17 @@ import {
   readLegacyStoredOwnerBookings,
   rejectBookingRequest,
 } from '../services/bookingService';
+import {
+  buildCreateConversationPayloadForBooking,
+  fetchConversations,
+  getOrCreateConversation,
+  MessagingServiceError,
+  type MessagingParticipantContext,
+} from '../services/messagingService';
 import { buildInboxPath } from '../services/messagingNavigation';
 import type { Booking, Car as CarType, Conversation } from '../types';
 import {
   getCars,
-  getConversations,
-  getOrCreateConversationId,
   initializeMockData,
 } from '../utils/mockData';
 import { toast } from 'sonner';
@@ -185,6 +190,17 @@ export function RenterBookings() {
 
   const navigate = useNavigate();
   const { user, logout } = useAuth();
+  const participantContext = useMemo<MessagingParticipantContext | null>(() => {
+    if (!user) {
+      return null;
+    }
+
+    return {
+      currentUserId: user.id,
+      currentUserName: user.name,
+      activeRole: 'renter',
+    };
+  }, [user]);
 
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [cars, setCars] = useState<CarType[]>([]);
@@ -213,6 +229,26 @@ export function RenterBookings() {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
+  const loadOwnerConversationSummaries = useCallback(async () => {
+    if (!participantContext) {
+      setOwnerConversations([]);
+      return;
+    }
+
+    const authToken = readBookingAuthToken();
+    if (!authToken) {
+      setOwnerConversations([]);
+      return;
+    }
+
+    try {
+      const conversations = await fetchConversations({ participantContext });
+      setOwnerConversations(conversations);
+    } catch {
+      // Keep the last successful summary snapshot on background fetch failures.
+    }
+  }, [participantContext]);
+
   const loadOwnerBookings = useCallback(
     async (showSkeleton: boolean) => {
       if (!user) return;
@@ -227,7 +263,6 @@ export function RenterBookings() {
 
       try {
         initializeMockData();
-        const conversations = getConversations(user.id, 'renter');
         const fallbackCars = getCars();
         const fallbackBookings = readFallbackOwnerBookings(user.id);
         const authToken = readBookingAuthToken();
@@ -248,7 +283,6 @@ export function RenterBookings() {
 
         setCars(fallbackCars);
         setBookings(resolvedBookings);
-        setOwnerConversations(conversations);
 
         if (showSkeleton) {
           loadingTimerRef.current = window.setTimeout(() => {
@@ -271,14 +305,18 @@ export function RenterBookings() {
     const initialLoadId = window.setTimeout(() => {
       void loadOwnerBookings(true);
     }, 0);
+    const initialConversationsLoadId = window.setTimeout(() => {
+      void loadOwnerConversationSummaries();
+    }, 0);
     const intervalId = window.setInterval(() => {
-      setOwnerConversations(getConversations(user.id, 'renter'));
+      void loadOwnerConversationSummaries();
     }, 5000);
     return () => {
       window.clearTimeout(initialLoadId);
+      window.clearTimeout(initialConversationsLoadId);
       window.clearInterval(intervalId);
     };
-  }, [loadOwnerBookings, user]);
+  }, [loadOwnerBookings, loadOwnerConversationSummaries, user]);
 
   useEffect(() => {
     return () => {
@@ -563,13 +601,41 @@ export function RenterBookings() {
   };
 
   const handleMessageRentee = (booking: Booking) => {
-    const conversationId = getOrCreateConversationId(
-      booking.ownerId,
-      booking.renteeId,
-      booking.carId
-    );
+    if (!user) {
+      navigate('/login?mode=list');
+      return;
+    }
 
-    navigate(buildInboxPath('renter', conversationId, { carId: booking.carId }));
+    if (!participantContext || !readBookingAuthToken()) {
+      toast.error('Sign in again to message this rentee.');
+      return;
+    }
+
+    void (async () => {
+      try {
+        const conversation = await getOrCreateConversation(
+          buildCreateConversationPayloadForBooking(booking)
+        );
+        navigate(buildInboxPath('renter', conversation.id, { carId: booking.carId }));
+      } catch (error) {
+        if (error instanceof MessagingServiceError) {
+          if (error.status === 401) {
+            toast.error('Sign in again to message this rentee.');
+            return;
+          }
+
+          if (error.status === 403) {
+            toast.error('You are not allowed to message this rentee right now.');
+            return;
+          }
+
+          toast.error(error.message || 'Could not open this conversation right now.');
+          return;
+        }
+
+        toast.error('Could not open this conversation right now.');
+      }
+    })();
   };
 
   const handleLogout = () => {

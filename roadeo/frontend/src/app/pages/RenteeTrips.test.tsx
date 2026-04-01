@@ -1,13 +1,22 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { RouterProvider, createMemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "../context/AuthContext";
 import type { Booking, User } from "../types";
 import { RenteeTrips } from "./RenteeTrips";
 
-const { fetchRenteeBookingsMock } = vi.hoisted(() => ({
+const {
+  fetchRenteeBookingsMock,
+  fetchConversationsMock,
+  getOrCreateConversationMock,
+  toastError,
+} = vi.hoisted(() => ({
   fetchRenteeBookingsMock: vi.fn(),
+  fetchConversationsMock: vi.fn(),
+  getOrCreateConversationMock: vi.fn(),
+  toastError: vi.fn(),
 }));
 
 vi.mock("gsap", () => ({
@@ -20,11 +29,27 @@ vi.mock("gsap", () => ({
   },
 }));
 
+vi.mock("sonner", () => ({
+  toast: {
+    error: toastError,
+    success: vi.fn(),
+  },
+}));
+
 vi.mock("../services/bookingService", async () => {
   const actual = await vi.importActual("../services/bookingService");
   return {
     ...actual,
     fetchRenteeBookings: fetchRenteeBookingsMock,
+  };
+});
+
+vi.mock("../services/messagingService", async () => {
+  const actual = await vi.importActual("../services/messagingService");
+  return {
+    ...actual,
+    fetchConversations: fetchConversationsMock,
+    getOrCreateConversation: getOrCreateConversationMock,
   };
 });
 
@@ -40,6 +65,10 @@ function seedRenteeTripsSession(): void {
   localStorage.setItem("roadeo_user", JSON.stringify(user));
   localStorage.setItem("roadeo_users", JSON.stringify([user]));
   localStorage.setItem("roadeo_messages", JSON.stringify([]));
+}
+
+function seedBackendAuthToken(): void {
+  localStorage.setItem("roadeo_auth_token", "rentee-trips-token");
 }
 
 function buildBooking(overrides: Partial<Booking>): Booking {
@@ -101,7 +130,8 @@ function renderRenteeTripsPage() {
     [
       { path: "/rentee/trips", element: <RenteeTrips /> },
       { path: "/rentee/car/:id", element: <div>Car detail</div> },
-      { path: "/rentee/inbox", element: <div>Inbox</div> },
+      { path: "/rentee/messages", element: <div>Inbox</div> },
+      { path: "/rentee/messages/:threadId", element: <div>Rentee thread</div> },
       { path: "/login", element: <div>Login</div> },
     ],
     { initialEntries: ["/rentee/trips?tab=upcoming"] },
@@ -119,8 +149,25 @@ function renderRenteeTripsPage() {
 describe("RenteeTrips", () => {
   beforeEach(() => {
     fetchRenteeBookingsMock.mockReset();
+    fetchConversationsMock.mockReset();
+    getOrCreateConversationMock.mockReset();
+    toastError.mockClear();
     localStorage.clear();
     sessionStorage.clear();
+    fetchConversationsMock.mockResolvedValue([]);
+    getOrCreateConversationMock.mockResolvedValue({
+      id: "conversation_rentee_trips",
+      participants: {
+        renterId: "owner_upcoming_trip",
+        renterName: "Upcoming Owner",
+        renteeId: "rentee_trips_test",
+        renteeName: "Rentee Trips Test",
+      },
+      carId: "car_upcoming_trip",
+      carInfo: "Honda Civic 2024",
+      unreadCount: 2,
+      updatedAt: "2026-03-24T09:00:00Z",
+    });
   });
 
   it("renders backend upcoming trips while keeping tab selection unchanged", async () => {
@@ -202,5 +249,89 @@ describe("RenteeTrips", () => {
       screen.queryByRole("heading", { name: "2023 Toyota Corolla" }),
     ).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Upcoming\s*\(1\)/i })).toBeInTheDocument();
+  });
+
+  it("derives unread counts from backend conversations and opens canonical rentee threads", async () => {
+    const user = userEvent.setup();
+    seedRenteeTripsSession();
+    seedBackendAuthToken();
+
+    fetchRenteeBookingsMock.mockResolvedValue([
+      buildBooking({
+        id: "booking_upcoming_trip",
+        status: "approved",
+        carId: "car_upcoming_trip",
+        ownerId: "owner_upcoming_trip",
+        startDate: "2026-04-20T09:00:00Z",
+        endDate: "2026-04-22T18:00:00Z",
+        car: {
+          id: "car_upcoming_trip",
+          ownerId: "owner_upcoming_trip",
+          ownerName: "Upcoming Owner",
+          make: "Honda",
+          model: "Civic",
+          year: 2024,
+          imageUrl: "https://example.com/upcoming.jpg",
+          imageUrls: ["https://example.com/upcoming.jpg"],
+          pricePerDay: 72,
+          location: "Downtown Calgary",
+          city: "Calgary",
+          transmission: "automatic",
+          fuelType: "hybrid",
+          seats: 5,
+          driverOption: "both",
+          cargoVolumeL: 520,
+          trunkDepthCm: 102,
+          trunkWidthCm: 118,
+          trunkHeightCm: 58,
+          seatsFoldFlat: true,
+          description: "Upcoming trip car",
+          available: true,
+          features: ["Apple CarPlay"],
+          createdAt: "2026-03-01T08:00:00Z",
+        },
+      }),
+    ]);
+
+    fetchConversationsMock.mockResolvedValue([
+      {
+        id: "conversation_rentee_trips",
+        participants: {
+          renterId: "owner_upcoming_trip",
+          renterName: "Upcoming Owner",
+          renteeId: "rentee_trips_test",
+          renteeName: "Rentee Trips Test",
+        },
+        carId: "car_upcoming_trip",
+        carInfo: "Honda Civic 2024",
+        unreadCount: 2,
+        updatedAt: "2026-03-24T09:00:00Z",
+      },
+    ]);
+
+    renderRenteeTripsPage();
+
+    expect(
+      await screen.findByRole("heading", { name: "2024 Honda Civic" }),
+    ).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(fetchConversationsMock).toHaveBeenCalled();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Notifications" }));
+    expect(await screen.findByText("2 unread messages")).toBeInTheDocument();
+
+    await user.click(screen.getAllByRole("button", { name: /Message Owner/i })[0]);
+
+    await waitFor(() => {
+      expect(getOrCreateConversationMock).toHaveBeenCalledWith({
+        carId: "car_upcoming_trip",
+        renterId: "owner_upcoming_trip",
+        renteeId: "rentee_trips_test",
+      });
+    });
+
+    expect(await screen.findByText("Rentee thread")).toBeInTheDocument();
   });
 });
