@@ -35,7 +35,11 @@ import { Calendar } from '../components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover';
 import { useAuth } from '../context/authShared';
 import { fetchRenteeBookings, readLegacyStoredRenteeBookings } from '../services/bookingService';
-import { getCars, getConversations } from '../utils/mockData';
+import {
+  fetchConversations,
+  type MessagingParticipantContext,
+} from '../services/messagingService';
+import { getCars } from '../utils/mockData';
 import type { Car as CarType } from '../types';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -127,6 +131,7 @@ const HOW_STEPS: HowStep[] = [
     icon: KeyRound,
   },
 ];
+const BOOKING_AUTH_TOKEN_STORAGE_KEYS = ['roadeo_auth_token', 'roadeo_token'] as const;
 
 function hashFromId(id: string): number {
   let hash = 0;
@@ -251,13 +256,16 @@ function buildTripStatusSnapshot(bookings: Array<{ status: string; startDate: st
   };
 }
 
-function getUnreadMessageCount(userId?: string): number {
-  if (!userId) {
-    return 0;
+function readBookingAuthToken(): string | null {
+  for (const key of BOOKING_AUTH_TOKEN_STORAGE_KEYS) {
+    const localValue = localStorage.getItem(key);
+    if (localValue) return localValue;
+
+    const sessionValue = sessionStorage.getItem(key);
+    if (sessionValue) return sessionValue;
   }
 
-  const conversations = getConversations(userId, 'rentee');
-  return conversations.reduce((sum, conversation) => sum + conversation.unreadCount, 0);
+  return null;
 }
 
 export function RenteeDashboard() {
@@ -266,6 +274,17 @@ export function RenteeDashboard() {
   const { user, logout } = useAuth();
   const userId = user?.id;
   const userName = user?.name ?? '';
+  const participantContext = useMemo<MessagingParticipantContext | null>(() => {
+    if (!user) {
+      return null;
+    }
+
+    return {
+      currentUserId: user.id,
+      currentUserName: user.name,
+      activeRole: 'rentee',
+    };
+  }, [user]);
 
   const [isScrolled, setIsScrolled] = useState(false);
   const [searchCity, setSearchCity] = useState('Calgary');
@@ -284,7 +303,7 @@ export function RenteeDashboard() {
   const [pendingCount, setPendingCount] = useState(() => getTripStatusSnapshot(userId).pendingCount);
   const [approvedCount, setApprovedCount] = useState(() => getTripStatusSnapshot(userId).approvedCount);
   const [nextRideCopy, setNextRideCopy] = useState(() => getTripStatusSnapshot(userId).nextRideCopy);
-  const [unreadCount, setUnreadCount] = useState(() => getUnreadMessageCount(userId));
+  const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
     const featuredSnapshot = getFeaturedCarsSnapshot();
@@ -323,23 +342,43 @@ export function RenteeDashboard() {
   }, [userId]);
 
   useEffect(() => {
-    if (!userId) {
+    if (!participantContext) {
+      Promise.resolve().then(() => setUnreadCount(0));
       return;
     }
 
-    const initialTimer = window.setTimeout(() => {
-      setUnreadCount(getUnreadMessageCount(userId));
-    }, 0);
-    const intervalId = window.setInterval(updateUnread, 5000);
-    function updateUnread() {
-      setUnreadCount(getUnreadMessageCount(userId));
+    if (!readBookingAuthToken()) {
+      Promise.resolve().then(() => setUnreadCount(0));
+      return;
     }
 
+    let cancelled = false;
+    const updateUnread = async () => {
+      try {
+        const conversations = await fetchConversations({ participantContext });
+        if (cancelled) return;
+
+        setUnreadCount(
+          conversations.reduce((sum, conversation) => sum + conversation.unreadCount, 0)
+        );
+      } catch {
+        // Keep the last successful unread count if background refresh fails.
+      }
+    };
+
+    const initialTimer = window.setTimeout(() => {
+      void updateUnread();
+    }, 0);
+    const intervalId = window.setInterval(() => {
+      void updateUnread();
+    }, 5000);
+
     return () => {
+      cancelled = true;
       window.clearTimeout(initialTimer);
       window.clearInterval(intervalId);
     };
-  }, [userId]);
+  }, [participantContext]);
 
   useEffect(() => {
     const onScroll = () => setIsScrolled(window.scrollY > 40);

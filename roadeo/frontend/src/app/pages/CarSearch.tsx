@@ -52,7 +52,11 @@ import type {
   TravelZone,
 } from '../services/carInventoryService';
 import { fetchCarInventory } from '../services/carInventoryService';
-import { getBookings, getConversations } from '../utils/mockData';
+import {
+  fetchConversations,
+  type MessagingParticipantContext,
+} from '../services/messagingService';
+import { getBookings } from '../utils/mockData';
 
 type FilterSection =
   | 'pickup'
@@ -112,6 +116,7 @@ const CAR_TYPE_OPTIONS: Array<{ value: CarTypeFilter; label: string }> = [
   { value: 'suv', label: 'SUV' },
   { value: 'luxury', label: 'Luxury' },
 ];
+const BOOKING_AUTH_TOKEN_STORAGE_KEYS = ['roadeo_auth_token', 'roadeo_token'] as const;
 
 function parsePositiveInt(value: string | null): number | undefined {
   if (!value) return undefined;
@@ -241,6 +246,18 @@ function baseState(): URLFilterState {
   };
 }
 
+function readBookingAuthToken(): string | null {
+  for (const key of BOOKING_AUTH_TOKEN_STORAGE_KEYS) {
+    const localValue = localStorage.getItem(key);
+    if (localValue) return localValue;
+
+    const sessionValue = sessionStorage.getItem(key);
+    if (sessionValue) return sessionValue;
+  }
+
+  return null;
+}
+
 export function CarSearch() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
@@ -262,6 +279,17 @@ export function CarSearch() {
   const queryString = searchParams.toString();
   const appliedFilters = useMemo(() => parseFilters(searchParams), [searchParams]);
   const effectiveDriverMode = appliedFilters.driverMode || 'without';
+  const participantContext = useMemo<MessagingParticipantContext | null>(() => {
+    if (!user) {
+      return null;
+    }
+
+    return {
+      currentUserId: user.id,
+      currentUserName: user.name,
+      activeRole: 'rentee',
+    };
+  }, [user]);
 
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [focusSection, setFocusSection] = useState<FilterSection | null>(null);
@@ -285,21 +313,39 @@ export function CarSearch() {
   }, [navigate, user]);
 
   useEffect(() => {
-    if (!user) {
+    if (!participantContext) {
       Promise.resolve().then(() => setUnreadCount(0));
       return;
     }
 
-    const updateUnread = () => {
-      const conversations = getConversations(user.id, 'rentee');
-      const total = conversations.reduce((sum, conversation) => sum + conversation.unreadCount, 0);
-      setUnreadCount(total);
+    if (!readBookingAuthToken()) {
+      Promise.resolve().then(() => setUnreadCount(0));
+      return;
+    }
+
+    let cancelled = false;
+    const updateUnread = async () => {
+      try {
+        const conversations = await fetchConversations({ participantContext });
+        if (cancelled) return;
+
+        const total = conversations.reduce((sum, conversation) => sum + conversation.unreadCount, 0);
+        setUnreadCount(total);
+      } catch {
+        // Keep the last successful unread count if background refresh fails.
+      }
     };
 
-    updateUnread();
-    const intervalId = window.setInterval(updateUnread, 5000);
-    return () => window.clearInterval(intervalId);
-  }, [user]);
+    void updateUnread();
+    const intervalId = window.setInterval(() => {
+      void updateUnread();
+    }, 5000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [participantContext]);
 
   const renterNotificationMeta = useMemo(() => {
     if (!user) return { pendingCount: 0, upcomingCount: 0 };
