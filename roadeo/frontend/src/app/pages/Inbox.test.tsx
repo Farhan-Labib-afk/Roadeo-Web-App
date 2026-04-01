@@ -1,0 +1,412 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { RouterProvider, createMemoryRouter } from 'react-router';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthProvider } from '../context/AuthContext';
+import type { Booking, Conversation, Message, User } from '../types';
+import { InboxPage } from './Inbox';
+
+const {
+  fetchConversationsMock,
+  fetchConversationMessagesMock,
+  sendConversationMessageMock,
+  markConversationReadMock,
+  fetchOwnerBookingsMock,
+  fetchRenteeBookingsMock,
+  toastSuccess,
+  toastError,
+} = vi.hoisted(() => ({
+  fetchConversationsMock: vi.fn(),
+  fetchConversationMessagesMock: vi.fn(),
+  sendConversationMessageMock: vi.fn(),
+  markConversationReadMock: vi.fn(),
+  fetchOwnerBookingsMock: vi.fn(),
+  fetchRenteeBookingsMock: vi.fn(),
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+}));
+
+vi.mock('sonner', () => ({
+  toast: {
+    success: toastSuccess,
+    error: toastError,
+  },
+}));
+
+vi.mock('gsap', () => ({
+  gsap: {
+    context: (callback: () => void) => {
+      callback();
+      return { revert: () => undefined };
+    },
+    fromTo: () => undefined,
+  },
+}));
+
+vi.mock('../services/messagingService', async () => {
+  const actual = await vi.importActual('../services/messagingService');
+  return {
+    ...actual,
+    fetchConversations: fetchConversationsMock,
+    fetchConversationMessages: fetchConversationMessagesMock,
+    sendConversationMessage: sendConversationMessageMock,
+    markConversationRead: markConversationReadMock,
+  };
+});
+
+vi.mock('../services/bookingService', async () => {
+  const actual = await vi.importActual('../services/bookingService');
+  return {
+    ...actual,
+    fetchOwnerBookings: fetchOwnerBookingsMock,
+    fetchRenteeBookings: fetchRenteeBookingsMock,
+  };
+});
+
+function seedRenterInboxSession(): User {
+  const user: User = {
+    id: 'owner_inbox_test',
+    email: 'owner-inbox@example.com',
+    name: 'Owner Inbox Test',
+    role: 'renter',
+    createdAt: '2026-03-30T10:00:00Z',
+  };
+
+  localStorage.setItem('roadeo_user', JSON.stringify(user));
+  localStorage.setItem('roadeo_users', JSON.stringify([user]));
+  localStorage.setItem('roadeo_auth_token', 'token_inbox_test');
+
+  return user;
+}
+
+function buildConversation(overrides: Partial<Conversation> = {}): Conversation {
+  return {
+    id: overrides.id ?? 'conv_default',
+    participants: overrides.participants ?? {
+      renterId: 'owner_inbox_test',
+      renterName: 'Owner Inbox Test',
+      renteeId: 'rentee_default',
+      renteeName: 'Alex Rider',
+    },
+    carId: overrides.carId ?? 'car_default',
+    carInfo: overrides.carInfo ?? '2024 Honda Civic',
+    lastMessage: overrides.lastMessage,
+    unreadCount: overrides.unreadCount ?? 0,
+    updatedAt: overrides.updatedAt ?? '2026-03-30T12:00:00Z',
+  };
+}
+
+function buildMessage(overrides: Partial<Message> = {}): Message {
+  return {
+    id: overrides.id ?? 'msg_default',
+    conversationId: overrides.conversationId ?? 'conv_default',
+    senderId: overrides.senderId ?? 'rentee_default',
+    senderName: overrides.senderName ?? 'Alex Rider',
+    senderRole: overrides.senderRole ?? 'rentee',
+    receiverId: overrides.receiverId ?? 'owner_inbox_test',
+    receiverName: overrides.receiverName ?? 'Owner Inbox Test',
+    content: overrides.content ?? 'Need pickup at 9:00?',
+    bookingId: overrides.bookingId,
+    carId: overrides.carId ?? 'car_default',
+    read: overrides.read ?? false,
+    createdAt: overrides.createdAt ?? '2026-03-30T12:05:00Z',
+  };
+}
+
+function buildBooking(overrides: Partial<Booking> = {}): Booking {
+  return {
+    id: overrides.id ?? 'booking_default',
+    carId: overrides.carId ?? 'car_default',
+    renteeId: overrides.renteeId ?? 'rentee_default',
+    renteeName: overrides.renteeName ?? 'Alex Rider',
+    renteeEmail: overrides.renteeEmail ?? 'alex@example.com',
+    ownerId: overrides.ownerId ?? 'owner_inbox_test',
+    startDate: overrides.startDate ?? '2026-04-10T09:00:00Z',
+    endDate: overrides.endDate ?? '2026-04-12T18:00:00Z',
+    totalPrice: overrides.totalPrice ?? 240,
+    status: overrides.status ?? 'pending',
+    message: overrides.message,
+    createdAt: overrides.createdAt ?? '2026-03-30T10:00:00Z',
+    updatedAt: overrides.updatedAt ?? '2026-03-30T10:00:00Z',
+    car: overrides.car,
+  };
+}
+
+function renderInboxPage(initialEntry = '/renter/messages') {
+  const router = createMemoryRouter(
+    [
+      { path: '/renter/messages', element: <InboxPage /> },
+      { path: '/renter/messages/:threadId', element: <InboxPage /> },
+      { path: '/rentee/messages', element: <InboxPage /> },
+      { path: '/rentee/messages/:threadId', element: <InboxPage /> },
+      { path: '/login', element: <div>Login</div> },
+      { path: '/profile', element: <div>Profile</div> },
+    ],
+    { initialEntries: [initialEntry] },
+  );
+
+  const view = render(
+    <AuthProvider>
+      <RouterProvider router={router} />
+    </AuthProvider>,
+  );
+
+  return { router, ...view };
+}
+
+describe('InboxPage', () => {
+  beforeEach(() => {
+    fetchConversationsMock.mockReset();
+    fetchConversationMessagesMock.mockReset();
+    sendConversationMessageMock.mockReset();
+    markConversationReadMock.mockReset();
+    fetchOwnerBookingsMock.mockReset();
+    fetchRenteeBookingsMock.mockReset();
+    toastSuccess.mockClear();
+    toastError.mockClear();
+    localStorage.clear();
+    sessionStorage.clear();
+
+    Object.defineProperty(window.HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: vi.fn(),
+    });
+  });
+
+  it('loads backend conversations and keeps pending filter backed by bookings', async () => {
+    seedRenterInboxSession();
+
+    fetchConversationsMock.mockResolvedValue([
+      buildConversation({
+        id: 'conv_pending',
+        carId: 'car_pending',
+        carInfo: '2024 Honda Civic',
+        participants: {
+          renterId: 'owner_inbox_test',
+          renterName: 'Owner Inbox Test',
+          renteeId: 'rentee_pending',
+          renteeName: 'Alex Rider',
+        },
+        unreadCount: 1,
+        lastMessage: buildMessage({
+          id: 'msg_pending',
+          conversationId: 'conv_pending',
+          carId: 'car_pending',
+        }),
+      }),
+      buildConversation({
+        id: 'conv_approved',
+        carId: 'car_approved',
+        carInfo: '2023 Toyota Corolla',
+        participants: {
+          renterId: 'owner_inbox_test',
+          renterName: 'Owner Inbox Test',
+          renteeId: 'rentee_approved',
+          renteeName: 'Jordan Miles',
+        },
+        unreadCount: 0,
+        lastMessage: buildMessage({
+          id: 'msg_approved',
+          conversationId: 'conv_approved',
+          senderId: 'rentee_approved',
+          senderName: 'Jordan Miles',
+          carId: 'car_approved',
+          content: 'Looking forward to pickup.',
+        }),
+      }),
+    ]);
+
+    fetchOwnerBookingsMock.mockResolvedValue([
+      buildBooking({
+        id: 'booking_pending',
+        carId: 'car_pending',
+        renteeId: 'rentee_pending',
+        renteeName: 'Alex Rider',
+        status: 'pending',
+      }),
+      buildBooking({
+        id: 'booking_approved',
+        carId: 'car_approved',
+        renteeId: 'rentee_approved',
+        renteeName: 'Jordan Miles',
+        status: 'approved',
+      }),
+    ]);
+    fetchConversationMessagesMock.mockResolvedValue({ messages: [] });
+    markConversationReadMock.mockResolvedValue({ marked: true });
+
+    renderInboxPage();
+
+    expect(await screen.findByText('Alex Rider')).toBeInTheDocument();
+    expect(screen.getByText('Jordan Miles')).toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'pending' }));
+
+    expect(screen.getByText('Alex Rider')).toBeInTheDocument();
+    expect(screen.queryByText('Jordan Miles')).not.toBeInTheDocument();
+    expect(fetchOwnerBookingsMock).toHaveBeenCalled();
+    expect(fetchRenteeBookingsMock).not.toHaveBeenCalled();
+  });
+
+  it('redirects legacy conversation query params to the canonical thread path', async () => {
+    seedRenterInboxSession();
+
+    fetchConversationsMock.mockResolvedValue([
+      buildConversation({
+        id: 'conv_pending',
+        carId: 'car_pending',
+      }),
+    ]);
+    fetchOwnerBookingsMock.mockResolvedValue([
+      buildBooking({
+        id: 'booking_pending',
+        carId: 'car_pending',
+      }),
+    ]);
+    fetchConversationMessagesMock.mockResolvedValue({
+      messages: [
+        buildMessage({
+          id: 'msg_pending',
+          conversationId: 'conv_pending',
+          carId: 'car_pending',
+        }),
+      ],
+    });
+    markConversationReadMock.mockResolvedValue({ marked: true });
+
+    const { router } = renderInboxPage('/renter/messages?conversation=conv_pending&carId=car_pending');
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/renter/messages/conv_pending');
+      expect(router.state.location.search).toBe('?carId=car_pending');
+    });
+
+    expect(await screen.findByText('Need pickup at 9:00?')).toBeInTheDocument();
+  });
+
+  it('loads thread messages, marks the thread read, and clears the local unread badge', async () => {
+    seedRenterInboxSession();
+
+    fetchConversationsMock.mockResolvedValue([
+      buildConversation({
+        id: 'conv_pending',
+        carId: 'car_pending',
+        unreadCount: 2,
+        participants: {
+          renterId: 'owner_inbox_test',
+          renterName: 'Owner Inbox Test',
+          renteeId: 'rentee_pending',
+          renteeName: 'Alex Rider',
+        },
+      }),
+    ]);
+    fetchOwnerBookingsMock.mockResolvedValue([
+      buildBooking({
+        id: 'booking_pending',
+        carId: 'car_pending',
+        renteeId: 'rentee_pending',
+        status: 'pending',
+      }),
+    ]);
+    fetchConversationMessagesMock.mockResolvedValue({
+      messages: [
+        buildMessage({
+          id: 'msg_thread_open',
+          conversationId: 'conv_pending',
+          carId: 'car_pending',
+        }),
+      ],
+    });
+    markConversationReadMock.mockResolvedValue({ marked: true });
+
+    renderInboxPage('/renter/messages/conv_pending?carId=car_pending');
+
+    expect(await screen.findByText('Need pickup at 9:00?')).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(markConversationReadMock).toHaveBeenCalledWith('conv_pending');
+    });
+
+    const threadButton = screen.getByRole('button', { name: /Alex Rider/i });
+    await waitFor(() => {
+      expect(within(threadButton).queryByText('2')).not.toBeInTheDocument();
+    });
+  });
+
+  it('sends a backend-backed message and refreshes the conversation list', async () => {
+    seedRenterInboxSession();
+
+    fetchConversationsMock.mockResolvedValue([
+      buildConversation({
+        id: 'conv_pending',
+        carId: 'car_pending',
+        participants: {
+          renterId: 'owner_inbox_test',
+          renterName: 'Owner Inbox Test',
+          renteeId: 'rentee_pending',
+          renteeName: 'Alex Rider',
+        },
+      }),
+    ]);
+    fetchOwnerBookingsMock.mockResolvedValue([
+      buildBooking({
+        id: 'booking_pending',
+        carId: 'car_pending',
+        renteeId: 'rentee_pending',
+        status: 'pending',
+      }),
+    ]);
+    fetchConversationMessagesMock.mockResolvedValue({
+      messages: [
+        buildMessage({
+          id: 'msg_existing',
+          conversationId: 'conv_pending',
+          carId: 'car_pending',
+        }),
+      ],
+    });
+    markConversationReadMock.mockResolvedValue({ marked: true });
+    sendConversationMessageMock.mockResolvedValue(
+      buildMessage({
+        id: 'msg_sent',
+        conversationId: 'conv_pending',
+        senderId: 'owner_inbox_test',
+        senderName: 'Owner Inbox Test',
+        senderRole: 'renter',
+        receiverId: 'rentee_pending',
+        receiverName: 'Alex Rider',
+        carId: 'car_pending',
+        content: 'Confirmed. See you there.',
+        read: false,
+        createdAt: '2026-03-30T12:10:00Z',
+      }),
+    );
+
+    renderInboxPage('/renter/messages/conv_pending?carId=car_pending');
+
+    expect(await screen.findByText('Need pickup at 9:00?')).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.type(screen.getByPlaceholderText('Type your message...'), 'Confirmed. See you there.');
+    await user.click(screen.getByRole('button', { name: 'Send message' }));
+
+    expect(await screen.findByText('Confirmed. See you there.')).toBeInTheDocument();
+    expect(sendConversationMessageMock).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(fetchConversationsMock).toHaveBeenCalledTimes(2);
+    });
+    expect(toastSuccess).toHaveBeenCalledWith('Message sent');
+  });
+
+  it('shows the empty list state and surfaces a toast when conversation loading fails', async () => {
+    seedRenterInboxSession();
+
+    fetchConversationsMock.mockRejectedValue(new Error('backend unavailable'));
+    fetchOwnerBookingsMock.mockResolvedValue([]);
+
+    renderInboxPage();
+
+    expect(await screen.findByText('No conversations found')).toBeInTheDocument();
+    expect(toastError).toHaveBeenCalledWith('Unable to load conversations right now');
+  });
+});
