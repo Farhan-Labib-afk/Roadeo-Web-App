@@ -107,7 +107,7 @@ export function TripDetailsFilters() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { user } = useAuth();
+  const { user, isAuthReady } = useAuth();
 
   const defaultFrom = useMemo(() => toInputDate(new Date()), []);
   const defaultTo = useMemo(() => toInputDate(addDays(new Date(), 2)), []);
@@ -140,8 +140,9 @@ export function TripDetailsFilters() {
   const progressPct = 66;
 
   useEffect(() => {
+    if (!isAuthReady) return;
     if (!user) navigate('/login?mode=rent');
-  }, [navigate, user]);
+  }, [isAuthReady, navigate, user]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setIsPreparing(false), 260);

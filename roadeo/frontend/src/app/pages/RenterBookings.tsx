@@ -164,7 +164,7 @@ export function RenterBookings() {
   const loadingTimerRef = useRef<number | null>(null);
 
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const { user, logout, isAuthReady } = useAuth();
   const participantContext = useMemo<MessagingParticipantContext | null>(() => {
     if (!user) {
       return null;
@@ -194,8 +194,9 @@ export function RenterBookings() {
   const [mutatingBookingId, setMutatingBookingId] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!isAuthReady) return;
     if (!user) navigate('/login?mode=list');
-  }, [navigate, user]);
+  }, [isAuthReady, navigate, user]);
 
   useEffect(() => {
     const onScroll = () => setIsScrolled(window.scrollY > 28);

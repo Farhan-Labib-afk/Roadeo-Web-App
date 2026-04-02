@@ -171,7 +171,7 @@ export function RenteeTrips() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { user, logout } = useAuth();
+  const { user, logout, isAuthReady } = useAuth();
   const participantContext = useMemo<MessagingParticipantContext | null>(() => {
     if (!user) {
       return null;
@@ -189,8 +189,9 @@ export function RenteeTrips() {
   const [visiblePastCount, setVisiblePastCount] = useState(6);
 
   useEffect(() => {
+    if (!isAuthReady) return;
     if (!user) navigate('/login?mode=rent');
-  }, [navigate, user]);
+  }, [isAuthReady, navigate, user]);
 
   useEffect(() => {
     if (!participantContext) {

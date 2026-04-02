@@ -139,7 +139,7 @@ function seedRenterDashboardSession(): { owner: User; ownerCar: Car } {
     createdAt: "2026-03-10T08:00:00Z",
   };
 
-  localStorage.setItem("roadeo_user", JSON.stringify(owner));
+  localStorage.setItem("roadeo_auth_token", "dashboard-token");
   fetchCurrentUserMock.mockResolvedValue(owner);
 
   return { owner, ownerCar };

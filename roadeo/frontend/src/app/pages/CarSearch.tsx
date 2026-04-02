@@ -250,7 +250,7 @@ export function CarSearch() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { user, logout } = useAuth();
+  const { user, logout, isAuthReady } = useAuth();
 
   const sectionRefs = useRef<Record<FilterSection, HTMLElement | null>>({
     pickup: null,
@@ -297,8 +297,9 @@ export function CarSearch() {
   );
 
   useEffect(() => {
+    if (!isAuthReady) return;
     if (!user) navigate('/login?mode=rent');
-  }, [navigate, user]);
+  }, [isAuthReady, navigate, user]);
 
   useEffect(() => {
     if (!participantContext) {

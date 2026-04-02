@@ -129,7 +129,6 @@ function seedOwnerSession() {
     createdAt: "2026-03-20T10:00:00Z",
   };
 
-  localStorage.setItem("roadeo_user", JSON.stringify(owner));
   localStorage.setItem("roadeo_auth_token", "owner-new-listing-token");
 
   fetchCurrentUserMock.mockResolvedValue(owner);

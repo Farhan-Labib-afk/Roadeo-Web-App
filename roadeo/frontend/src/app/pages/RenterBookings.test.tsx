@@ -146,7 +146,6 @@ function seedOwnerBookingsSession() {
     updatedAt: "2026-03-21T12:00:00Z",
   };
 
-  localStorage.setItem("roadeo_user", JSON.stringify(owner));
   fetchCurrentUserMock.mockResolvedValue(owner);
 
   return { owner, car, booking };

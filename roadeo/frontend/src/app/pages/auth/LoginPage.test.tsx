@@ -124,40 +124,46 @@ describe("LoginPage", () => {
     await user.click(screen.getByRole("button", { name: "Sign In" }));
 
     expect(await screen.findByText("Rentee Dashboard")).toBeInTheDocument();
-
-    const storedUser = JSON.parse(localStorage.getItem("roadeo_user") ?? "{}") as {
-      role?: string;
-    };
-
-    expect(storedUser.role).toBe("rentee");
+    expect(loginWithBackendMock).toHaveBeenCalledWith("rentee@example.com", "password123");
     expect(toastSuccess).toHaveBeenCalledWith("Signed in successfully");
     expect(toastError).not.toHaveBeenCalled();
   });
 
-  it("signs in through the backend auth service for the renter flow", async () => {
+  it("redirects according to the backend-authenticated role instead of the requested mode", async () => {
     const user = userEvent.setup();
     renderLoginPage("/login?mode=list");
 
     loginWithBackendMock.mockResolvedValue({
-      id: "renter_login_test",
-      email: "renter@example.com",
-      name: "Renter Login",
-      role: "renter",
+      id: "rentee_login_test",
+      email: "rentee@example.com",
+      name: "Rentee Login",
+      role: "rentee",
       createdAt: "2026-03-22T10:00:00Z",
     });
 
-    await user.type(screen.getByLabelText("Email"), "renter@example.com");
+    await user.type(screen.getByLabelText("Email"), "rentee@example.com");
     await user.type(screen.getByLabelText("Password"), "password123");
     await user.click(screen.getByRole("button", { name: "Sign In" }));
 
-    expect(await screen.findByText("Renter Dashboard")).toBeInTheDocument();
-
-    const storedUser = JSON.parse(localStorage.getItem("roadeo_user") ?? "{}") as {
-      role?: string;
-    };
-
-    expect(storedUser.role).toBe("renter");
+    expect(await screen.findByText("Rentee Dashboard")).toBeInTheDocument();
+    expect(loginWithBackendMock).toHaveBeenCalledWith("rentee@example.com", "password123");
     expect(toastSuccess).toHaveBeenCalledWith("Signed in successfully");
     expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("renders backend auth failures in the existing inline error area", async () => {
+    const user = userEvent.setup();
+    renderLoginPage("/login?mode=rent");
+
+    loginWithBackendMock.mockRejectedValue(
+      new MockAuthServiceError("Invalid email or password", 401, "INVALID_CREDENTIALS"),
+    );
+
+    await user.type(screen.getByLabelText("Email"), "rentee@example.com");
+    await user.type(screen.getByLabelText("Password"), "wrong-password");
+    await user.click(screen.getByRole("button", { name: "Sign In" }));
+
+    expect(await screen.findByText("Invalid email or password")).toBeInTheDocument();
+    expect(toastError).toHaveBeenCalledWith("Invalid email or password");
   });
 });

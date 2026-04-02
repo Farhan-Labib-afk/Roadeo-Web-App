@@ -114,7 +114,7 @@ export function InboxPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { threadId: routeThreadId } = useParams<{ threadId?: string }>();
-  const { user, logout } = useAuth();
+  const { user, logout, isAuthReady } = useAuth();
   const userId = user?.id;
 
   // Determine whether this is the renter or rentee view
@@ -158,8 +158,9 @@ export function InboxPage() {
 
   /* ── redirect if not authenticated ───────────────────── */
   useEffect(() => {
+    if (!isAuthReady) return;
     if (!user) navigate('/login');
-  }, [navigate, user]);
+  }, [isAuthReady, navigate, user]);
 
   useEffect(() => {
     isMountedRef.current = true;
