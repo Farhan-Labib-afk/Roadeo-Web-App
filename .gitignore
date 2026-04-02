@@ -21,3 +21,5 @@ roadeo/backend/node_modules/
 
 # Ignore local planning and scratch work
 untracked_files/
+TODO.md
+Backend Plan.pdf

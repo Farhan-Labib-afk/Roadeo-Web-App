@@ -21,7 +21,6 @@ import {
 } from 'lucide-react';
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { getCars } from '../utils/mockData';
 import type { Car as CarType } from '../types';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -195,18 +194,32 @@ function toOwnerListing(car: CarType, index: number): OwnerListingCard {
   };
 }
 
-function getOwnerSeedListings(): OwnerListingCard[] {
-  const cars = getCars().filter((car) => car.available);
-  return cars.length > 0 ? cars.slice(0, 3).map(toOwnerListing) : FALLBACK_LISTINGS;
-}
-
 export function OwnerLanding() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const faqSectionRef = useRef<HTMLElement | null>(null);
 
   const [isNavSolid, setIsNavSolid] = useState(false);
-  const [listingStack, setListingStack] = useState<OwnerListingCard[]>(() => getOwnerSeedListings());
+  const [listingStack, setListingStack] = useState<OwnerListingCard[]>(FALLBACK_LISTINGS);
   const [showFaqs, setShowFaqs] = useState(false);
+
+  // Fetch real cars from the public inventory API
+  useEffect(() => {
+    let cancelled = false;
+    const apiBase = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') || 'http://localhost:4000';
+
+    fetch(`${apiBase}/api/inventory?limit=6&sort=newest`)
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('fetch failed'))))
+      .then((data: { cars?: CarType[] }) => {
+        if (cancelled) return;
+        const cars = data.cars ?? [];
+        if (cars.length > 0) {
+          setListingStack(cars.slice(0, 3).map(toOwnerListing));
+        }
+      })
+      .catch(() => { /* keep fallback listings */ });
+
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     const onScroll = () => setIsNavSolid(window.scrollY > 50);

@@ -57,6 +57,7 @@ vi.mock("../services/authService", () => ({
   loginWithBackend: loginWithBackendMock,
   registerWithBackend: registerWithBackendMock,
   logoutFromBackendStorage: logoutFromBackendStorageMock,
+  logoutFromBackend: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("gsap", () => ({
