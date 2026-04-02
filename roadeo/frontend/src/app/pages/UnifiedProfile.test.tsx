@@ -197,7 +197,9 @@ describe("UnifiedProfile", () => {
       expect(fetchOwnerStatusMock).toHaveBeenCalledWith("user_1");
     });
 
-    expect(await screen.findByText("Test User")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Test User" }),
+    ).toBeInTheDocument();
     expect(screen.getByText("Calgary, AB")).toBeInTheDocument();
   });
 
@@ -205,7 +207,7 @@ describe("UnifiedProfile", () => {
     const user = userEvent.setup();
     renderPage();
 
-    await screen.findByText("Test User");
+    await screen.findByRole("button", { name: /edit/i });
 
     await user.click(screen.getByRole("button", { name: /edit/i }));
 
@@ -227,7 +229,7 @@ describe("UnifiedProfile", () => {
     patchMeMock.mockRejectedValueOnce(new Error("Email already used"));
 
     renderPage();
-    await screen.findByText("Test User");
+    await screen.findByRole("button", { name: /edit/i });
 
     await user.click(screen.getByRole("button", { name: /edit/i }));
     await user.click(screen.getByRole("button", { name: /save/i }));

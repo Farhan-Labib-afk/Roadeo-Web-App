@@ -246,9 +246,11 @@ describe("profileService", () => {
           Authorization: "Bearer test-token",
         },
         body: JSON.stringify({
-          renteeDefaultDriverMode: "with",
-          renteePreferredTravelZone: "province",
-          renteeTypicalDailyDistanceBand: "100_250",
+          rentee: {
+            defaultDriverMode: "with",
+            preferredTravelZone: "province",
+            typicalDailyDistanceBand: "100_250",
+          },
         }),
       },
     );
@@ -257,7 +259,7 @@ describe("profileService", () => {
     expect(responsePrefs.rentee.defaultDriverMode).toBe("with");
   });
 
-  it("fetchOwnerStatus calls GET /api/owner/status", async () => {
+  it("fetchOwnerStatus calls GET /api/me/owner-status", async () => {
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(
       createFetchResponse({
         ownerEnabled: true,
@@ -268,7 +270,7 @@ describe("profileService", () => {
     const result = await fetchOwnerStatus("user_1");
 
     expect(globalThis.fetch).toHaveBeenCalledWith(
-      "http://localhost:4000/api/owner/status",
+      "http://localhost:4000/api/me/owner-status",
       {
         method: "GET",
         headers: {
