@@ -33,6 +33,7 @@ const VALID_TRANSITIONS: Record<string, { to: BookingStatus; by: 'owner' | 'rent
 export async function getUserBookings(userId: string, filters: {
   role?: 'as_owner' | 'as_rentee';
   status?: string;
+  upcomingOnly?: boolean;
 }) {
   const conditions = [];
 
@@ -47,6 +48,13 @@ export async function getUserBookings(userId: string, filters: {
 
   if (filters.status) {
     conditions.push(eq(bookings.status, filters.status));
+  }
+
+  // When upcomingOnly is true, only return bookings whose end date is
+  // still in the future and that are in an active state.
+  if (filters.upcomingOnly) {
+    conditions.push(sql`${bookings.endDate} > NOW()`);
+    conditions.push(sql`${bookings.status} IN ('pending', 'approved')`);
   }
 
   const results = await db.select({
@@ -77,11 +85,26 @@ export async function getUserBookings(userId: string, filters: {
 }
 
 /**
- * Get a single booking by ID with car and user details.
+ * Get a single booking by ID with car and participant details.
+ * Payload shape matches the list endpoint for frontend consistency.
  */
 export async function getBookingById(bookingId: string, userId: string) {
-  const result = await db.select()
+  const result = await db.select({
+    booking: bookings,
+    car: cars,
+    ownerName: sql<string>`owner_user.name`.as('owner_name'),
+    renteeName: sql<string>`rentee_user.name`.as('rentee_name'),
+  })
     .from(bookings)
+    .innerJoin(cars, eq(bookings.carId, cars.id))
+    .innerJoin(
+      sql`users AS owner_user`,
+      sql`${bookings.ownerId} = owner_user.id`,
+    )
+    .innerJoin(
+      sql`users AS rentee_user`,
+      sql`${bookings.renteeId} = rentee_user.id`,
+    )
     .where(eq(bookings.id, bookingId))
     .limit(1);
 
@@ -89,22 +112,18 @@ export async function getBookingById(bookingId: string, userId: string) {
     throw new AppError(404, 'NOT_FOUND', 'Booking not found');
   }
 
-  const booking = result[0];
+  const { booking, car, ownerName, renteeName } = result[0];
 
   // Only the owner or rentee can view the booking
   if (booking.ownerId !== userId && booking.renteeId !== userId) {
     throw new AppError(403, 'FORBIDDEN', 'You do not have access to this booking');
   }
 
-  // Fetch car details
-  const carResult = await db.select()
-    .from(cars)
-    .where(eq(cars.id, booking.carId))
-    .limit(1);
-
   return {
     ...booking,
-    car: carResult[0] || null,
+    car,
+    ownerName,
+    renteeName,
   };
 }
 
@@ -131,6 +150,11 @@ export async function createBooking(data: {
   }
 
   const car = carResult[0];
+
+  // Reject bookings on soft-deleted listings
+  if (car.deletedAt !== null) {
+    throw new AppError(404, 'NOT_FOUND', 'Car listing not found');
+  }
 
   if (!car.available) {
     throw new AppError(400, 'VALIDATION_ERROR', 'This car is not currently available for booking');
