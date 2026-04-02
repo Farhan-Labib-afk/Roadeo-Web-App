@@ -1,9 +1,10 @@
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
+import { describe, it, expect, vi } from "vitest";
 import { OwnerLanding } from "./OwnerLanding";
 
-jest.mock("../services/carInventoryService", () => ({
-  fetchCarInventory: jest.fn().mockResolvedValue({
+vi.mock("../services/carInventoryService", () => ({
+  fetchCarInventory: vi.fn().mockResolvedValue({
     items: [
       {
         id: "1",
@@ -19,12 +20,14 @@ jest.mock("../services/carInventoryService", () => ({
   }),
 }));
 
-test("renders owner landing with backend data", async () => {
-  render(
-    <MemoryRouter>
-      <OwnerLanding />
-    </MemoryRouter>
-  );
+describe("OwnerLanding", () => {
+  it("renders owner landing with backend data", async () => {
+    render(
+      <MemoryRouter>
+        <OwnerLanding />
+      </MemoryRouter>
+    );
 
-  expect(await screen.findByText(/Test Car/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Test Car/i)).toBeInTheDocument();
+  });
 });

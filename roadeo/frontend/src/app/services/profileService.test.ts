@@ -8,7 +8,7 @@ import {
   type UnifiedPreferences,
 } from "./profileService";
 
-const originalFetch = global.fetch;
+const originalFetch = globalThis.fetch;
 const originalLocalStorage = window.localStorage;
 
 function createFetchResponse(data: unknown, ok = true, status = 200) {
@@ -43,11 +43,11 @@ describe("profileService", () => {
       configurable: true,
     });
 
-    global.fetch = vi.fn();
+    globalThis.fetch = vi.fn();
   });
 
   afterAll(() => {
-    global.fetch = originalFetch;
+    globalThis.fetch = originalFetch;
     Object.defineProperty(window, "localStorage", {
       value: originalLocalStorage,
       configurable: true,
@@ -55,7 +55,7 @@ describe("profileService", () => {
   });
 
   it("fetchMe calls GET /api/me", async () => {
-    vi.mocked(global.fetch).mockResolvedValueOnce(
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(
       createFetchResponse({
         data: {
           id: "user_1",
@@ -76,7 +76,7 @@ describe("profileService", () => {
 
     const result = await fetchMe("user_1");
 
-    expect(global.fetch).toHaveBeenCalledWith("/api/me", {
+    expect(globalThis.fetch).toHaveBeenCalledWith("/api/me", {
       method: "GET",
       headers: {
         "Content-Type": "application/json",
@@ -89,7 +89,7 @@ describe("profileService", () => {
   });
 
   it("patchMe sends cleaned payload to PATCH /api/me", async () => {
-    vi.mocked(global.fetch).mockResolvedValueOnce(
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(
       createFetchResponse({
         data: {
           id: "user_1",
@@ -115,7 +115,7 @@ describe("profileService", () => {
       location: " Calgary, AB ",
     });
 
-    expect(global.fetch).toHaveBeenCalledWith("/api/me", {
+    expect(globalThis.fetch).toHaveBeenCalledWith("/api/me", {
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",
@@ -151,13 +151,13 @@ describe("profileService", () => {
       },
     };
 
-    vi.mocked(global.fetch).mockResolvedValueOnce(
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(
       createFetchResponse({ data: prefs }),
     );
 
     const result = await fetchMePreferences("user_1");
 
-    expect(global.fetch).toHaveBeenCalledWith("/api/me/preferences", {
+    expect(globalThis.fetch).toHaveBeenCalledWith("/api/me/preferences", {
       method: "GET",
       headers: {
         "Content-Type": "application/json",
@@ -188,17 +188,19 @@ describe("profileService", () => {
       },
     };
 
-    vi.mocked(global.fetch).mockResolvedValueOnce(
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(
       createFetchResponse({ data: responsePrefs }),
     );
 
     await patchMePreferences("user_1", {
       rentee: {
         defaultDriverMode: "with",
+        preferredTravelZone: "province",
+        typicalDailyDistanceBand: "100_250",
       },
     });
 
-    expect(global.fetch).toHaveBeenCalledWith("/api/me/preferences", {
+    expect(globalThis.fetch).toHaveBeenCalledWith("/api/me/preferences", {
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",
@@ -207,6 +209,8 @@ describe("profileService", () => {
       body: JSON.stringify({
         rentee: {
           defaultDriverMode: "with",
+          preferredTravelZone: "province",
+          typicalDailyDistanceBand: "100_250",
         },
       }),
     });
@@ -215,7 +219,7 @@ describe("profileService", () => {
   });
 
   it("fetchOwnerStatus calls GET /api/owner/status", async () => {
-    vi.mocked(global.fetch).mockResolvedValueOnce(
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(
       createFetchResponse({
         data: {
           ownerEnabled: true,
@@ -226,7 +230,7 @@ describe("profileService", () => {
 
     const result = await fetchOwnerStatus("user_1");
 
-    expect(global.fetch).toHaveBeenCalledWith("/api/owner/status", {
+    expect(globalThis.fetch).toHaveBeenCalledWith("/api/owner/status", {
       method: "GET",
       headers: {
         "Content-Type": "application/json",
