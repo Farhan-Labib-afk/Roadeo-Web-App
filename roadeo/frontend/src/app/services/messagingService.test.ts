@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   applyConversationReadToSummaries,
   buildCreateConversationPayloadForCarOwner,
+  buildSendConversationMessagePayloadForParticipant,
   buildSendConversationMessagePayloadForConversation,
   fetchConversationMessages,
   fetchConversations,
@@ -275,6 +276,32 @@ describe("messagingService", () => {
         renteeId: "rentee_123",
       }),
     );
+  });
+
+  it("builds a first-message payload for a known participant without a conversation summary", () => {
+    const payload = buildSendConversationMessagePayloadForParticipant(
+      "  conv_first_message  ",
+      renterParticipantContext,
+      "  rentee_123  ",
+      "  Alex Rentee  ",
+      "  Hello there  ",
+      {
+        bookingId: "  booking_123  ",
+        carId: "  car_123  ",
+      },
+    );
+
+    expect(payload).toEqual({
+      conversationId: "conv_first_message",
+      content: "Hello there",
+      senderRole: "renter",
+      senderId: "owner_123",
+      senderName: "Farhan Owner",
+      receiverId: "rentee_123",
+      receiverName: "Alex Rentee",
+      bookingId: "booking_123",
+      carId: "car_123",
+    });
   });
 
   it("falls back to the legacy send route and normalizes the returned message from the original payload", async () => {

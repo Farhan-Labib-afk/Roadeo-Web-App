@@ -30,8 +30,13 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu';
 import { useAuth } from '../context/authShared';
-import { getConversations } from '../utils/mockData';
 import { toast } from 'sonner';
+import {
+  fetchConversations,
+  type MessagingParticipantContext,
+} from '../services/messagingService';
+import { buildInboxPath } from '../services/messagingNavigation';
+import { readAuthToken } from '../services/authStorage';
 import {
   fetchMe,
   patchMe,
@@ -100,10 +105,19 @@ export function UnifiedProfile() {
   // Figure out which role context we're in based on route
   const isRenterContext = location.pathname.startsWith('/renter');
   const dashboardPath = isRenterContext ? '/renter/dashboard' : '/rentee/dashboard';
-  const inboxPath = isRenterContext ? '/renter/messages' : '/rentee/inbox';
+  const inboxPath = buildInboxPath(isRenterContext ? 'renter' : 'rentee');
   const roleLabel = isRenterContext ? 'Renter' : 'Rentee';
   const switchRole = isRenterContext ? 'rentee' : 'renter';
   const switchPath = isRenterContext ? '/rentee/dashboard' : '/renter/dashboard';
+  const participantContext = useMemo<MessagingParticipantContext | null>(() => {
+    if (!user) return null;
+
+    return {
+      currentUserId: user.id,
+      currentUserName: user.name,
+      activeRole: isRenterContext ? 'renter' : 'rentee',
+    };
+  }, [isRenterContext, user]);
 
   useEffect(() => {
     if (!user) navigate('/login');
@@ -119,20 +133,40 @@ export function UnifiedProfile() {
 
   // Unread messages count
   useEffect(() => {
-    if (!user) {
+    if (!participantContext) {
       Promise.resolve().then(() => setUnreadCount(0));
       return;
     }
-    const updateUnread = () => {
-      const role = isRenterContext ? 'renter' : 'rentee';
-      const conversations = getConversations(user.id, role);
-      const total = conversations.reduce((sum, c) => sum + c.unreadCount, 0);
-      setUnreadCount(total);
+
+    if (!readAuthToken()) {
+      Promise.resolve().then(() => setUnreadCount(0));
+      return;
+    }
+
+    let cancelled = false;
+    const updateUnread = async () => {
+      try {
+        const conversations = await fetchConversations({ participantContext });
+        if (cancelled) return;
+
+        setUnreadCount(
+          conversations.reduce((sum, conversation) => sum + conversation.unreadCount, 0)
+        );
+      } catch {
+        // Keep the last successful unread count if background refresh fails.
+      }
     };
-    updateUnread();
-    const intervalId = window.setInterval(updateUnread, 5000);
-    return () => window.clearInterval(intervalId);
-  }, [user, isRenterContext]);
+
+    void updateUnread();
+    const intervalId = window.setInterval(() => {
+      void updateUnread();
+    }, 5000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [participantContext]);
 
   // Queries
   const profileQuery = useQuery({

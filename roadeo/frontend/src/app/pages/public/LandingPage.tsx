@@ -17,7 +17,6 @@ import {
 } from "lucide-react";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { getCars } from "../../utils/mockData";
 import type { Car as CarType } from "../../types";
 
 gsap.registerPlugin(ScrollTrigger);
@@ -192,20 +191,33 @@ function toFeaturedCard(car: CarType): FeaturedCardVM {
   };
 }
 
-function getAvailableCars(): CarType[] {
-  return getCars().filter((car) => car.available);
-}
-
 export function LandingPage() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const storyTextureRef = useRef<HTMLDivElement | null>(null);
 
   const [isNavSolid, setIsNavSolid] = useState(false);
-  const availableCars = useMemo(() => getAvailableCars(), []);
-  const [featuredStack, setFeaturedStack] = useState<FeaturedCardVM[]>(() => {
-    const cars = getAvailableCars();
-    return cars.length > 0 ? cars.slice(0, 3).map(toFeaturedCard) : FALLBACK_FEATURED;
-  });
+  const [availableCount, setAvailableCount] = useState(0);
+  const [featuredStack, setFeaturedStack] = useState<FeaturedCardVM[]>(FALLBACK_FEATURED);
+
+  // Fetch real cars from the public inventory API
+  useEffect(() => {
+    let cancelled = false;
+    const apiBase = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') || 'http://localhost:4000';
+
+    fetch(`${apiBase}/api/inventory?limit=6&sort=newest`)
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('fetch failed'))))
+      .then((data: { cars?: CarType[]; pagination?: { total?: number } }) => {
+        if (cancelled) return;
+        const cars = data.cars ?? [];
+        setAvailableCount(data.pagination?.total ?? cars.length);
+        if (cars.length > 0) {
+          setFeaturedStack(cars.slice(0, 3).map(toFeaturedCard));
+        }
+      })
+      .catch(() => { /* keep fallback cards */ });
+
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     const onScroll = () => {
@@ -310,9 +322,9 @@ export function LandingPage() {
   }, []);
 
   const stats = useMemo(() => {
-    const available = availableCars.length || 247;
+    const available = availableCount || 247;
     return { available };
-  }, [availableCars.length]);
+  }, [availableCount]);
 
   return (
     <div

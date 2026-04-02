@@ -1,12 +1,14 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { RouterProvider, createMemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "../context/AuthContext";
-import type { Booking, Car, User } from "../types";
+import type { Booking, Car, Conversation, User } from "../types";
 import { RenteeDashboard } from "./RenteeDashboard";
 
-const { fetchRenteeBookingsMock } = vi.hoisted(() => ({
+const { fetchRenteeBookingsMock, fetchConversationsMock } = vi.hoisted(() => ({
   fetchRenteeBookingsMock: vi.fn(),
+  fetchConversationsMock: vi.fn(),
 }));
 
 vi.mock("gsap", () => ({
@@ -31,6 +33,14 @@ vi.mock("../services/bookingService", async () => {
   return {
     ...actual,
     fetchRenteeBookings: fetchRenteeBookingsMock,
+  };
+});
+
+vi.mock("../services/messagingService", async () => {
+  const actual = await vi.importActual("../services/messagingService");
+  return {
+    ...actual,
+    fetchConversations: fetchConversationsMock,
   };
 });
 
@@ -74,6 +84,7 @@ function seedRenteeDashboardSession(): { user: User; featuredCar: Car } {
   localStorage.setItem("roadeo_users", JSON.stringify([user]));
   localStorage.setItem("roadeo_cars", JSON.stringify([featuredCar]));
   localStorage.setItem("roadeo_messages", JSON.stringify([]));
+  localStorage.setItem("roadeo_auth_token", "rentee-dashboard-token");
 
   return { user, featuredCar };
 }
@@ -93,6 +104,23 @@ function buildRenteeBooking(overrides: Partial<Booking>): Booking {
     message: overrides.message,
     createdAt: overrides.createdAt ?? "2026-03-20T12:00:00Z",
     updatedAt: overrides.updatedAt ?? "2026-03-20T12:00:00Z",
+  };
+}
+
+function buildConversation(overrides: Partial<Conversation> = {}): Conversation {
+  return {
+    id: overrides.id ?? "conversation_rentee_dashboard",
+    participants: overrides.participants ?? {
+      renterId: "owner_featured_dashboard",
+      renterName: "Featured Owner",
+      renteeId: "rentee_dashboard_test",
+      renteeName: "Rentee Dashboard Test",
+    },
+    carId: overrides.carId ?? "car_featured_dashboard",
+    carInfo: overrides.carInfo ?? "Toyota Camry 2024",
+    lastMessage: overrides.lastMessage,
+    unreadCount: overrides.unreadCount ?? 2,
+    updatedAt: overrides.updatedAt ?? "2026-03-24T09:00:00Z",
   };
 }
 
@@ -117,8 +145,10 @@ function renderRenteeDashboardPage() {
 describe("RenteeDashboard", () => {
   beforeEach(() => {
     fetchRenteeBookingsMock.mockReset();
+    fetchConversationsMock.mockReset();
     localStorage.clear();
     sessionStorage.clear();
+    fetchConversationsMock.mockResolvedValue([]);
   });
 
   it("derives pending count and next-ride copy from backend bookings", async () => {
@@ -145,5 +175,26 @@ describe("RenteeDashboard", () => {
       const nextRideCard = screen.getByRole("link", { name: /Next Ride/i });
       expect(within(nextRideCard).getByText("Next pickup Apr 18 - Apr 20")).toBeInTheDocument();
     });
+  });
+
+  it("derives unread messaging notifications from backend conversation summaries", async () => {
+    const user = userEvent.setup();
+    seedRenteeDashboardSession();
+
+    fetchRenteeBookingsMock.mockResolvedValue([]);
+    fetchConversationsMock.mockResolvedValue([
+      buildConversation({ unreadCount: 2 }),
+    ]);
+
+    renderRenteeDashboardPage();
+
+    expect(await screen.findByText("Pending Requests")).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(fetchConversationsMock).toHaveBeenCalled();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Notifications" }));
+    expect(await screen.findByText("2 unread messages")).toBeInTheDocument();
   });
 });

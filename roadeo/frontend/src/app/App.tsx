@@ -4,7 +4,6 @@ import { RouterProvider } from "react-router";
 import { Toaster } from "./components/ui/sonner";
 import { AuthProvider } from "./context/AuthContext";
 import { router } from "./routes";
-// import { initializeMockData } from "./utils/mockData";
 
 export default function App() {
   const [queryClient] = useState(
@@ -17,13 +16,8 @@ export default function App() {
             refetchOnWindowFocus: false,
           },
         },
-      })
+      }),
   );
-
-  /**useEffect(() => {
-    // Initialize mock data on first load
-    initializeMockData();
-  }, []); **/
 
   return (
     <QueryClientProvider client={queryClient}>

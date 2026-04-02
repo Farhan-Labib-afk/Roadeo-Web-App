@@ -165,10 +165,10 @@ export function RegisterPage() {
                   }))
                 }
                 autoComplete="new-password"
-                placeholder="At least 6 characters"
+                placeholder="At least 8 characters"
                 className="h-11 w-full rounded-xl border border-[#2C2F33]/20 bg-[#FFF7EF] px-4 text-sm text-[#121417] outline-none transition-colors placeholder:text-[#2C2F33]/55 focus:border-[#D85C2F]"
                 required
-                minLength={6}
+                minLength={8}
               />
             </div>
 

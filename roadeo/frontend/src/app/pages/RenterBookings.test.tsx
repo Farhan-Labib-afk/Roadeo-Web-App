@@ -11,11 +11,54 @@ const { toastSuccess, toastError } = vi.hoisted(() => ({
   toastError: vi.fn(),
 }));
 
+const {
+  MockAuthServiceError,
+  fetchCurrentUserMock,
+  loginWithBackendMock,
+  registerWithBackendMock,
+  logoutFromBackendStorageMock,
+  fetchOwnerBookingsMock,
+  approveBookingRequestMock,
+  rejectBookingRequestMock,
+  fetchConversationsMock,
+  getOrCreateConversationMock,
+} = vi.hoisted(() => ({
+  MockAuthServiceError: class MockAuthServiceError extends Error {
+    status: number;
+    code: string;
+
+    constructor(message: string, status: number, code: string) {
+      super(message);
+      this.name = "AuthServiceError";
+      this.status = status;
+      this.code = code;
+    }
+  },
+  fetchCurrentUserMock: vi.fn(),
+  loginWithBackendMock: vi.fn(),
+  registerWithBackendMock: vi.fn(),
+  logoutFromBackendStorageMock: vi.fn(),
+  fetchOwnerBookingsMock: vi.fn(),
+  approveBookingRequestMock: vi.fn(),
+  rejectBookingRequestMock: vi.fn(),
+  fetchConversationsMock: vi.fn(),
+  getOrCreateConversationMock: vi.fn(),
+}));
+
 vi.mock("sonner", () => ({
   toast: {
     success: toastSuccess,
     error: toastError,
   },
+}));
+
+vi.mock("../services/authService", () => ({
+  AuthServiceError: MockAuthServiceError,
+  fetchCurrentUser: fetchCurrentUserMock,
+  loginWithBackend: loginWithBackendMock,
+  registerWithBackend: registerWithBackendMock,
+  logoutFromBackendStorage: logoutFromBackendStorageMock,
+  logoutFromBackend: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("gsap", () => ({
@@ -27,6 +70,25 @@ vi.mock("gsap", () => ({
     fromTo: () => undefined,
   },
 }));
+
+vi.mock("../services/bookingService", async () => {
+  const actual = await vi.importActual("../services/bookingService");
+  return {
+    ...actual,
+    fetchOwnerBookings: fetchOwnerBookingsMock,
+    approveBookingRequest: approveBookingRequestMock,
+    rejectBookingRequest: rejectBookingRequestMock,
+  };
+});
+
+vi.mock("../services/messagingService", async () => {
+  const actual = await vi.importActual("../services/messagingService");
+  return {
+    ...actual,
+    fetchConversations: fetchConversationsMock,
+    getOrCreateConversation: getOrCreateConversationMock,
+  };
+});
 
 function seedOwnerBookingsSession() {
   const owner: User = {
@@ -85,10 +147,13 @@ function seedOwnerBookingsSession() {
   };
 
   localStorage.setItem("roadeo_user", JSON.stringify(owner));
-  localStorage.setItem("roadeo_users", JSON.stringify([owner]));
-  localStorage.setItem("roadeo_cars", JSON.stringify([car]));
-  localStorage.setItem("roadeo_bookings", JSON.stringify([booking]));
-  localStorage.setItem("roadeo_messages", JSON.stringify([]));
+  fetchCurrentUserMock.mockResolvedValue(owner);
+
+  return { owner, car, booking };
+}
+
+function seedBackendAuthToken() {
+  localStorage.setItem("roadeo_auth_token", "owner-bookings-token");
 }
 
 function renderRenterBookingsPage() {
@@ -96,6 +161,7 @@ function renderRenterBookingsPage() {
     [
       { path: "/renter/bookings", element: <RenterBookings /> },
       { path: "/renter/messages", element: <div>Messages</div> },
+      { path: "/renter/messages/:threadId", element: <div>Renter thread</div> },
       { path: "/login", element: <div>Login</div> },
     ],
     { initialEntries: ["/renter/bookings"] },
@@ -110,32 +176,101 @@ function renderRenterBookingsPage() {
 
 describe("RenterBookings", () => {
   beforeEach(() => {
+    fetchCurrentUserMock.mockReset();
+    loginWithBackendMock.mockReset();
+    registerWithBackendMock.mockReset();
+    logoutFromBackendStorageMock.mockReset();
+    fetchOwnerBookingsMock.mockReset();
+    approveBookingRequestMock.mockReset();
+    rejectBookingRequestMock.mockReset();
+    fetchConversationsMock.mockReset();
+    getOrCreateConversationMock.mockReset();
     toastSuccess.mockClear();
     toastError.mockClear();
     localStorage.clear();
+    sessionStorage.clear();
+    fetchCurrentUserMock.mockRejectedValue(
+      new MockAuthServiceError("Missing authentication token", 401, "TOKEN_MISSING"),
+    );
+    fetchOwnerBookingsMock.mockResolvedValue([]);
+    fetchConversationsMock.mockResolvedValue([]);
+    getOrCreateConversationMock.mockResolvedValue({
+      id: "conversation_owner_bookings",
+      participants: {
+        renterId: "owner_bookings_test",
+        renterName: "Owner Booking Test",
+        renteeId: "rentee_booking_test",
+        renteeName: "Alex Chen",
+      },
+      carId: "car_owner_bookings",
+      carInfo: "Honda CR-V 2023",
+      unreadCount: 2,
+      updatedAt: "2026-03-24T09:00:00Z",
+    });
   });
 
   it("approves a pending owner booking and persists the new status", async () => {
     const user = userEvent.setup();
-    seedOwnerBookingsSession();
+    const { booking } = seedOwnerBookingsSession();
+    seedBackendAuthToken();
+    fetchOwnerBookingsMock.mockResolvedValue([booking]);
+    approveBookingRequestMock.mockResolvedValue({
+      ...booking,
+      status: "approved",
+      updatedAt: "2026-03-25T10:00:00Z",
+    });
     renderRenterBookingsPage();
 
     await user.click(await screen.findByRole("button", { name: "Approve" }));
 
     await waitFor(() => {
-      const storedBookings = JSON.parse(
-        localStorage.getItem("roadeo_bookings") ?? "[]",
-      ) as Booking[];
-
-      expect(
-        storedBookings.find((booking) => booking.id === "booking_pending_owner_bookings")
-          ?.status,
-      ).toBe("approved");
+      expect(approveBookingRequestMock).toHaveBeenCalledWith(
+        "booking_pending_owner_bookings",
+      );
     });
 
     expect(toastSuccess).toHaveBeenCalledWith("Request approved");
     expect(screen.getByRole("button", { name: "Pending (0)" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Approved (1)" })).toBeInTheDocument();
     expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("uses backend conversation summaries for unread badges and opens canonical renter threads", async () => {
+    const user = userEvent.setup();
+    const { booking } = seedOwnerBookingsSession();
+    seedBackendAuthToken();
+    fetchOwnerBookingsMock.mockResolvedValue([booking]);
+
+    fetchConversationsMock.mockResolvedValue([
+      {
+        id: "conversation_owner_bookings",
+        participants: {
+          renterId: "owner_bookings_test",
+          renterName: "Owner Booking Test",
+          renteeId: "rentee_booking_test",
+          renteeName: "Alex Chen",
+        },
+        carId: "car_owner_bookings",
+        carInfo: "Honda CR-V 2023",
+        unreadCount: 2,
+        updatedAt: "2026-03-24T09:00:00Z",
+      },
+    ]);
+
+    renderRenterBookingsPage();
+
+    expect(await screen.findByText(/2 unread/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Message rentee/i }));
+
+    await waitFor(() => {
+      expect(getOrCreateConversationMock).toHaveBeenCalledWith({
+        carId: "car_owner_bookings",
+        renterId: "owner_bookings_test",
+        renteeId: "rentee_booking_test",
+      });
+    });
+
+    expect(await screen.findByText("Renter thread")).toBeInTheDocument();
   });
 });

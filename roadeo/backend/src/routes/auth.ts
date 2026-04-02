@@ -70,8 +70,9 @@ router.get('/auth/me', authenticate, async (req, res, next) => {
 /**
  * GET /api/auth/session
  *
- * Validate a stored token and return the current user's full profile.
- * Called by the frontend on app startup to rehydrate auth state.
+ * Verify the current token and return the authenticated user.
+ * Used by the frontend to rehydrate auth state on app load and
+ * confirm that a stored token is still valid.
  */
 router.get('/auth/session', authenticate, async (req, res, next) => {
   try {
@@ -85,12 +86,13 @@ router.get('/auth/session', authenticate, async (req, res, next) => {
 /**
  * POST /api/auth/logout
  *
- * Stateless logout — no server-side session to invalidate.
- * The frontend clears the token locally; this endpoint exists for
- * logging purposes and future token-blacklist support.
+ * Acknowledge a logout request. With stateless JWT there is no
+ * server-side session to destroy, but this endpoint lets the
+ * frontend call a real API on logout and gives us a hook to add
+ * token-blocklist logic later if needed.
  */
 router.post('/auth/logout', authenticate, (_req, res) => {
-  res.status(200).json({ ok: true });
+  res.status(200).json({ message: 'Logged out successfully' });
 });
 
 export default router;

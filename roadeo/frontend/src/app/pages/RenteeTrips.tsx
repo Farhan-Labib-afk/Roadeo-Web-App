@@ -25,18 +25,25 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu';
 import { useAuth } from '../context/authShared';
-import { fetchRenteeBookings, readLegacyStoredRenteeBookings } from '../services/bookingService';
+import { fetchRenteeBookings } from '../services/bookingService';
+import {
+  buildCreateConversationPayloadForBooking,
+  fetchConversations,
+  getOrCreateConversation,
+  MessagingServiceError,
+  type MessagingParticipantContext,
+} from '../services/messagingService';
 import { buildInboxPath } from '../services/messagingNavigation';
-import { getCars, getConversations, getOrCreateConversationId } from '../utils/mockData';
 import { getFallbackImage } from '../services/carInventoryService';
+import { readAuthToken } from '../services/authStorage';
 import type { Booking, BookingStatus, Car as CarType } from '../types';
+import { toast } from 'sonner';
 
 const NOISE_TEXTURE = `url("data:image/svg+xml,${encodeURIComponent(
   "<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/></filter><rect width='180' height='180' filter='url(%23n)'/></svg>"
 )}")`;
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
-
 type TripsTab = 'all' | 'pending' | 'upcoming' | 'past';
 
 type TripRecord = {
@@ -51,12 +58,6 @@ const EMPTY_TRIPS: TripRecord[] = [];
 
 function isTripsTab(value: string | null): value is TripsTab {
   return value === 'all' || value === 'pending' || value === 'upcoming' || value === 'past';
-}
-
-function wait(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    window.setTimeout(resolve, ms);
-  });
 }
 
 function toStartOfDay(value: Date): Date {
@@ -145,11 +146,9 @@ function buildTripHref(trip: TripRecord): string {
   return params.toString() ? `/rentee/car/${trip.booking.carId}?${params.toString()}` : `/rentee/car/${trip.booking.carId}`;
 }
 
-function buildTripRecords(bookings: Booking[], fallbackCars: CarType[]): TripRecord[] {
-  const carsById = new Map(fallbackCars.map((car) => [car.id, car]));
-
+function buildTripRecords(bookings: Booking[]): TripRecord[] {
   return bookings.map((booking, index) => {
-    const car = booking.car ?? carsById.get(booking.carId);
+    const car = booking.car;
     const gallery = car?.imageUrls?.length ? car.imageUrls : car?.imageUrl ? [car.imageUrl] : [];
 
     return {
@@ -163,18 +162,9 @@ function buildTripRecords(bookings: Booking[], fallbackCars: CarType[]): TripRec
 }
 
 async function fetchRenteeTrips(renteeId: string): Promise<TripRecord[]> {
-  await wait(260);
-  const fallbackCars = getCars();
-  const fallbackBookings = readLegacyStoredRenteeBookings(renteeId);
-
-  try {
-    const backendBookings = await fetchRenteeBookings();
-    return buildTripRecords(backendBookings, fallbackCars);
-  } catch {
-    // Ticket 9 auth migration is not complete yet, so keep a local fallback
-    // until the rentee-side auth/session flow is fully backend-backed.
-    return buildTripRecords(fallbackBookings, fallbackCars);
-  }
+  if (!renteeId) return [];
+  const backendBookings = await fetchRenteeBookings();
+  return buildTripRecords(backendBookings);
 }
 
 export function RenteeTrips() {
@@ -182,6 +172,17 @@ export function RenteeTrips() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user, logout } = useAuth();
+  const participantContext = useMemo<MessagingParticipantContext | null>(() => {
+    if (!user) {
+      return null;
+    }
+
+    return {
+      currentUserId: user.id,
+      currentUserName: user.name,
+      activeRole: 'rentee',
+    };
+  }, [user]);
 
   const [isScrolled, setIsScrolled] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -192,21 +193,39 @@ export function RenteeTrips() {
   }, [navigate, user]);
 
   useEffect(() => {
-    if (!user) {
+    if (!participantContext) {
       Promise.resolve().then(() => setUnreadCount(0));
       return;
     }
 
-    const updateUnread = () => {
-      const conversations = getConversations(user.id, 'rentee');
-      const total = conversations.reduce((sum, conversation) => sum + conversation.unreadCount, 0);
-      setUnreadCount(total);
+    if (!readAuthToken()) {
+      Promise.resolve().then(() => setUnreadCount(0));
+      return;
+    }
+
+    let cancelled = false;
+    const updateUnread = async () => {
+      try {
+        const conversations = await fetchConversations({ participantContext });
+        if (cancelled) return;
+
+        const total = conversations.reduce((sum, conversation) => sum + conversation.unreadCount, 0);
+        setUnreadCount(total);
+      } catch {
+        // Keep the last successful unread count if background refresh fails.
+      }
     };
 
-    updateUnread();
-    const intervalId = window.setInterval(updateUnread, 5000);
-    return () => window.clearInterval(intervalId);
-  }, [user]);
+    void updateUnread();
+    const intervalId = window.setInterval(() => {
+      void updateUnread();
+    }, 5000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [participantContext]);
 
   useEffect(() => {
     const onScroll = () => setIsScrolled(window.scrollY > 24);
@@ -314,10 +333,44 @@ export function RenteeTrips() {
     navigate('/login?mode=rent');
   };
 
+  const renteeInboxHref = buildInboxPath('rentee');
+
   const handleMessageOwner = (trip: TripRecord) => {
-    if (!user) return;
-    const threadId = getOrCreateConversationId(trip.booking.ownerId, user.id, trip.booking.carId);
-    navigate(buildInboxPath('rentee', threadId, { carId: trip.booking.carId }));
+    if (!user) {
+      navigate('/login?mode=rent');
+      return;
+    }
+
+    if (!participantContext || !readAuthToken()) {
+      toast.error('Sign in again to message this owner.');
+      return;
+    }
+
+    void (async () => {
+      try {
+        const conversation = await getOrCreateConversation(
+          buildCreateConversationPayloadForBooking(trip.booking),
+        );
+        navigate(buildInboxPath('rentee', conversation.id, { carId: trip.booking.carId }));
+      } catch (error) {
+        if (error instanceof MessagingServiceError) {
+          if (error.status === 401) {
+            toast.error('Sign in again to message this owner.');
+            return;
+          }
+
+          if (error.status === 403) {
+            toast.error('You are not allowed to message this owner right now.');
+            return;
+          }
+
+          toast.error(error.message || 'Could not open this conversation right now.');
+          return;
+        }
+
+        toast.error('Could not open this conversation right now.');
+      }
+    })();
   };
 
   if (!user) return null;
@@ -359,7 +412,7 @@ export function RenteeTrips() {
               </Link>
 
               <Link
-                to="/rentee/inbox"
+                to={renteeInboxHref}
                 className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-current/25 bg-white/10 px-4 text-sm font-medium transition hover:scale-[1.03]"
                 aria-label="Messages"
               >
@@ -393,7 +446,7 @@ export function RenteeTrips() {
                   {unreadCount > 0 && (
                     <DropdownMenuItem
                       className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium text-[#121417] focus:bg-[#D85C2F]/14 focus:text-[#121417]"
-                      onSelect={() => navigate('/rentee/inbox')}
+                      onSelect={() => navigate(renteeInboxHref)}
                     >
                       {unreadCount} unread message{unreadCount > 1 ? 's' : ''}
                     </DropdownMenuItem>
@@ -466,7 +519,7 @@ export function RenteeTrips() {
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium text-[#121417] focus:bg-[#D85C2F]/14 focus:text-[#121417]"
-                    onSelect={() => navigate('/rentee/inbox')}
+                    onSelect={() => navigate(renteeInboxHref)}
                   >
                     Messages
                   </DropdownMenuItem>

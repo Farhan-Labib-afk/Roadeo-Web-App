@@ -1,6 +1,6 @@
-import { eq } from 'drizzle-orm';
+import { eq, and, sql } from 'drizzle-orm';
 import { db } from '../config/database.js';
-import { users, userProfiles, userPreferences } from '../db/schema.js';
+import { cars, users, userProfiles, userPreferences } from '../db/schema.js';
 import { AppError } from '../middleware/errorHandler.js';
 
 /**
@@ -9,6 +9,7 @@ import { AppError } from '../middleware/errorHandler.js';
  */
 export async function updateProfile(userId: string, data: {
   name?: string;
+  email?: string;
   phone?: string;
   bio?: string;
   location?: string;
@@ -16,6 +17,19 @@ export async function updateProfile(userId: string, data: {
   // Update users table fields if provided
   const userUpdates: Record<string, unknown> = {};
   if (data.name !== undefined) userUpdates.name = data.name;
+  if (data.email !== undefined) {
+    const normalizedEmail = data.email.toLowerCase();
+    const existingEmail = await db.select({ id: users.id })
+      .from(users)
+      .where(eq(users.email, normalizedEmail))
+      .limit(1);
+
+    if (existingEmail.length > 0 && existingEmail[0].id !== userId) {
+      throw new AppError(409, 'CONFLICT', 'An account with this email already exists');
+    }
+
+    userUpdates.email = normalizedEmail;
+  }
   if (data.phone !== undefined) userUpdates.phone = data.phone;
 
   if (Object.keys(userUpdates).length > 0) {
@@ -58,6 +72,36 @@ export async function getPreferences(userId: string) {
   }
 
   return result[0];
+}
+
+/**
+ * Get the authenticated user's owner status summary.
+ */
+export async function getOwnerStatus(userId: string) {
+  const [prefsResult, listingCountResult] = await Promise.all([
+    db.select({
+      ownerEnabled: userPreferences.ownerEnabled,
+    })
+      .from(userPreferences)
+      .where(eq(userPreferences.userId, userId))
+      .limit(1),
+    db.select({
+      count: sql<number>`count(*)::int`,
+    })
+      .from(cars)
+      .where(and(eq(cars.ownerId, userId), sql`${cars.deletedAt} IS NULL`)),
+  ]);
+
+  if (prefsResult.length === 0) {
+    throw new AppError(404, 'NOT_FOUND', 'User preferences not found');
+  }
+
+  const listingCount = listingCountResult[0]?.count ?? 0;
+
+  return {
+    ownerEnabled: prefsResult[0].ownerEnabled || listingCount > 0,
+    listingCount,
+  };
 }
 
 /**
