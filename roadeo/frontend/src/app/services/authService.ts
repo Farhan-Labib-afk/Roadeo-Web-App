@@ -186,6 +186,26 @@ export async function fetchCurrentUser(options: { token?: string } = {}): Promis
   return normalizeUser(payload);
 }
 
+export async function logoutFromBackend(): Promise<void> {
+  const token = readAuthToken();
+  clearAuthToken();
+
+  if (!token) return;
+
+  try {
+    await fetch(buildUrl("/api/auth/logout"), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+    });
+  } catch {
+    // Server unreachable is fine — token is already cleared locally
+  }
+}
+
+/** @deprecated Use logoutFromBackend instead */
 export function logoutFromBackendStorage(): void {
   clearAuthToken();
 }

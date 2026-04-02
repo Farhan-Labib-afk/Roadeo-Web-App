@@ -2,7 +2,6 @@ import type { Booking, BookingStatus, Car } from "../types";
 import { readAuthToken } from "./authStorage";
 
 const DEFAULT_API_BASE_URL = "http://localhost:4000";
-const LEGACY_BOOKINGS_STORAGE_KEY = "roadeo_bookings";
 
 export type BookingRoleFilter = "as_owner" | "as_rentee";
 
@@ -101,42 +100,6 @@ export class BookingServiceError extends Error {
 function getApiBaseUrl(): string {
   const envUrl = import.meta.env.VITE_API_URL as string | undefined;
   return (envUrl && envUrl.trim() ? envUrl : DEFAULT_API_BASE_URL).replace(/\/$/, "");
-}
-
-export function readLegacyStoredBookings(): Booking[] {
-  const raw = localStorage.getItem(LEGACY_BOOKINGS_STORAGE_KEY);
-  if (!raw) return [];
-
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    return normalizeBookings(parsed);
-  } catch {
-    return [];
-  }
-}
-
-export function readLegacyStoredOwnerBookings(ownerId?: string): Booking[] {
-  if (!ownerId) return [];
-  return readLegacyStoredBookings().filter((booking) => booking.ownerId === ownerId);
-}
-
-export function readLegacyStoredRenteeBookings(renteeId?: string): Booking[] {
-  if (!renteeId) return [];
-  return readLegacyStoredBookings().filter((booking) => booking.renteeId === renteeId);
-}
-
-export function mirrorLegacyStoredBooking(updatedBooking: Booking): void {
-  const bookings = readLegacyStoredBookings();
-  const nextBookings = [...bookings];
-  const existingIndex = nextBookings.findIndex((booking) => booking.id === updatedBooking.id);
-
-  if (existingIndex >= 0) {
-    nextBookings[existingIndex] = updatedBooking;
-  } else {
-    nextBookings.push(updatedBooking);
-  }
-
-  localStorage.setItem(LEGACY_BOOKINGS_STORAGE_KEY, JSON.stringify(nextBookings));
 }
 
 function buildUrl(path: string, query?: Record<string, string | number | boolean | undefined>): string {

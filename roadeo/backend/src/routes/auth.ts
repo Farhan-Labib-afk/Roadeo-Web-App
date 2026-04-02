@@ -67,4 +67,32 @@ router.get('/auth/me', authenticate, async (req, res, next) => {
   }
 });
 
+/**
+ * GET /api/auth/session
+ *
+ * Verify the current token and return the authenticated user.
+ * Used by the frontend to check if a stored token is still valid
+ * on app load. Returns 401 if the token is expired or invalid.
+ */
+router.get('/auth/session', authenticate, async (req, res, next) => {
+  try {
+    const user = await getCurrentUser(req.user!.userId);
+    res.status(200).json(user);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/auth/logout
+ *
+ * Acknowledge a logout request. With stateless JWT there is no
+ * server-side session to destroy, but this endpoint lets the
+ * frontend call a real API on logout and gives us a hook to add
+ * token-blocklist logic later if needed.
+ */
+router.post('/auth/logout', authenticate, (_req, res) => {
+  res.status(200).json({ message: 'Logged out successfully' });
+});
+
 export default router;

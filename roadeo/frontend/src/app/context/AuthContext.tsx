@@ -5,7 +5,7 @@ import {
   AuthServiceError,
   fetchCurrentUser,
   loginWithBackend,
-  logoutFromBackendStorage,
+  logoutFromBackend,
   registerWithBackend,
 } from '../services/authService';
 
@@ -46,7 +46,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
 
         if (error instanceof AuthServiceError && error.status === 401) {
-          logoutFromBackendStorage();
+          void logoutFromBackend();
           localStorage.removeItem('roadeo_user');
           setUser(null);
         }
@@ -98,7 +98,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = () => {
     setUser(null);
-    logoutFromBackendStorage();
+    void logoutFromBackend();
     localStorage.removeItem('roadeo_user');
   };
 
