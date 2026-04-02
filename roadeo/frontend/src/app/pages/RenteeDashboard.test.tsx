@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { RouterProvider, createMemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "../context/AuthContext";
-import type { Booking, Car, Conversation, User } from "../types";
+import type { Booking, Conversation, User } from "../types";
 import { RenteeDashboard } from "./RenteeDashboard";
 
 const {
@@ -73,7 +73,7 @@ vi.mock("../services/authService", () => ({
   logoutFromBackend: vi.fn().mockResolvedValue(undefined),
 }));
 
-function seedRenteeDashboardSession(): { user: User; featuredCar: Car } {
+function seedRenteeDashboardSession(): User {
   const user: User = {
     id: "rentee_dashboard_test",
     email: "rentee-dashboard@example.com",
@@ -81,40 +81,10 @@ function seedRenteeDashboardSession(): { user: User; featuredCar: Car } {
     role: "rentee",
     createdAt: "2026-03-22T10:00:00Z",
   };
-
-  const featuredCar: Car = {
-    id: "car_featured_dashboard",
-    ownerId: "owner_featured_dashboard",
-    ownerName: "Featured Owner",
-    make: "Toyota",
-    model: "Camry",
-    year: 2024,
-    imageUrl: "https://example.com/camry.jpg",
-    imageUrls: ["https://example.com/camry.jpg"],
-    pricePerDay: 69,
-    location: "Downtown Calgary",
-    city: "Calgary",
-    transmission: "automatic",
-    fuelType: "hybrid",
-    seats: 5,
-    driverOption: "both",
-    cargoVolumeL: 520,
-    trunkDepthCm: 102,
-    trunkWidthCm: 118,
-    trunkHeightCm: 58,
-    seatsFoldFlat: true,
-    description: "Featured dashboard car",
-    available: true,
-    features: ["Apple CarPlay"],
-    createdAt: "2026-03-10T08:00:00Z",
-  };
-
-  localStorage.setItem("roadeo_cars", JSON.stringify([featuredCar]));
-  localStorage.setItem("roadeo_messages", JSON.stringify([]));
   localStorage.setItem("roadeo_auth_token", "rentee-dashboard-token");
   fetchCurrentUserMock.mockResolvedValue(user);
 
-  return { user, featuredCar };
+  return user;
 }
 
 function buildRenteeBooking(overrides: Partial<Booking>): Booking {

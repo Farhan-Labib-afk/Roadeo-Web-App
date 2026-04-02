@@ -47,10 +47,6 @@ vi.mock("../context/authShared", () => ({
   }),
 }));
 
-vi.mock("../utils/mockData", () => ({
-  getConversations: () => [],
-}));
-
 vi.mock("sonner", () => ({
   toast: {
     success: toastSuccessMock,

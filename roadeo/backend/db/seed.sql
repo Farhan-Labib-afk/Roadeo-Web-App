@@ -1,6 +1,6 @@
 -- Roadeo Seed Data
 -- All passwords: password123 (bcrypt 12 rounds)
--- IDs match frontend mockData.ts for seamless migration
+-- IDs match the former frontend seed dataset for continuity across backend cutover
 
 BEGIN;
 
@@ -59,7 +59,7 @@ INSERT INTO user_preferences (user_id, active_mode, owner_enabled) VALUES
 ON CONFLICT (user_id) DO NOTHING;
 
 -- ============================================================
--- Cars (16 Alberta seed cars matching frontend mockData.ts)
+-- Cars (16 Alberta seed cars carried forward from the former frontend seed dataset)
 -- ============================================================
 INSERT INTO cars (id, owner_id, owner_name_snapshot, make, model, year, image_url, image_urls, price_per_day, location, city, transmission, fuel_type, seats, cargo_volume_l, trunk_depth_cm, trunk_width_cm, trunk_height_cm, seats_fold_flat, description, available, features, created_at) VALUES
   ('car_1', 'user_1', 'Sarah Johnson', 'Toyota', 'Camry', 2022,

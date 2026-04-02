@@ -77,7 +77,6 @@ function seedCarSearchSession(): User {
   };
 
   localStorage.setItem("roadeo_auth_token", "search-token");
-  localStorage.setItem("roadeo_bookings", JSON.stringify([]));
   fetchCurrentUserMock.mockResolvedValue(user);
 
   return user;

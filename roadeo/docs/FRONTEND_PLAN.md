@@ -9,7 +9,7 @@ Build the frontend using the intended product behavior and route set as guidance
 ## Constraints
 
 - This plan started as a frontend-first phase, but the current repo is now mixed: auth, listings, bookings, profile/preferences, inventory reads, and messaging are backend-backed in touched flows.
-- Do not add new `mockData.ts` or `localStorage` authority in pages that already have backend-backed services.
+- The legacy frontend `mockData.ts` runtime has been removed. Do not reintroduce `mockData.ts` or `localStorage` as authority in pages that already have backend-backed services.
 - Keep the app runnable after every work session.
 - Prefer small commits that reflect one completed unit of work.
 
@@ -26,6 +26,8 @@ Build the frontend using the intended product behavior and route set as guidance
 ## Current Status Sync
 
 This plan is currently aligned with `docs/IMPLEMENTATION_TRACKER.md`.
+
+- Runtime data authority note: the shipped app no longer uses a frontend `mockData.ts` runtime. Backend services are the source of truth for tickets that have been cut over.
 
 - Completed tickets: `13 / 21`
 - Current focus: `Ticket 14 - Feature Parity Review and Gap List`
@@ -125,16 +127,21 @@ Verification:
 - [x] Catch-all redirect works.
 - [x] No missing component imports.
 
-## Ticket 4: Shared Types and Mock Data
+## Ticket 4: Shared Types and Legacy Mock-Data Scaffold
 
 Status: Done
 
+Historical note:
+- Ticket 4 originally created a temporary frontend-only `mockData.ts` scaffold during the pre-backend phase.
+- That legacy scaffold has since been removed after the backend cutover.
+- Do not use this section as guidance to recreate frontend runtime seed logic.
+
 - [x] Create `src/app/types.ts`.
-- [x] Build `src/app/utils/mockData.ts` from scratch.
+- [x] Build the initial frontend-only mock-data scaffold during the pre-backend phase.
 - [x] Keep `localStorage` keys stable where the current frontend contracts depend on them.
-- [x] Add app startup mock-data initialization in `App.tsx`.
+- [x] Add temporary app startup seed initialization during the pre-backend phase.
 - [x] Add a Postgres schema planning note under `docs`.
-- [x] Confirm initial users and cars seed correctly.
+- [x] Confirm the initial scaffold supported local-first development before backend cutover.
 
 Suggested commits:
 
@@ -143,9 +150,8 @@ Suggested commits:
 
 Verification:
 
-- [x] Refreshing the app preserves seeded data.
-- [x] Seeded users and vehicles appear in storage.
-- [x] No runtime errors from seed logic.
+- [x] Historical scaffold worked during the pre-backend phase.
+- [x] Current app no longer depends on frontend mock-data seed logic at startup.
 
 ## Ticket 5: Shared Utilities and Service Boundaries
 
