@@ -12,12 +12,22 @@ const toastErrorMock = vi.fn();
 const invalidateQueriesMock = vi.fn();
 
 vi.mock("react-router", async () => {
-  const actual = await vi.importActual<typeof import("react-router")>("react-router");
+  const actual =
+    await vi.importActual<typeof import("react-router")>("react-router");
   return {
     ...actual,
     useNavigate: () => navigateMock,
     useLocation: () => ({ pathname: "/rentee/profile" }),
-    Link: ({ children, to, ...props }: any) => <a href={to} {...props}>{children}</a>,
+    // Typed Link mock to replace previous `any` usage and satisfy ESLint rules
+    Link: ({
+      children,
+      to,
+      ...props
+    }: { children: React.ReactNode; to: string } & Record<string, unknown>) => (
+      <a href={to} {...props}>
+        {children}
+      </a>
+    ),
   };
 });
 
@@ -51,12 +61,13 @@ const fetchMePreferencesMock = vi.fn();
 const patchMePreferencesMock = vi.fn();
 const fetchOwnerStatusMock = vi.fn();
 
+// Using `unknown[]` instead of `any[]` to avoid ESLint no-explicit-any errors
 vi.mock("../services/profileService", () => ({
-  fetchMe: (...args: any[]) => fetchMeMock(...args),
-  patchMe: (...args: any[]) => patchMeMock(...args),
-  fetchMePreferences: (...args: any[]) => fetchMePreferencesMock(...args),
-  patchMePreferences: (...args: any[]) => patchMePreferencesMock(...args),
-  fetchOwnerStatus: (...args: any[]) => fetchOwnerStatusMock(...args),
+  fetchMe: (...args: unknown[]) => fetchMeMock(...args),
+  patchMe: (...args: unknown[]) => patchMeMock(...args),
+  fetchMePreferences: (...args: unknown[]) => fetchMePreferencesMock(...args),
+  patchMePreferences: (...args: unknown[]) => patchMePreferencesMock(...args),
+  fetchOwnerStatus: (...args: unknown[]) => fetchOwnerStatusMock(...args),
 }));
 
 vi.mock("gsap", () => ({
@@ -77,11 +88,16 @@ function renderPage() {
     },
   });
 
-  const originalInvalidateQueries = queryClient.invalidateQueries.bind(queryClient);
-  vi.spyOn(queryClient, "invalidateQueries").mockImplementation((...args: any[]) => {
-    invalidateQueriesMock(...args);
-    return originalInvalidateQueries(...args);
-  });
+// Use correct parameter typing instead of `any` to comply with TypeScript and ESLint rules
+  const originalInvalidateQueries =
+    queryClient.invalidateQueries.bind(queryClient);
+
+  vi.spyOn(queryClient, "invalidateQueries").mockImplementation(
+    (...args: Parameters<typeof queryClient.invalidateQueries>) => {
+      invalidateQueriesMock(...args);
+      return originalInvalidateQueries(...args);
+    },
+  );
 
   return render(
     <QueryClientProvider client={queryClient}>
