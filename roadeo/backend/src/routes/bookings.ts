@@ -60,6 +60,7 @@ router.get('/bookings', authenticate, validateQuery(bookingQuerySchema), async (
     const result = await getUserBookings(req.user!.userId, {
       role: req.query.role as 'as_owner' | 'as_rentee' | undefined,
       status: req.query.status as string | undefined,
+      upcomingOnly: req.query.upcomingOnly === 'true',
     });
     res.status(200).json({ bookings: result });
   } catch (err) {

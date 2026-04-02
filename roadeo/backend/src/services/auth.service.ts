@@ -5,6 +5,7 @@ import { db } from '../config/database.js';
 import { env } from '../config/env.js';
 import { users, userProfiles, userPreferences } from '../db/schema.js';
 import { AppError } from '../middleware/errorHandler.js';
+import { ensureProfileRow, ensurePreferencesRow } from './user.service.js';
 import type { JwtPayload, UserRole } from '../types/index.js';
 
 const SALT_ROUNDS = 12;
@@ -66,25 +67,28 @@ export async function registerUser(data: {
   const passwordHash = await hashPassword(data.password);
   const userId = `user_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
-  // Insert user, profile, and preferences in sequence
-  await db.insert(users).values({
-    id: userId,
-    email: data.email.toLowerCase(),
-    passwordHash,
-    name: data.name,
-    role: data.role,
-    phone: data.phone || null,
-  });
+  // Insert user, profile, and preferences atomically so a partial
+  // failure cannot leave orphaned or half-created accounts.
+  await db.transaction(async (tx) => {
+    await tx.insert(users).values({
+      id: userId,
+      email: data.email.toLowerCase(),
+      passwordHash,
+      name: data.name,
+      role: data.role,
+      phone: data.phone || null,
+    });
 
-  await db.insert(userProfiles).values({
-    userId,
-    location: 'Calgary, AB',
-  });
+    await tx.insert(userProfiles).values({
+      userId,
+      location: 'Calgary, AB',
+    });
 
-  await db.insert(userPreferences).values({
-    userId,
-    activeMode: data.role === 'renter' ? 'owner' : 'rentee',
-    ownerEnabled: data.role === 'renter',
+    await tx.insert(userPreferences).values({
+      userId,
+      activeMode: data.role === 'renter' ? 'owner' : 'rentee',
+      ownerEnabled: data.role === 'renter',
+    });
   });
 
   const token = signToken({ userId, email: data.email.toLowerCase(), role: data.role });
@@ -158,14 +162,11 @@ export async function getCurrentUser(userId: string) {
 
   const user = result[0];
 
-  // Fetch profile and preferences in parallel
-  const [profileResult, prefsResult] = await Promise.all([
-    db.select().from(userProfiles).where(eq(userProfiles.userId, userId)).limit(1),
-    db.select().from(userPreferences).where(eq(userPreferences.userId, userId)).limit(1),
+  // Ensure supporting rows exist (self-heal if missing)
+  const [profile, preferences] = await Promise.all([
+    ensureProfileRow(userId),
+    ensurePreferencesRow(userId),
   ]);
-
-  const profile = profileResult[0] || null;
-  const preferences = prefsResult[0] || null;
 
   return {
     id: user.id,
@@ -174,7 +175,7 @@ export async function getCurrentUser(userId: string) {
     role: user.role,
     phone: user.phone,
     createdAt: user.createdAt,
-    profile: profile ? {
+    profile: {
       avatarUrl: profile.avatarUrl,
       bio: profile.bio,
       location: profile.location,
@@ -183,8 +184,8 @@ export async function getCurrentUser(userId: string) {
       idVerified: profile.idVerified,
       ratingAvg: profile.ratingAvg,
       ratingCount: profile.ratingCount,
-    } : null,
-    preferences: preferences ? {
+    },
+    preferences: {
       activeMode: preferences.activeMode,
       notificationsEnabled: preferences.notificationsEnabled,
       renteeDefaultDriverMode: preferences.renteeDefaultDriverMode,
@@ -196,6 +197,6 @@ export async function getCurrentUser(userId: string) {
       ownerExtraKmFeeDefault: preferences.ownerExtraKmFeeDefault,
       ownerWithDriverOffering: preferences.ownerWithDriverOffering,
       ownerDefaultDriverRate: preferences.ownerDefaultDriverRate,
-    } : null,
+    },
   };
 }

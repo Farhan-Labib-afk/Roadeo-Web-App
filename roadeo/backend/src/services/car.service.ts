@@ -2,6 +2,7 @@ import { eq, and, sql } from 'drizzle-orm';
 import { db } from '../config/database.js';
 import { bookings, cars, users, userProfiles } from '../db/schema.js';
 import { AppError } from '../middleware/errorHandler.js';
+import { enrichInventoryItem } from './inventory.service.js';
 
 /**
  * Get all cars owned by a specific user (for the owner's listing management page).
@@ -15,8 +16,30 @@ export async function getOwnerCars(ownerId: string) {
 }
 
 /**
+ * Get a single car by ID, scoped to the authenticated owner.
+ * Returns 404 if the car does not belong to the requesting owner or
+ * has been soft-deleted. Used by the owner CRUD detail route.
+ */
+export async function getOwnerCarById(carId: string, ownerId: string) {
+  const result = await db.select()
+    .from(cars)
+    .where(and(
+      eq(cars.id, carId),
+      eq(cars.ownerId, ownerId),
+      sql`${cars.deletedAt} IS NULL`,
+    ))
+    .limit(1);
+
+  if (result.length === 0) {
+    throw new AppError(404, 'NOT_FOUND', 'Car listing not found');
+  }
+
+  return result[0];
+}
+
+/**
  * Get a single car by ID with owner information.
- * Used for the car detail page.
+ * Used internally (e.g. by inventory detail).
  */
 export async function getCarById(carId: string) {
   const result = await db.select({
@@ -89,6 +112,11 @@ export async function getInventoryCarById(carId: string) {
     ))
     .orderBy(sql`${bookings.startDate} ASC`);
 
+  const { traits, cargoPresets } = enrichInventoryItem(car, {
+    ratingAvg: ownerRatingAvg,
+    ratingCount: ownerRatingCount,
+  });
+
   return {
     ...car,
     owner: {
@@ -99,6 +127,8 @@ export async function getInventoryCarById(carId: string) {
       ratingCount: ownerRatingCount,
       memberSince: ownerCreatedAt,
     },
+    traits,
+    cargoPresets,
     bookedDateRanges,
   };
 }
@@ -191,13 +221,13 @@ export async function updateCar(carId: string, ownerId: string, data: {
   available?: boolean;
   features?: string[];
 }) {
-  // Verify ownership first
-  const existing = await db.select({ ownerId: cars.ownerId })
+  // Verify ownership and that the listing is not soft-deleted
+  const existing = await db.select({ ownerId: cars.ownerId, deletedAt: cars.deletedAt })
     .from(cars)
     .where(eq(cars.id, carId))
     .limit(1);
 
-  if (existing.length === 0) {
+  if (existing.length === 0 || existing[0].deletedAt !== null) {
     throw new AppError(404, 'NOT_FOUND', 'Car listing not found');
   }
 
@@ -385,12 +415,21 @@ export async function searchCars(filters: {
   const total = countResult[0]?.count || 0;
 
   return {
-    cars: results.map(({ car, ownerName, ownerRatingAvg, ownerRatingCount }) => ({
-      ...car,
-      ownerName,
-      ownerRatingAvg,
-      ownerRatingCount,
-    })),
+    cars: results.map(({ car, ownerName, ownerRatingAvg, ownerRatingCount }) => {
+      const { traits, cargoPresets } = enrichInventoryItem(car, {
+        ratingAvg: ownerRatingAvg,
+        ratingCount: ownerRatingCount,
+      });
+
+      return {
+        ...car,
+        ownerName,
+        ownerRatingAvg,
+        ownerRatingCount,
+        traits,
+        cargoPresets,
+      };
+    }),
     pagination: {
       total,
       limit,
