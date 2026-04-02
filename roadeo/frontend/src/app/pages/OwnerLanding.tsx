@@ -238,14 +238,16 @@ export function OwnerLanding() {
   useEffect(() => {
     let isMounted = true;
 
-    fetchCarInventory({})
+    fetchCarInventory({ driverMode: "without", sort: "recommended" })
       .then((result) => {
         if (!isMounted) return;
 
-        const cars = result.items.filter((car) => car.available);
-
-        if (cars.length > 0) {
-          setListingStack(cars.slice(0, 3).map(toOwnerListing));
+        if (result.compatible.length > 0) {
+          setListingStack(
+            result.compatible
+              .slice(0, 3)
+              .map((item, index) => toOwnerListing(item.car, index)),
+          );
         } else {
           setListingStack(FALLBACK_LISTINGS);
         }
