@@ -115,6 +115,8 @@ const HOSTING_STEPS: HostingStep[] = [
   },
 ];
 
+const DEFAULT_REJECTION_REASON = 'Request declined by owner';
+
 const NOISE_TEXTURE = `url("data:image/svg+xml,${encodeURIComponent(
   "<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/></filter><rect width='180' height='180' filter='url(%23n)'/></svg>"
 )}")`;
@@ -563,7 +565,7 @@ export function RenterDashboard() {
       const serverBooking =
         status === 'approved'
           ? await approveBookingRequest(booking.id)
-          : await rejectBookingRequest(booking.id, booking.message || 'Request declined by owner');
+          : await rejectBookingRequest(booking.id, DEFAULT_REJECTION_REASON);
 
       applyUpdatedBooking(serverBooking);
       toast.success(status === 'approved' ? 'Request approved' : 'Request declined');
