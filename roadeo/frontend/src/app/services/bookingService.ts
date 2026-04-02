@@ -28,8 +28,10 @@ export type CreateBookingPayload = {
   message?: string;
 };
 
+export type MutableBookingStatus = Exclude<BookingStatus, "pending" | "completed">;
+
 export type UpdateBookingStatusPayload = {
-  status: Exclude<BookingStatus, "pending">;
+  status: MutableBookingStatus;
   message?: string;
 };
 
@@ -48,7 +50,7 @@ export type CreateBookingRequestBody = {
 };
 
 export type UpdateBookingStatusRequestBody = {
-  status: Exclude<BookingStatus, "pending">;
+  status: MutableBookingStatus;
   message?: string;
 };
 
@@ -380,6 +382,9 @@ export function buildUpdateBookingStatusRequestBody(
   input: UpdateBookingStatusPayload,
 ): UpdateBookingStatusRequestBody {
   const message = input.message?.trim();
+  if (input.status === "rejected" && !message) {
+    throw new Error("Rejecting a booking requires a message");
+  }
 
   return {
     status: input.status,
@@ -474,7 +479,7 @@ export async function approveBookingRequest(
 
 export async function rejectBookingRequest(
   bookingId: string,
-  message?: string,
+  message: string,
   options: BookingRequestOptions = {},
 ): Promise<Booking> {
   return updateBookingStatusRequest(bookingId, { status: "rejected", message }, options);

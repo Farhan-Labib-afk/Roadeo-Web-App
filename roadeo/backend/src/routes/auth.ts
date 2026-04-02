@@ -30,7 +30,7 @@ const loginSchema = z.object({
 router.post('/auth/register', authLimiter, validate(registerSchema), async (req, res, next) => {
   try {
     const result = await registerUser(req.body);
-    res.status(201).json(result);
+    res.status(201).json({ data: result });
   } catch (err) {
     next(err);
   }
@@ -46,7 +46,7 @@ router.post('/auth/login', authLimiter, validate(loginSchema), async (req, res, 
   try {
     const { email, password } = req.body;
     const result = await loginUser(email, password);
-    res.status(200).json(result);
+    res.status(200).json({ data: result });
   } catch (err) {
     next(err);
   }
@@ -59,22 +59,6 @@ router.post('/auth/login', authLimiter, validate(loginSchema), async (req, res, 
  * Requires a valid JWT in the Authorization header.
  */
 router.get('/auth/me', authenticate, async (req, res, next) => {
-  try {
-    const user = await getCurrentUser(req.user!.userId);
-    res.status(200).json(user);
-  } catch (err) {
-    next(err);
-  }
-});
-
-/**
- * GET /api/auth/session
- *
- * Verify the current token and return the authenticated user.
- * Used by the frontend to rehydrate auth state on app load and
- * confirm that a stored token is still valid.
- */
-router.get('/auth/session', authenticate, async (req, res, next) => {
   try {
     const user = await getCurrentUser(req.user!.userId);
     res.status(200).json(user);

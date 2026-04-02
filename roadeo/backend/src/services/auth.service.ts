@@ -5,11 +5,28 @@ import { db } from '../config/database.js';
 import { env } from '../config/env.js';
 import { users, userProfiles, userPreferences } from '../db/schema.js';
 import { AppError } from '../middleware/errorHandler.js';
-import { ensureProfileRow, ensurePreferencesRow } from './user.service.js';
 import type { JwtPayload, UserRole } from '../types/index.js';
 
 const SALT_ROUNDS = 12;
 const TOKEN_EXPIRY = '24h';
+
+function mapAuthUser(user: {
+  id: string;
+  email: string;
+  name: string;
+  role: string;
+  phone: string | null;
+  createdAt: Date;
+}) {
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    role: user.role,
+    phone: user.phone ?? undefined,
+    createdAt: user.createdAt.toISOString(),
+  };
+}
 
 /**
  * Hash a plaintext password using bcrypt with 12 salt rounds.
@@ -54,10 +71,12 @@ export async function registerUser(data: {
   role: UserRole;
   phone?: string;
 }) {
+  const normalizedEmail = data.email.toLowerCase();
+
   // Check if email is already taken
   const existing = await db.select({ id: users.id })
     .from(users)
-    .where(eq(users.email, data.email.toLowerCase()))
+    .where(eq(users.email, normalizedEmail))
     .limit(1);
 
   if (existing.length > 0) {
@@ -66,17 +85,19 @@ export async function registerUser(data: {
 
   const passwordHash = await hashPassword(data.password);
   const userId = `user_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const createdAt = new Date();
 
   // Insert user, profile, and preferences atomically so a partial
   // failure cannot leave orphaned or half-created accounts.
   await db.transaction(async (tx) => {
     await tx.insert(users).values({
       id: userId,
-      email: data.email.toLowerCase(),
+      email: normalizedEmail,
       passwordHash,
       name: data.name,
       role: data.role,
       phone: data.phone || null,
+      createdAt,
     });
 
     await tx.insert(userProfiles).values({
@@ -91,15 +112,17 @@ export async function registerUser(data: {
     });
   });
 
-  const token = signToken({ userId, email: data.email.toLowerCase(), role: data.role });
+  const token = signToken({ userId, email: normalizedEmail, role: data.role });
 
   return {
     token,
     user: {
       id: userId,
-      email: data.email.toLowerCase(),
+      email: normalizedEmail,
       name: data.name,
       role: data.role,
+      phone: data.phone?.trim() || undefined,
+      createdAt: createdAt.toISOString(),
     },
   };
 }
@@ -135,12 +158,7 @@ export async function loginUser(email: string, password: string) {
 
   return {
     token,
-    user: {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      role: user.role,
-    },
+    user: mapAuthUser(user),
   };
 }
 
@@ -161,42 +179,5 @@ export async function getCurrentUser(userId: string) {
   }
 
   const user = result[0];
-
-  // Ensure supporting rows exist (self-heal if missing)
-  const [profile, preferences] = await Promise.all([
-    ensureProfileRow(userId),
-    ensurePreferencesRow(userId),
-  ]);
-
-  return {
-    id: user.id,
-    email: user.email,
-    name: user.name,
-    role: user.role,
-    phone: user.phone,
-    createdAt: user.createdAt,
-    profile: {
-      avatarUrl: profile.avatarUrl,
-      bio: profile.bio,
-      location: profile.location,
-      emailVerified: profile.emailVerified,
-      phoneVerified: profile.phoneVerified,
-      idVerified: profile.idVerified,
-      ratingAvg: profile.ratingAvg,
-      ratingCount: profile.ratingCount,
-    },
-    preferences: {
-      activeMode: preferences.activeMode,
-      notificationsEnabled: preferences.notificationsEnabled,
-      renteeDefaultDriverMode: preferences.renteeDefaultDriverMode,
-      renteePreferredTravelZone: preferences.renteePreferredTravelZone,
-      renteeTypicalDailyDistanceBand: preferences.renteeTypicalDailyDistanceBand,
-      ownerEnabled: preferences.ownerEnabled,
-      ownerDefaultTravelZoneAllowed: preferences.ownerDefaultTravelZoneAllowed,
-      ownerDefaultDailyKmIncluded: preferences.ownerDefaultDailyKmIncluded,
-      ownerExtraKmFeeDefault: preferences.ownerExtraKmFeeDefault,
-      ownerWithDriverOffering: preferences.ownerWithDriverOffering,
-      ownerDefaultDriverRate: preferences.ownerDefaultDriverRate,
-    },
-  };
+  return mapAuthUser(user);
 }

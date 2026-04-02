@@ -130,13 +130,42 @@ describe('user.service ensurePreferencesRow', () => {
 
 describe('user.service getPreferences', () => {
   it('self-heals when preferences row is missing', async () => {
-    const defaultPrefs = { userId: 'user_1', activeMode: 'rentee', ownerEnabled: false };
+    const defaultPrefs = {
+      userId: 'user_1',
+      activeMode: 'rentee',
+      notificationsEnabled: true,
+      renteeDefaultDriverMode: 'without',
+      renteePreferredTravelZone: 'province',
+      renteeTypicalDailyDistanceBand: '100_250',
+      ownerEnabled: false,
+      ownerDefaultTravelZoneAllowed: 'province',
+      ownerDefaultDailyKmIncluded: 200,
+      ownerExtraKmFeeDefault: '',
+      ownerWithDriverOffering: false,
+      ownerDefaultDriverRate: '',
+    };
     // ensurePreferencesRow: first select empty, insert, second select returns defaults
     selectResults = [[], [defaultPrefs]];
 
     const result = await getPreferences('user_1');
 
-    expect(result).toEqual(defaultPrefs);
+    expect(result).toEqual({
+      activeMode: 'rentee',
+      notificationsEnabled: true,
+      rentee: {
+        defaultDriverMode: 'without',
+        preferredTravelZone: 'province',
+        typicalDailyDistanceBand: '100_250',
+      },
+      owner: {
+        ownerEnabled: false,
+        defaultTravelZoneAllowed: 'province',
+        defaultDailyKmIncluded: 200,
+        extraKmFeeDefault: '',
+        withDriverOffering: false,
+        defaultDriverRate: '',
+      },
+    });
     expect(mockDb.insert).toHaveBeenCalledOnce();
   });
 });

@@ -14,11 +14,15 @@ import type { UserRole } from '../types/index.js';
 export function authenticate(req: Request, _res: Response, next: NextFunction): void {
   const authHeader = req.headers.authorization;
 
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  if (!authHeader) {
     throw new AppError(401, 'TOKEN_MISSING', 'Authentication required. Please log in');
   }
 
-  const token = authHeader.slice(7); // Remove "Bearer " prefix
+  const [scheme, token, ...rest] = authHeader.trim().split(/\s+/);
+  if (scheme !== 'Bearer' || !token || rest.length > 0) {
+    throw new AppError(401, 'TOKEN_INVALID', 'Invalid authentication token. Please log in again');
+  }
+
   const payload = verifyToken(token);
   req.user = payload;
   next();

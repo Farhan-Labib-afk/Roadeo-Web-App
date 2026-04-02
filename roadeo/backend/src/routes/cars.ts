@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { validate, validateParams } from '../middleware/validate.js';
+import { validate, validateParams, validateQuery } from '../middleware/validate.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { getOwnerCars, getOwnerCarById, createCar, updateCar, deleteCar } from '../services/car.service.js';
 
@@ -10,6 +10,13 @@ const router = Router();
 const carIdParamSchema = z.object({
   id: z.string().min(1, 'Car ID is required'),
 });
+
+const ownerCarsQuerySchema = z.object({
+  status: z.enum(['all', 'available', 'unavailable']).optional(),
+  search: z.string().trim().max(100).optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(50).optional(),
+}).passthrough();
 
 const createCarSchema = z.object({
   make: z.string().min(1, 'Make is required').max(50),
@@ -64,10 +71,15 @@ const updateCarSchema = z.object({
  * Get all cars owned by the authenticated user.
  * Used by the RenterListings page for managing own listings.
  */
-router.get('/cars', authenticate, requireRole('renter'), async (req, res, next) => {
+router.get('/cars', authenticate, requireRole('renter'), validateQuery(ownerCarsQuerySchema), async (req, res, next) => {
   try {
-    const carList = await getOwnerCars(req.user!.userId);
-    res.status(200).json({ cars: carList });
+    const carList = await getOwnerCars(req.user!.userId, {
+      status: req.query.status as 'all' | 'available' | 'unavailable' | undefined,
+      search: req.query.search as string | undefined,
+      page: req.query.page as number | undefined,
+      limit: req.query.limit as number | undefined,
+    });
+    res.status(200).json(carList);
   } catch (err) {
     next(err);
   }

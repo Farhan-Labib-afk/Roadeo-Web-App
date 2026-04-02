@@ -48,6 +48,7 @@ cache:
   - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     changes: &backend_changes
       - .gitlab-ci.yml
+      - compose.yaml
       - roadeo/backend/**/*
   - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     changes: *backend_changes

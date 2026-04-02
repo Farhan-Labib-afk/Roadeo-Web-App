@@ -109,7 +109,7 @@ export type FetchOptions = Omit<RequestInit, 'headers'> & {
  * - Throws `ApiError` on non-2xx responses with backend error details.
  *
  * @example
- * const user = await apiFetch<User>('/auth/session');
+ * const user = await apiFetch<User>('/me');
  * const result = await apiFetch<AuthResponse>('/auth/login', {
  *   method: 'POST',
  *   body: JSON.stringify({ email, password }),

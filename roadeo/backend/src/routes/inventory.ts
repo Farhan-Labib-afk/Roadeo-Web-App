@@ -1,59 +1,72 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { validateQuery, validateParams } from '../middleware/validate.js';
-import { searchCars, getInventoryCarById } from '../services/car.service.js';
+import { getInventoryDetail, searchInventory } from '../services/inventory.service.js';
 
 const router = Router();
 
-// Search query parameter validation
 const searchQuerySchema = z.object({
-  city: z.string().optional(),
-  minPrice: z.string().transform(Number).pipe(z.number().min(0)).optional(),
-  maxPrice: z.string().transform(Number).pipe(z.number().min(0)).optional(),
-  transmission: z.enum(['automatic', 'manual']).optional(),
-  fuelType: z.enum(['petrol', 'diesel', 'electric', 'hybrid']).optional(),
-  minSeats: z.string().transform(Number).pipe(z.number().int().min(1)).optional(),
+  city: z.string().trim().optional(),
+  from: z.string().trim().optional(),
+  to: z.string().trim().optional(),
   driverMode: z.enum(['with', 'without']).optional(),
-  minCargoVolumeL: z.string().transform(Number).pipe(z.number().int().min(0)).optional(),
-  sort: z.enum(['price_asc', 'price_desc', 'newest', 'seats_desc']).optional(),
-  limit: z.string().transform(Number).pipe(z.number().int().min(1).max(50)).optional(),
-  offset: z.string().transform(Number).pipe(z.number().int().min(0)).optional(),
-}).passthrough();
+  travelZone: z.enum(['city', 'province', 'canada', 'unsure']).optional(),
+  dailyKmEstimate: z.coerce.number().int().min(1).optional(),
+  totalKmEstimate: z.coerce.number().int().min(1).optional(),
+  cargoPreset: z.enum(['carry_on_2', 'suitcase_large_3', 'stroller']).optional(),
+  minCargoVolumeL: z.coerce.number().int().min(0).optional(),
+  requiresSeatsFoldFlat: z.union([z.literal('true'), z.literal('false')]).transform((value) => value === 'true').optional(),
+  priceMax: z.coerce.number().min(0).optional(),
+  carType: z.enum(['all', 'sedan', 'suv', 'luxury']).optional(),
+  sort: z.enum(['recommended', 'price_low', 'price_high', 'rating']).optional(),
+  featured: z.union([z.literal('true'), z.literal('false')]).transform((value) => value === 'true').optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(50).optional(),
+}).passthrough().superRefine((query, ctx) => {
+  if ((query.from && !query.to) || (!query.from && query.to)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Both from and to must be provided together',
+    });
+    return;
+  }
+
+  if (!query.from || !query.to) return;
+
+  const fromDate = new Date(query.from);
+  const toDate = new Date(query.to);
+  if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime())) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'from and to must be valid ISO date strings',
+    });
+    return;
+  }
+
+  if (toDate <= fromDate) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'to must be after from',
+    });
+  }
+});
 
 const inventoryIdParamSchema = z.object({
   id: z.string().min(1, 'Car ID is required'),
 });
 
-/**
- * GET /api/inventory
- *
- * Search available cars with filters. Used by the CarSearch page.
- * All query parameters are optional — omitting them returns all available cars.
- *
- * Query params:
- *   city, minPrice, maxPrice, transmission, fuelType,
- *   minSeats, driverMode, minCargoVolumeL,
- *   sort (price_asc, price_desc, newest, seats_desc),
- *   limit (default 20, max 50), offset (default 0)
- */
 router.get('/inventory', validateQuery(searchQuerySchema), async (req, res, next) => {
   try {
-    const results = await searchCars(req.query as Record<string, unknown>);
+    const results = await searchInventory(req.query as Parameters<typeof searchInventory>[0]);
     res.status(200).json(results);
   } catch (err) {
     next(err);
   }
 });
 
-/**
- * GET /api/inventory/:id
- *
- * Get full car details with owner info. Used by the CarDetails page.
- * Returns computed fields like owner rating and response time.
- */
 router.get('/inventory/:id', validateParams(inventoryIdParamSchema), async (req, res, next) => {
   try {
-    const car = await getInventoryCarById(req.params.id);
+    const car = await getInventoryDetail(req.params.id);
     res.status(200).json(car);
   } catch (err) {
     next(err);
