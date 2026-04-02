@@ -50,6 +50,7 @@ vi.mock("../../services/authService", () => ({
   loginWithBackend: loginWithBackendMock,
   registerWithBackend: registerWithBackendMock,
   logoutFromBackendStorage: logoutFromBackendStorageMock,
+  logoutFromBackend: vi.fn().mockResolvedValue(undefined),
 }));
 
 function renderLoginPage(initialEntry = "/login?mode=rent") {

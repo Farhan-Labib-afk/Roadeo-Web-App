@@ -9,6 +9,10 @@ type Props = {
   requiredRole?: UserRole;
 };
 
+function roleDashboard(role: string): string {
+  return role === 'renter' ? '/renter/dashboard' : '/rentee/dashboard';
+}
+
 /**
  * Wraps routes that require authentication. Redirects unauthenticated
  * users to /login, and users with the wrong role to their own dashboard.
@@ -22,8 +26,7 @@ export function ProtectedRoute({ children, requiredRole }: Props) {
   }
 
   if (requiredRole && user.role !== requiredRole) {
-    const home = user.role === 'renter' ? '/renter/dashboard' : '/rentee/dashboard';
-    return <Navigate to={home} replace />;
+    return <Navigate to={roleDashboard(user.role)} replace />;
   }
 
   return <>{children}</>;
@@ -37,9 +40,21 @@ export function GuestRoute({ children }: { children: ReactNode }) {
   const { user, isAuthenticated } = useAuth();
 
   if (isAuthenticated && user) {
-    const home = user.role === 'renter' ? '/renter/dashboard' : '/rentee/dashboard';
-    return <Navigate to={home} replace />;
+    return <Navigate to={roleDashboard(user.role)} replace />;
   }
 
   return <>{children}</>;
+}
+
+/** Pre-built guard wrappers for use in route definitions */
+export function RenterGuard({ children }: { children: ReactNode }) {
+  return <ProtectedRoute requiredRole="renter">{children}</ProtectedRoute>;
+}
+
+export function RenteeGuard({ children }: { children: ReactNode }) {
+  return <ProtectedRoute requiredRole="rentee">{children}</ProtectedRoute>;
+}
+
+export function AuthGuard({ children }: { children: ReactNode }) {
+  return <ProtectedRoute>{children}</ProtectedRoute>;
 }

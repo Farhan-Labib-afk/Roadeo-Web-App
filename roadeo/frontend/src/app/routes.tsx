@@ -16,18 +16,7 @@ import { InboxPage } from './pages/Inbox';
 import { UnifiedProfile } from './pages/UnifiedProfile';
 import { Root } from './Root';
 import { routerBasenameFromBaseUrl } from './routerBase';
-import { ProtectedRoute, GuestRoute } from './components/ProtectedRoute';
-
-// Wrappers for each role so JSX is valid inside createBrowserRouter
-function RenterGuard({ children }: { children: React.ReactNode }) {
-  return <ProtectedRoute requiredRole="renter">{children}</ProtectedRoute>;
-}
-function RenteeGuard({ children }: { children: React.ReactNode }) {
-  return <ProtectedRoute requiredRole="rentee">{children}</ProtectedRoute>;
-}
-function AuthGuard({ children }: { children: React.ReactNode }) {
-  return <ProtectedRoute>{children}</ProtectedRoute>;
-}
+import { RenterGuard, RenteeGuard, AuthGuard, GuestRoute } from './components/ProtectedRoute';
 
 export const router = createBrowserRouter([
   {
