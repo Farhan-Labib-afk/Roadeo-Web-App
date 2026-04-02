@@ -4,6 +4,57 @@ import { cars, users, userProfiles, userPreferences } from '../db/schema.js';
 import { AppError } from '../middleware/errorHandler.js';
 
 /**
+ * Ensure a user_profiles row exists for the given userId.
+ * Creates one with defaults if missing. Returns the row.
+ */
+export async function ensureProfileRow(userId: string) {
+  const existing = await db.select()
+    .from(userProfiles)
+    .where(eq(userProfiles.userId, userId))
+    .limit(1);
+
+  if (existing.length > 0) return existing[0];
+
+  await db.insert(userProfiles).values({
+    userId,
+    location: 'Calgary, AB',
+  });
+
+  const created = await db.select()
+    .from(userProfiles)
+    .where(eq(userProfiles.userId, userId))
+    .limit(1);
+
+  return created[0];
+}
+
+/**
+ * Ensure a user_preferences row exists for the given userId.
+ * Creates one with defaults if missing. Returns the row.
+ */
+export async function ensurePreferencesRow(userId: string) {
+  const existing = await db.select()
+    .from(userPreferences)
+    .where(eq(userPreferences.userId, userId))
+    .limit(1);
+
+  if (existing.length > 0) return existing[0];
+
+  await db.insert(userPreferences).values({
+    userId,
+    activeMode: 'rentee',
+    ownerEnabled: false,
+  });
+
+  const created = await db.select()
+    .from(userPreferences)
+    .where(eq(userPreferences.userId, userId))
+    .limit(1);
+
+  return created[0];
+}
+
+/**
  * Update the current user's basic info (name, phone) and profile fields.
  * Only provided fields are updated — omitted fields keep their current values.
  */
@@ -49,6 +100,8 @@ export async function updateProfile(userId: string, data: {
   if (data.location !== undefined) profileUpdates.location = data.location;
 
   if (Object.keys(profileUpdates).length > 0) {
+    // Ensure the profile row exists before updating
+    await ensureProfileRow(userId);
     profileUpdates.updatedAt = new Date();
     await db.update(userProfiles)
       .set(profileUpdates)
@@ -60,31 +113,19 @@ export async function updateProfile(userId: string, data: {
 
 /**
  * Get the current user's preferences.
+ * Creates a default preferences row if one does not exist.
  */
 export async function getPreferences(userId: string) {
-  const result = await db.select()
-    .from(userPreferences)
-    .where(eq(userPreferences.userId, userId))
-    .limit(1);
-
-  if (result.length === 0) {
-    throw new AppError(404, 'NOT_FOUND', 'User preferences not found');
-  }
-
-  return result[0];
+  return ensurePreferencesRow(userId);
 }
 
 /**
  * Get the authenticated user's owner status summary.
+ * Creates a default preferences row if one does not exist.
  */
 export async function getOwnerStatus(userId: string) {
-  const [prefsResult, listingCountResult] = await Promise.all([
-    db.select({
-      ownerEnabled: userPreferences.ownerEnabled,
-    })
-      .from(userPreferences)
-      .where(eq(userPreferences.userId, userId))
-      .limit(1),
+  const [prefs, listingCountResult] = await Promise.all([
+    ensurePreferencesRow(userId),
     db.select({
       count: sql<number>`count(*)::int`,
     })
@@ -92,14 +133,10 @@ export async function getOwnerStatus(userId: string) {
       .where(and(eq(cars.ownerId, userId), sql`${cars.deletedAt} IS NULL`)),
   ]);
 
-  if (prefsResult.length === 0) {
-    throw new AppError(404, 'NOT_FOUND', 'User preferences not found');
-  }
-
   const listingCount = listingCountResult[0]?.count ?? 0;
 
   return {
-    ownerEnabled: prefsResult[0].ownerEnabled || listingCount > 0,
+    ownerEnabled: prefs.ownerEnabled || listingCount > 0,
     listingCount,
   };
 }
@@ -136,14 +173,12 @@ export async function updatePreferences(userId: string, data: {
   if (data.ownerWithDriverOffering !== undefined) updates.ownerWithDriverOffering = data.ownerWithDriverOffering;
   if (data.ownerDefaultDriverRate !== undefined) updates.ownerDefaultDriverRate = data.ownerDefaultDriverRate;
 
-  const result = await db.update(userPreferences)
-    .set(updates)
-    .where(eq(userPreferences.userId, userId))
-    .returning({ userId: userPreferences.userId });
+  // Ensure the preferences row exists before updating
+  await ensurePreferencesRow(userId);
 
-  if (result.length === 0) {
-    throw new AppError(404, 'NOT_FOUND', 'User preferences not found');
-  }
+  await db.update(userPreferences)
+    .set(updates)
+    .where(eq(userPreferences.userId, userId));
 
   return { updated: true };
 }

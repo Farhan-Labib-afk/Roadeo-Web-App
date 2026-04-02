@@ -5,6 +5,7 @@ import { db } from '../config/database.js';
 import { env } from '../config/env.js';
 import { users, userProfiles, userPreferences } from '../db/schema.js';
 import { AppError } from '../middleware/errorHandler.js';
+import { ensureProfileRow, ensurePreferencesRow } from './user.service.js';
 import type { JwtPayload, UserRole } from '../types/index.js';
 
 const SALT_ROUNDS = 12;
@@ -161,14 +162,11 @@ export async function getCurrentUser(userId: string) {
 
   const user = result[0];
 
-  // Fetch profile and preferences in parallel
-  const [profileResult, prefsResult] = await Promise.all([
-    db.select().from(userProfiles).where(eq(userProfiles.userId, userId)).limit(1),
-    db.select().from(userPreferences).where(eq(userPreferences.userId, userId)).limit(1),
+  // Ensure supporting rows exist (self-heal if missing)
+  const [profile, preferences] = await Promise.all([
+    ensureProfileRow(userId),
+    ensurePreferencesRow(userId),
   ]);
-
-  const profile = profileResult[0] || null;
-  const preferences = prefsResult[0] || null;
 
   return {
     id: user.id,
@@ -177,7 +175,7 @@ export async function getCurrentUser(userId: string) {
     role: user.role,
     phone: user.phone,
     createdAt: user.createdAt,
-    profile: profile ? {
+    profile: {
       avatarUrl: profile.avatarUrl,
       bio: profile.bio,
       location: profile.location,
@@ -186,8 +184,8 @@ export async function getCurrentUser(userId: string) {
       idVerified: profile.idVerified,
       ratingAvg: profile.ratingAvg,
       ratingCount: profile.ratingCount,
-    } : null,
-    preferences: preferences ? {
+    },
+    preferences: {
       activeMode: preferences.activeMode,
       notificationsEnabled: preferences.notificationsEnabled,
       renteeDefaultDriverMode: preferences.renteeDefaultDriverMode,
@@ -199,6 +197,6 @@ export async function getCurrentUser(userId: string) {
       ownerExtraKmFeeDefault: preferences.ownerExtraKmFeeDefault,
       ownerWithDriverOffering: preferences.ownerWithDriverOffering,
       ownerDefaultDriverRate: preferences.ownerDefaultDriverRate,
-    } : null,
+    },
   };
 }
