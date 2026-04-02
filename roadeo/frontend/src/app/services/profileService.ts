@@ -327,7 +327,7 @@ export async function patchMePreferences(
   _userId: string,
   updates: Partial<UnifiedPreferences>,
 ): Promise<UnifiedPreferences> {
-  void userId;
+  void _userId;
   const response = await requestJson<unknown>("/api/me/preferences", {
     method: "PATCH",
     body: JSON.stringify(buildPreferencesPatchPayload(updates)),

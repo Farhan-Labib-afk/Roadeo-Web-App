@@ -198,7 +198,7 @@ export function LandingPage() {
   const storyTextureRef = useRef<HTMLDivElement | null>(null);
 
   const [isNavSolid, setIsNavSolid] = useState(false);
-  const [availableCars, setAvailableCars] = useState<CarType[]>([]);
+  const [availableCount, setAvailableCount] = useState(0);
   const [featuredStack, setFeaturedStack] =
     useState<FeaturedCardVM[]>(FALLBACK_FEATURED);
 
@@ -313,9 +313,7 @@ export function LandingPage() {
       .then((result) => {
         if (!isMounted) return;
 
-        const cars = result.compatible.map((item) => item.car);
-
-        setAvailableCars(cars);
+        setAvailableCount(result.totalAvailable);
 
         if (result.compatible.length > 0) {
           setFeaturedStack(
@@ -329,7 +327,7 @@ export function LandingPage() {
       })
       .catch(() => {
         if (!isMounted) return;
-        setAvailableCars([]);
+        setAvailableCount(0);
         setFeaturedStack(FALLBACK_FEATURED);
       });
 
