@@ -1,3 +1,4 @@
+import { fetchCarInventory } from "../../services/carInventoryService";
 import { Link } from "react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
@@ -17,7 +18,6 @@ import {
 } from "lucide-react";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { getCars } from "../../utils/mockData";
 import type { Car as CarType } from "../../types";
 
 gsap.registerPlugin(ScrollTrigger);
@@ -192,20 +192,15 @@ function toFeaturedCard(car: CarType): FeaturedCardVM {
   };
 }
 
-function getAvailableCars(): CarType[] {
-  return getCars().filter((car) => car.available);
-}
+
 
 export function LandingPage() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const storyTextureRef = useRef<HTMLDivElement | null>(null);
 
   const [isNavSolid, setIsNavSolid] = useState(false);
-  const availableCars = useMemo(() => getAvailableCars(), []);
-  const [featuredStack, setFeaturedStack] = useState<FeaturedCardVM[]>(() => {
-    const cars = getAvailableCars();
-    return cars.length > 0 ? cars.slice(0, 3).map(toFeaturedCard) : FALLBACK_FEATURED;
-  });
+  const [availableCars, setAvailableCars] = useState<CarType[]>([]);
+  const [featuredStack, setFeaturedStack] = useState<FeaturedCardVM[]>(FALLBACK_FEATURED);
 
   useEffect(() => {
     const onScroll = () => {
@@ -308,6 +303,34 @@ export function LandingPage() {
       ctx.revert();
     };
   }, []);
+
+  useEffect(() => {
+  let isMounted = true;
+
+  fetchCarInventory({})
+    .then((result) => {
+      if (!isMounted) return;
+
+      const cars = result.items.filter((car) => car.available);
+
+      setAvailableCars(cars);
+
+      if (cars.length > 0) {
+        setFeaturedStack(cars.slice(0, 3).map(toFeaturedCard));
+      } else {
+        setFeaturedStack(FALLBACK_FEATURED);
+      }
+    })
+    .catch(() => {
+      if (!isMounted) return;
+      setAvailableCars([]);
+      setFeaturedStack(FALLBACK_FEATURED);
+    });
+
+  return () => {
+    isMounted = false;
+  };
+}, []);
 
   const stats = useMemo(() => {
     const available = availableCars.length || 247;
