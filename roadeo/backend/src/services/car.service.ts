@@ -2,6 +2,7 @@ import { eq, and, sql } from 'drizzle-orm';
 import { db } from '../config/database.js';
 import { bookings, cars, users, userProfiles } from '../db/schema.js';
 import { AppError } from '../middleware/errorHandler.js';
+import { enrichInventoryItem } from './inventory.service.js';
 
 /**
  * Get all cars owned by a specific user (for the owner's listing management page).
@@ -111,6 +112,11 @@ export async function getInventoryCarById(carId: string) {
     ))
     .orderBy(sql`${bookings.startDate} ASC`);
 
+  const { traits, cargoPresets } = enrichInventoryItem(car, {
+    ratingAvg: ownerRatingAvg,
+    ratingCount: ownerRatingCount,
+  });
+
   return {
     ...car,
     owner: {
@@ -121,6 +127,8 @@ export async function getInventoryCarById(carId: string) {
       ratingCount: ownerRatingCount,
       memberSince: ownerCreatedAt,
     },
+    traits,
+    cargoPresets,
     bookedDateRanges,
   };
 }
@@ -407,12 +415,21 @@ export async function searchCars(filters: {
   const total = countResult[0]?.count || 0;
 
   return {
-    cars: results.map(({ car, ownerName, ownerRatingAvg, ownerRatingCount }) => ({
-      ...car,
-      ownerName,
-      ownerRatingAvg,
-      ownerRatingCount,
-    })),
+    cars: results.map(({ car, ownerName, ownerRatingAvg, ownerRatingCount }) => {
+      const { traits, cargoPresets } = enrichInventoryItem(car, {
+        ratingAvg: ownerRatingAvg,
+        ratingCount: ownerRatingCount,
+      });
+
+      return {
+        ...car,
+        ownerName,
+        ownerRatingAvg,
+        ownerRatingCount,
+        traits,
+        cargoPresets,
+      };
+    }),
     pagination: {
       total,
       limit,
