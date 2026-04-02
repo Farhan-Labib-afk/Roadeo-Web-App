@@ -1,6 +1,7 @@
-import { Link } from 'react-router';
-import { useEffect, useRef, useState } from 'react';
-import type { LucideIcon } from 'lucide-react';
+import { fetchCarInventory } from "../services/carInventoryService";
+import { Link } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import type { LucideIcon } from "lucide-react";
 import {
   ArrowRight,
   Camera,
@@ -18,11 +19,10 @@ import {
   SlidersHorizontal,
   UserCircle,
   Wallet,
-} from 'lucide-react';
-import { gsap } from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { getCars } from '../utils/mockData';
-import type { Car as CarType } from '../types';
+} from "lucide-react";
+import { gsap } from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+import type { Car as CarType } from "../types";
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -37,62 +37,66 @@ type OwnerListingCard = {
 };
 
 const NOISE_TEXTURE = `url("data:image/svg+xml,${encodeURIComponent(
-  "<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/></filter><rect width='180' height='180' filter='url(%23n)'/></svg>"
+  "<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/></filter><rect width='180' height='180' filter='url(%23n)'/></svg>",
 )}")`;
 
 const FALLBACK_LISTINGS: OwnerListingCard[] = [
   {
-    id: 'owner_fallback_1',
+    id: "owner_fallback_1",
     imageUrl:
-      'https://images.unsplash.com/photo-1616455263449-0bd3aac04029?q=80&w=687&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D',
-    title: 'BMW 3 Series',
+      "https://images.unsplash.com/photo-1616455263449-0bd3aac04029?q=80&w=687&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D",
+    title: "BMW 3 Series",
     pricePerDay: 95,
     kmPerDay: 180,
-    zone: 'City',
-    tag: 'City-Friendly',
+    zone: "City",
+    tag: "City-Friendly",
   },
   {
-    id: 'owner_fallback_2',
+    id: "owner_fallback_2",
     imageUrl:
-      'https://images.unsplash.com/photo-1605494540548-deb0474f970a?q=80&w=733&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D',
-    title: 'Audi Q5',
+      "https://images.unsplash.com/photo-1605494540548-deb0474f970a?q=80&w=733&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D",
+    title: "Audi Q5",
     pricePerDay: 128,
     kmPerDay: 240,
-    zone: 'Province',
-    tag: 'Weekend Escape',
+    zone: "Province",
+    tag: "Weekend Escape",
   },
   {
-    id: 'owner_fallback_3',
+    id: "owner_fallback_3",
     imageUrl:
-      'https://images.unsplash.com/photo-1551830820-330a71b99659?auto=format&fit=crop&w=900&q=80',
-    title: 'Mercedes C-Class',
+      "https://images.unsplash.com/photo-1551830820-330a71b99659?auto=format&fit=crop&w=900&q=80",
+    title: "Mercedes C-Class",
     pricePerDay: 112,
     kmPerDay: 160,
-    zone: 'City',
-    tag: 'With Driver Option',
+    zone: "City",
+    tag: "With Driver Option",
   },
 ];
 
-const OWNER_PROCESS_STEPS: Array<{ icon: LucideIcon; title: string; desc: string }> = [
+const OWNER_PROCESS_STEPS: Array<{
+  icon: LucideIcon;
+  title: string;
+  desc: string;
+}> = [
   {
     icon: Camera,
-    title: '1. Create Listing',
+    title: "1. Create Listing",
     desc: "Upload quality photos and describe your car's best features.",
   },
   {
     icon: SlidersHorizontal,
-    title: '2. Set Rules',
-    desc: 'Define daily km limits, travel zones, and your preferred pricing.',
+    title: "2. Set Rules",
+    desc: "Define daily km limits, travel zones, and your preferred pricing.",
   },
   {
     icon: CheckCircle2,
-    title: '3. Review & Approve',
-    desc: 'Get notified of trip requests. Check renter profiles and approve.',
+    title: "3. Review & Approve",
+    desc: "Get notified of trip requests. Check renter profiles and approve.",
   },
   {
     icon: Wallet,
-    title: '4. Hand Off & Earn',
-    desc: 'Meet the renter, hand over the keys, and receive your payout.',
+    title: "4. Hand Off & Earn",
+    desc: "Meet the renter, hand over the keys, and receive your payout.",
   },
 ];
 
@@ -104,69 +108,72 @@ const OWNER_JOURNEY_STEPS: Array<{
   textClass: string;
 }> = [
   {
-    id: 'j1',
-    title: 'List & Price',
-    desc: 'Create your listing in minutes. Use our dynamic pricing tool to maximize earnings on weekends and holidays, or set a flat daily rate.',
-    colorClass: 'bg-[#121417]',
-    textClass: 'text-[#F4EFE8]',
+    id: "j1",
+    title: "List & Price",
+    desc: "Create your listing in minutes. Use our dynamic pricing tool to maximize earnings on weekends and holidays, or set a flat daily rate.",
+    colorClass: "bg-[#121417]",
+    textClass: "text-[#F4EFE8]",
   },
   {
-    id: 'j2',
-    title: 'Approve Requests',
-    desc: 'When a verified renter wants your car, you get an alert. Review their profile, destination, and trip length. Approve if it fits your schedule.',
-    colorClass: 'bg-[#F4EFE8]',
-    textClass: 'text-[#121417]',
+    id: "j2",
+    title: "Approve Requests",
+    desc: "When a verified renter wants your car, you get an alert. Review their profile, destination, and trip length. Approve if it fits your schedule.",
+    colorClass: "bg-[#F4EFE8]",
+    textClass: "text-[#121417]",
   },
   {
-    id: 'j3',
-    title: 'Trip Complete & Earn',
-    desc: 'The renter returns your car. We process the payment instantly, and your earnings are deposited directly to your bank account.',
-    colorClass: 'bg-[#D85C2F]',
-    textClass: 'text-[#F4EFE8]',
+    id: "j3",
+    title: "Trip Complete & Earn",
+    desc: "The renter returns your car. We process the payment instantly, and your earnings are deposited directly to your bank account.",
+    colorClass: "bg-[#D85C2F]",
+    textClass: "text-[#F4EFE8]",
   },
 ];
 
 const FAQS = [
   {
-    q: 'Can I pause my listing anytime?',
-    a: 'Yes. You can pause availability from your owner controls whenever you need.',
+    q: "Can I pause my listing anytime?",
+    a: "Yes. You can pause availability from your owner controls whenever you need.",
   },
   {
-    q: 'Do I approve every trip request?',
-    a: 'Yes. Every booking request is reviewed by you before a trip is confirmed.',
+    q: "Do I approve every trip request?",
+    a: "Yes. Every booking request is reviewed by you before a trip is confirmed.",
   },
   {
-    q: 'Can I set mileage limits and travel zones?',
-    a: 'Yes. Configure km/day caps and allowed travel zones before requests arrive.',
+    q: "Can I set mileage limits and travel zones?",
+    a: "Yes. Configure km/day caps and allowed travel zones before requests arrive.",
   },
   {
-    q: 'What if plans change before pickup?',
-    a: 'Roadeo support helps coordinate changes with clear communication.',
+    q: "What if plans change before pickup?",
+    a: "Roadeo support helps coordinate changes with clear communication.",
   },
 ];
 
 const OWNER_ASSURANCES = [
   {
-    title: 'Identity Verification',
-    desc: 'Every renter goes through a rigorous multi-point ID and license check before they can request a trip.',
+    title: "Identity Verification",
+    desc: "Every renter goes through a rigorous multi-point ID and license check before they can request a trip.",
   },
   {
-    title: 'Damage Handling',
-    desc: 'Our $2M premium host guarantee and dedicated support team are here if incidents occur.',
+    title: "Damage Handling",
+    desc: "Our $2M premium host guarantee and dedicated support team are here if incidents occur.",
   },
   {
-    title: 'Cancellation Safeguard',
-    desc: 'If a renter cancels last minute, you are compensated according to clear, fair policy tiers.',
+    title: "Cancellation Safeguard",
+    desc: "If a renter cancels last minute, you are compensated according to clear, fair policy tiers.",
   },
   {
-    title: 'Overage Fees Covered',
-    desc: 'Set your km limit. If they go over, automatic billing ensures you are paid exactly what you are owed.',
+    title: "Overage Fees Covered",
+    desc: "Set your km limit. If they go over, automatic billing ensures you are paid exactly what you are owed.",
   },
 ];
 
 function splitText(text: string, className: string) {
-  return text.split(' ').map((word, i) => (
-    <span key={`${word}_${i}`} className="relative inline-block overflow-hidden">
+  return text.split(" ").map((word, i) => (
+    <span
+      key={`${word}_${i}`}
+      className="relative inline-block overflow-hidden"
+    >
       <span className={`inline-block ${className}`}>{word}&nbsp;</span>
     </span>
   ));
@@ -182,8 +189,12 @@ function hashFromId(value: string): number {
 
 function toOwnerListing(car: CarType, index: number): OwnerListingCard {
   const hash = hashFromId(car.id);
-  const zones: Array<'City' | 'Province' | 'Canada'> = ['City', 'Province', 'Canada'];
-  const tags = ['City-Friendly', 'Weekend Escape', 'With Driver Option'];
+  const zones: Array<"City" | "Province" | "Canada"> = [
+    "City",
+    "Province",
+    "Canada",
+  ];
+  const tags = ["City-Friendly", "Weekend Escape", "With Driver Option"];
   return {
     id: car.id,
     imageUrl: car.imageUrl,
@@ -195,24 +206,20 @@ function toOwnerListing(car: CarType, index: number): OwnerListingCard {
   };
 }
 
-function getOwnerSeedListings(): OwnerListingCard[] {
-  const cars = getCars().filter((car) => car.available);
-  return cars.length > 0 ? cars.slice(0, 3).map(toOwnerListing) : FALLBACK_LISTINGS;
-}
-
 export function OwnerLanding() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const faqSectionRef = useRef<HTMLElement | null>(null);
 
   const [isNavSolid, setIsNavSolid] = useState(false);
-  const [listingStack, setListingStack] = useState<OwnerListingCard[]>(() => getOwnerSeedListings());
+  const [listingStack, setListingStack] =
+    useState<OwnerListingCard[]>(FALLBACK_LISTINGS);
   const [showFaqs, setShowFaqs] = useState(false);
 
   useEffect(() => {
     const onScroll = () => setIsNavSolid(window.scrollY > 50);
     onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
   useEffect(() => {
@@ -229,114 +236,141 @@ export function OwnerLanding() {
   }, []);
 
   useEffect(() => {
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let isMounted = true;
+
+    fetchCarInventory({})
+      .then((result) => {
+        if (!isMounted) return;
+
+        const cars = result.items.filter((car) => car.available);
+
+        if (cars.length > 0) {
+          setListingStack(cars.slice(0, 3).map(toOwnerListing));
+        } else {
+          setListingStack(FALLBACK_LISTINGS);
+        }
+      })
+      .catch(() => {
+        if (!isMounted) return;
+        setListingStack(FALLBACK_LISTINGS);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const reduceMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
     const ctx = gsap.context(() => {
       if (!reduceMotion) {
-        gsap.from('.hero-text', {
+        gsap.from(".hero-text", {
           y: 60,
           opacity: 0,
           duration: 1.4,
           stagger: 0.2,
-          ease: 'power4.out',
+          ease: "power4.out",
           delay: 0.2,
         });
 
-        gsap.from('.section-header', {
+        gsap.from(".section-header", {
           scrollTrigger: {
-            trigger: '#browse',
-            start: 'top 80%',
+            trigger: "#browse",
+            start: "top 80%",
           },
           y: 20,
           opacity: 0,
           duration: 0.8,
-          ease: 'power2.out',
+          ease: "power2.out",
         });
 
-        gsap.from('.feature-card', {
+        gsap.from(".feature-card", {
           scrollTrigger: {
-            trigger: '#browse',
-            start: 'top 70%',
+            trigger: "#browse",
+            start: "top 70%",
           },
           y: 40,
           opacity: 0,
           duration: 1,
           stagger: 0.2,
-          ease: 'power3.out',
+          ease: "power3.out",
         });
       }
 
-      gsap.from('.step-card', {
+      gsap.from(".step-card", {
         y: 40,
         opacity: 0,
         duration: 0.8,
         stagger: 0.2,
-        ease: 'power2.out',
-        scrollTrigger: { trigger: '#how-it-works', start: 'top 70%' },
+        ease: "power2.out",
+        scrollTrigger: { trigger: "#how-it-works", start: "top 70%" },
       });
 
-      gsap.to('.texture-bg', {
+      gsap.to(".texture-bg", {
         yPercent: 20,
-        ease: 'none',
+        ease: "none",
         scrollTrigger: {
-          trigger: '#protection',
-          start: 'top bottom',
-          end: 'bottom top',
+          trigger: "#protection",
+          start: "top bottom",
+          end: "bottom top",
           scrub: true,
         },
       });
 
       const protectionTl = gsap.timeline({
         scrollTrigger: {
-          trigger: '#protection',
-          start: 'top 60%',
+          trigger: "#protection",
+          start: "top 60%",
         },
       });
 
       protectionTl
-        .from('.valuable-word', {
-          y: '110%',
+        .from(".valuable-word", {
+          y: "110%",
           opacity: 0,
           rotation: 3,
           duration: 1.2,
           stagger: 0.05,
-          ease: 'power3.out',
+          ease: "power3.out",
         })
         .from(
-          '.rules-word',
+          ".rules-word",
           {
-            y: '110%',
+            y: "110%",
             opacity: 0,
             scale: 0.95,
             duration: 1.2,
             stagger: 0.08,
-            ease: 'power3.out',
+            ease: "power3.out",
           },
-          '-=0.8'
+          "-=0.8",
         );
 
-      gsap.from('.assurance-card', {
+      gsap.from(".assurance-card", {
         y: 30,
         opacity: 0,
         duration: 1,
         stagger: 0.2,
-        ease: 'power2.out',
+        ease: "power2.out",
         scrollTrigger: {
-          trigger: '.assurance-grid',
-          start: 'top 80%',
+          trigger: ".assurance-grid",
+          start: "top 80%",
         },
       });
 
-      gsap.from('.faq-item', {
+      gsap.from(".faq-item", {
         y: 12,
         opacity: 0,
         duration: 0.65,
         stagger: 0.08,
-        ease: 'power2.out',
-        scrollTrigger: { trigger: '#faqs', start: 'top 80%' },
+        ease: "power2.out",
+        scrollTrigger: { trigger: "#faqs", start: "top 80%" },
       });
 
       if (!reduceMotion) {
-        const cards = gsap.utils.toArray<HTMLElement>('.owner-card');
+        const cards = gsap.utils.toArray<HTMLElement>(".owner-card");
         cards.forEach((card, index) => {
           if (index === 0) return;
           const previous = cards[index - 1];
@@ -344,14 +378,14 @@ export function OwnerLanding() {
 
           ScrollTrigger.create({
             trigger: card,
-            start: 'top top+=40',
-            end: 'top top',
+            start: "top top+=40",
+            end: "top top",
             scrub: true,
             animation: gsap.to(previous, {
               scale: 0.92,
               opacity: 0.4,
-              filter: 'blur(12px)',
-              ease: 'none',
+              filter: "blur(12px)",
+              ease: "none",
             }),
           });
         });
@@ -371,7 +405,7 @@ export function OwnerLanding() {
     gsap.fromTo(
       faqSectionRef.current,
       { y: 26, opacity: 0 },
-      { y: 0, opacity: 1, duration: 0.7, ease: 'power2.out' }
+      { y: 0, opacity: 1, duration: 0.7, ease: "power2.out" },
     );
   }, [showFaqs]);
 
@@ -384,7 +418,10 @@ export function OwnerLanding() {
     }
 
     window.setTimeout(() => {
-      faqSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      faqSectionRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
     }, scrollDelay);
   };
 
@@ -401,24 +438,29 @@ export function OwnerLanding() {
       <div className="relative z-20">
         <nav
           className="pointer-events-none fixed left-1/2 top-6 z-50 w-[90%] max-w-6xl -translate-x-1/2 transition-all duration-700"
-          style={{ transitionTimingFunction: 'cubic-bezier(0.87, 0, 0.13, 1)' }}
+          style={{ transitionTimingFunction: "cubic-bezier(0.87, 0, 0.13, 1)" }}
         >
           <div
             className={`pointer-events-auto flex items-center justify-between rounded-full px-5 py-3 transition-all duration-700 md:px-8 md:py-4 ${
               isNavSolid
-                ? 'border border-[#2C2F33]/10 bg-[#F4EFE8]/90 text-[#121417] shadow-xl backdrop-blur-xl'
-                : 'border border-transparent bg-transparent text-[#FFF7EF]'
+                ? "border border-[#2C2F33]/10 bg-[#F4EFE8]/90 text-[#121417] shadow-xl backdrop-blur-xl"
+                : "border border-transparent bg-transparent text-[#FFF7EF]"
             }`}
-            style={{ transitionTimingFunction: 'cubic-bezier(0.87, 0, 0.13, 1)' }}
+            style={{
+              transitionTimingFunction: "cubic-bezier(0.87, 0, 0.13, 1)",
+            }}
           >
-            <Link to="/owner" className="flex items-center gap-2 text-sm font-semibold tracking-[0.14em]">
+            <Link
+              to="/owner"
+              className="flex items-center gap-2 text-sm font-semibold tracking-[0.14em]"
+            >
               <Car className="size-5" />
               ROADEO
               <span
                 className={`font-sans px-2 py-0.5 text-xs font-medium tracking-widest rounded-full border transition-colors ${
                   isNavSolid
-                    ? 'border-[#121417]/20 text-[#121417]'
-                    : 'border-[#F4EFE8]/40 text-[#F4EFE8]'
+                    ? "border-[#121417]/20 text-[#121417]"
+                    : "border-[#F4EFE8]/40 text-[#F4EFE8]"
                 }`}
               >
                 OWNER
@@ -426,17 +468,40 @@ export function OwnerLanding() {
             </Link>
 
             <div className="hidden items-center gap-8 text-sm font-medium tracking-wide md:flex">
-              <a href="#earnings" className="transition-colors hover:text-[#D85C2F]">Earnings</a>
-              <a href="#how-it-works" className="transition-colors hover:text-[#D85C2F]">How it Works</a>
-              <a href="#protection" className="transition-colors hover:text-[#D85C2F]">Protection</a>
-              <a href="#faqs" onClick={revealFaqs} className="transition-colors hover:text-[#D85C2F]">FAQs</a>
+              <a
+                href="#earnings"
+                className="transition-colors hover:text-[#D85C2F]"
+              >
+                Earnings
+              </a>
+              <a
+                href="#how-it-works"
+                className="transition-colors hover:text-[#D85C2F]"
+              >
+                How it Works
+              </a>
+              <a
+                href="#protection"
+                className="transition-colors hover:text-[#D85C2F]"
+              >
+                Protection
+              </a>
+              <a
+                href="#faqs"
+                onClick={revealFaqs}
+                className="transition-colors hover:text-[#D85C2F]"
+              >
+                FAQs
+              </a>
             </div>
 
             <div className="flex items-center gap-3 md:gap-4">
               <Link
                 to="/"
                 className={`hidden text-sm font-medium transition-colors md:block ${
-                  isNavSolid ? 'text-[#121417] hover:text-[#D85C2F]' : 'text-[#FFF7EF] hover:text-[#D85C2F]'
+                  isNavSolid
+                    ? "text-[#121417] hover:text-[#D85C2F]"
+                    : "text-[#FFF7EF] hover:text-[#D85C2F]"
                 }`}
               >
                 Switch to Renting
@@ -446,21 +511,28 @@ export function OwnerLanding() {
                 to="/login?mode=list"
                 className={`hidden rounded-full px-6 py-2.5 text-sm font-bold tracking-wide transition-colors md:block ${
                   isNavSolid
-                    ? 'bg-[#121417] text-[#F4EFE8] hover:bg-[#D85C2F]'
-                    : 'bg-[#F4EFE8] text-[#121417] hover:bg-white'
+                    ? "bg-[#121417] text-[#F4EFE8] hover:bg-[#D85C2F]"
+                    : "bg-[#F4EFE8] text-[#121417] hover:bg-white"
                 }`}
               >
                 Login
               </Link>
 
-              <button type="button" className="md:hidden" aria-label="Open menu">
+              <button
+                type="button"
+                className="md:hidden"
+                aria-label="Open menu"
+              >
                 <Menu className="h-6 w-6" />
               </button>
             </div>
           </div>
         </nav>
 
-        <section id="top" className="relative flex h-[100dvh] w-full items-end overflow-hidden">
+        <section
+          id="top"
+          className="relative flex h-[100dvh] w-full items-end overflow-hidden"
+        >
           <div
             className="absolute inset-0 h-full w-full bg-cover bg-center"
             style={{
@@ -487,9 +559,9 @@ export function OwnerLanding() {
               </div>
               <div className="overflow-hidden">
                 <p className="hero-text mb-12 max-w-2xl text-lg font-light leading-relaxed text-[#F4EFE8]/80 md:text-xl">
-                  You approve every request. Set your rules. Choose with-driver or
-                  without-driver. Earn on your schedule, protected by our premium $2M host
-                  guarantee.
+                  You approve every request. Set your rules. Choose with-driver
+                  or without-driver. Earn on your schedule, protected by our
+                  premium $2M host guarantee.
                 </p>
               </div>
               <div className="hero-text flex flex-col items-start gap-6 md:flex-row md:items-center">
@@ -513,14 +585,21 @@ export function OwnerLanding() {
 
         <OwnerProofStrip />
 
-        <section id="browse" className="relative z-20 mx-auto max-w-[85rem] px-8 py-32">
+        <section
+          id="browse"
+          className="relative z-20 mx-auto max-w-[85rem] px-8 py-32"
+        >
           <div className="mx-auto w-full">
             <div className="section-header mx-auto mb-20 max-w-2xl text-center">
               <h3 className="mb-4 font-sans text-sm font-bold uppercase tracking-widest text-[#D85C2F]">
                 The Creator Studio
               </h3>
               <h2 className="font-sans text-4xl font-bold tracking-tight text-[#121417] md:text-5xl">
-                Complete <span className="[font-family:'Cormorant_Garamond',serif] font-light italic">control</span> over your asset.
+                Complete{" "}
+                <span className="[font-family:'Cormorant_Garamond',serif] font-light italic">
+                  control
+                </span>{" "}
+                over your asset.
               </h2>
             </div>
 
@@ -528,10 +607,13 @@ export function OwnerLanding() {
               <div className="feature-card flex flex-col gap-6">
                 <OwnerListingStack cards={listingStack} />
                 <div className="text-center md:text-left">
-                  <h4 className="mb-2 font-sans text-lg font-bold text-[#121417]">Premium Showcasing</h4>
+                  <h4 className="mb-2 font-sans text-lg font-bold text-[#121417]">
+                    Premium Showcasing
+                  </h4>
                   <p className="font-sans text-sm leading-relaxed text-[#2C2F33]/70">
-                    Your vehicle deserves to look its best. Our listing templates highlight your car
-                    to pre-screened, quality renters.
+                    Your vehicle deserves to look its best. Our listing
+                    templates highlight your car to pre-screened, quality
+                    renters.
                   </p>
                 </div>
               </div>
@@ -539,10 +621,13 @@ export function OwnerLanding() {
               <div className="feature-card flex flex-col gap-6">
                 <RulesControlPanel />
                 <div className="text-center md:text-left">
-                  <h4 className="mb-2 font-sans text-lg font-bold text-[#121417]">Dynamic Rule Engine</h4>
+                  <h4 className="mb-2 font-sans text-lg font-bold text-[#121417]">
+                    Dynamic Rule Engine
+                  </h4>
                   <p className="font-sans text-sm leading-relaxed text-[#2C2F33]/70">
-                    Dial in your exact preferences. Cap daily kilometers, restrict travel zones, and
-                    instantly adjust pricing for weekends.
+                    Dial in your exact preferences. Cap daily kilometers,
+                    restrict travel zones, and instantly adjust pricing for
+                    weekends.
                   </p>
                 </div>
               </div>
@@ -550,10 +635,13 @@ export function OwnerLanding() {
               <div className="feature-card flex flex-col gap-6">
                 <RequestSnapshot />
                 <div className="text-center md:text-left">
-                  <h4 className="mb-2 font-sans text-lg font-bold text-[#121417]">You Decide Who Drives</h4>
+                  <h4 className="mb-2 font-sans text-lg font-bold text-[#121417]">
+                    You Decide Who Drives
+                  </h4>
                   <p className="font-sans text-sm leading-relaxed text-[#2C2F33]/70">
-                    Review renter profiles, trip history, and intended destinations before
-                    approving. It&apos;s your car, your call.
+                    Review renter profiles, trip history, and intended
+                    destinations before approving. It&apos;s your car, your
+                    call.
                   </p>
                 </div>
               </div>
@@ -561,13 +649,16 @@ export function OwnerLanding() {
           </div>
         </section>
 
-        <section id="how-it-works" className="relative z-20 mx-auto max-w-[85rem] px-8 py-24">
+        <section
+          id="how-it-works"
+          className="relative z-20 mx-auto max-w-[85rem] px-8 py-24"
+        >
           <div className="mb-16 text-center">
             <h3 className="mb-4 text-sm font-bold uppercase tracking-widest text-[#D85C2F]">
               The Process
             </h3>
             <h2 className="text-4xl font-bold tracking-tight text-[#121417] md:text-5xl">
-              Four steps to{' '}
+              Four steps to{" "}
               <span className="[font-family:'Cormorant_Garamond',serif] text-5xl font-light italic text-[#D85C2F] md:text-6xl">
                 Earnings
               </span>
@@ -586,8 +677,12 @@ export function OwnerLanding() {
                   <div className="mb-6 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F4EFE8] text-[#D85C2F] transition-transform duration-300 group-hover:scale-110">
                     <Icon className="h-6 w-6" />
                   </div>
-                  <h4 className="mb-3 text-lg font-bold text-[#121417]">{step.title}</h4>
-                  <p className="text-sm leading-relaxed text-[#2C2F33]/70">{step.desc}</p>
+                  <h4 className="mb-3 text-lg font-bold text-[#121417]">
+                    {step.title}
+                  </h4>
+                  <p className="text-sm leading-relaxed text-[#2C2F33]/70">
+                    {step.desc}
+                  </p>
                 </article>
               );
             })}
@@ -602,7 +697,7 @@ export function OwnerLanding() {
             style={{
               backgroundImage:
                 'url("https://images.unsplash.com/photo-1549488344-c7ab2a25567a?q=80&w=2670&auto=format&fit=crop")',
-              filter: 'grayscale(80%) sepia(20%)',
+              filter: "grayscale(80%) sepia(20%)",
             }}
           />
           <div className="absolute inset-0 z-10 bg-gradient-to-b from-[#121417] via-[#121417]/90 to-[#121417]" />
@@ -610,17 +705,17 @@ export function OwnerLanding() {
           <div className="relative z-20 mx-auto flex w-full max-w-6xl flex-col items-center gap-20 px-8">
             <div className="text-center">
               <h2 className="mb-6 text-3xl font-light tracking-tight text-[#F4EFE8]/60 md:text-5xl">
-                {splitText('Your car is', 'valuable-word')}
+                {splitText("Your car is", "valuable-word")}
                 <span className="pl-2 [font-family:'Cormorant_Garamond',serif] italic opacity-80">
-                  {splitText('valuable.', 'valuable-word')}
+                  {splitText("valuable.", "valuable-word")}
                 </span>
               </h2>
 
               <h3 className="text-4xl font-bold tracking-tight text-[#F4EFE8] md:text-7xl">
-                {splitText('Your rules', 'rules-word')}
+                {splitText("Your rules", "rules-word")}
                 <br className="mb-2 md:mb-4" />
                 <span className="[font-family:'Cormorant_Garamond',serif] font-light italic text-[#D85C2F] drop-shadow-lg">
-                  {splitText('protect it.', 'rules-word')}
+                  {splitText("protect it.", "rules-word")}
                 </span>
               </h3>
             </div>
@@ -631,8 +726,12 @@ export function OwnerLanding() {
                   key={item.title}
                   className="assurance-card rounded-3xl border border-white/10 bg-white/5 p-6 backdrop-blur-sm transition-colors hover:bg-white/10"
                 >
-                  <h4 className="mb-3 text-[15px] font-bold text-[#F4EFE8]">{item.title}</h4>
-                  <p className="text-xs font-light leading-relaxed text-[#F4EFE8]/60">{item.desc}</p>
+                  <h4 className="mb-3 text-[15px] font-bold text-[#F4EFE8]">
+                    {item.title}
+                  </h4>
+                  <p className="text-xs font-light leading-relaxed text-[#F4EFE8]/60">
+                    {item.desc}
+                  </p>
                 </article>
               ))}
             </div>
@@ -645,7 +744,8 @@ export function OwnerLanding() {
               Listing to Payout.
             </h2>
             <p className="max-w-2xl text-xl font-light text-[#F4EFE8]/60">
-              We handle the logistics. You stay in control and collect the earnings.
+              We handle the logistics. You stay in control and collect the
+              earnings.
             </p>
           </div>
 
@@ -654,7 +754,10 @@ export function OwnerLanding() {
               <div
                 key={step.id}
                 className={`owner-card sticky top-10 flex min-h-[75vh] w-full flex-col items-center justify-between gap-16 rounded-t-[3rem] border-t border-white/5 p-8 shadow-2xl origin-top md:flex-row md:p-20 ${step.colorClass} ${step.textClass}`}
-                style={{ zIndex: index * 10, marginTop: index === 0 ? '0' : '-3rem' }}
+                style={{
+                  zIndex: index * 10,
+                  marginTop: index === 0 ? "0" : "-3rem",
+                }}
               >
                 <div className="max-w-xl flex-1 text-center md:text-left">
                   <span className="mb-6 block text-sm font-bold uppercase tracking-widest opacity-50">
@@ -676,7 +779,10 @@ export function OwnerLanding() {
           </div>
         </section>
 
-        <section id="cta" className="relative z-10 mx-auto max-w-[85rem] px-8 py-24 text-center">
+        <section
+          id="cta"
+          className="relative z-10 mx-auto max-w-[85rem] px-8 py-24 text-center"
+        >
           <div className="relative overflow-hidden rounded-[3rem] border border-[#2C2F33]/5 bg-white p-12 shadow-[0_20px_60px_rgba(0,0,0,0.06)] md:p-24">
             <div className="pointer-events-none absolute right-0 top-0 h-96 w-96 translate-x-1/2 -translate-y-1/2 rounded-full bg-[#D85C2F]/5 blur-3xl" />
             <div className="pointer-events-none absolute bottom-0 left-0 h-64 w-64 -translate-x-1/2 translate-y-1/2 rounded-full bg-[#F4EFE8]/80 blur-2xl" />
@@ -686,8 +792,8 @@ export function OwnerLanding() {
                 Ready to list your car?
               </h2>
               <p className="mx-auto mb-12 max-w-xl text-xl font-light text-[#2C2F33]/70">
-                Join thousands of owners earning securely on the Roadeo marketplace. You can pause
-                or delist your vehicle at any time.
+                Join thousands of owners earning securely on the Roadeo
+                marketplace. You can pause or delist your vehicle at any time.
               </p>
 
               <div className="flex flex-col items-center justify-center gap-6 sm:flex-row">
@@ -715,9 +821,15 @@ export function OwnerLanding() {
         </section>
 
         {showFaqs && (
-          <section ref={faqSectionRef} id="faqs" className="px-4 pb-20 pt-10 sm:px-6">
+          <section
+            ref={faqSectionRef}
+            id="faqs"
+            className="px-4 pb-20 pt-10 sm:px-6"
+          >
             <div className="mx-auto w-[min(100%,1160px)]">
-              <p className="mb-4 text-xs uppercase tracking-[0.14em] text-[#2C2F33]/70">Owner FAQs</p>
+              <p className="mb-4 text-xs uppercase tracking-[0.14em] text-[#2C2F33]/70">
+                Owner FAQs
+              </p>
               <h2 className="mb-8 max-w-2xl text-3xl font-semibold leading-tight sm:text-4xl">
                 Common questions before you publish your first listing.
               </h2>
@@ -744,35 +856,48 @@ export function OwnerLanding() {
                 ROADEO
               </div>
               <p className="text-sm text-[#FFF7EF]/72">
-                Premium peer-to-peer marketplace for owners who want earnings with control.
+                Premium peer-to-peer marketplace for owners who want earnings
+                with control.
               </p>
             </div>
 
             <FooterColumn
               title="Owners"
               links={[
-                { label: 'Listing guide', href: '#how-it-works', external: true },
-                { label: 'Owner FAQs', href: '#faqs', external: true },
-                { label: 'Start listing', href: '/owner/listings/new', external: false },
+                {
+                  label: "Listing guide",
+                  href: "#how-it-works",
+                  external: true,
+                },
+                { label: "Owner FAQs", href: "#faqs", external: true },
+                {
+                  label: "Start listing",
+                  href: "/owner/listings/new",
+                  external: false,
+                },
               ]}
             />
             <FooterColumn
               title="Support"
               links={[
-                { label: 'Coverage', href: '#protection', external: true },
-                { label: 'Support', href: '#top', external: true },
-                { label: 'Terms', href: '#top', external: true },
-                { label: 'Privacy', href: '#top', external: true },
+                { label: "Coverage", href: "#protection", external: true },
+                { label: "Support", href: "#top", external: true },
+                { label: "Terms", href: "#top", external: true },
+                { label: "Privacy", href: "#top", external: true },
               ]}
             />
 
             <div>
-              <p className="mb-4 text-xs uppercase tracking-[0.14em] text-[#FFF7EF]/72">Marketplace state</p>
+              <p className="mb-4 text-xs uppercase tracking-[0.14em] text-[#FFF7EF]/72">
+                Marketplace state
+              </p>
               <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-[#2C2F33] bg-[#2C2F33]/45 px-4 py-2 text-sm">
                 <span className="size-2 rounded-full bg-emerald-400 animate-pulse" />
                 Marketplace live
               </div>
-              <p className="[font-family:'Space_Mono',monospace] text-xs text-[#FFF7EF]/62">owners active now</p>
+              <p className="[font-family:'Space_Mono',monospace] text-xs text-[#FFF7EF]/62">
+                owners active now
+              </p>
             </div>
           </div>
         </footer>
@@ -785,24 +910,24 @@ function OwnerProofStrip() {
   const metrics = [
     {
       icon: <DollarSign className="h-5 w-5" />,
-      title: 'Avg. owner earnings',
-      value: 'Up to $1,400/mo',
-      desc: 'Based on 12 days booked per month.',
-      color: 'text-[#D85C2F]',
+      title: "Avg. owner earnings",
+      value: "Up to $1,400/mo",
+      desc: "Based on 12 days booked per month.",
+      color: "text-[#D85C2F]",
     },
     {
       icon: <Clock className="h-5 w-5" />,
-      title: 'Typical approval time',
-      value: '~ 5 minutes',
-      desc: 'Instant notifications to keep you responsive.',
-      color: 'text-green-500',
+      title: "Typical approval time",
+      value: "~ 5 minutes",
+      desc: "Instant notifications to keep you responsive.",
+      color: "text-green-500",
     },
     {
       icon: <SlidersHorizontal className="h-5 w-5" />,
-      title: 'Owner controls',
-      value: '100% Flexible',
-      desc: 'Set km/day caps, travel zones, and schedules.',
-      color: 'text-blue-500',
+      title: "Owner controls",
+      value: "100% Flexible",
+      desc: "Set km/day caps, travel zones, and schedules.",
+      color: "text-blue-500",
     },
   ];
 
@@ -816,7 +941,9 @@ function OwnerProofStrip() {
               className="flex flex-col justify-between rounded-3xl border border-[#2C2F33]/10 bg-[#F4EFE8]/90 p-6 shadow-xl backdrop-blur-xl transition-transform duration-300 hover:-translate-y-1"
             >
               <div className="mb-6 flex items-center gap-3">
-                <div className={`rounded-xl border border-[#2C2F33]/5 bg-white p-2 shadow-sm ${metric.color}`}>
+                <div
+                  className={`rounded-xl border border-[#2C2F33]/5 bg-white p-2 shadow-sm ${metric.color}`}
+                >
                   {metric.icon}
                 </div>
                 <h4 className="font-sans text-sm font-bold uppercase tracking-wider text-[#121417]">
@@ -854,14 +981,22 @@ function OwnerListingStack({ cards }: { cards: OwnerListingCard[] }) {
               opacity: 1 - index * 0.16,
             }}
           >
-            <img src={card.imageUrl} alt={card.title} className="h-28 w-full object-cover" />
+            <img
+              src={card.imageUrl}
+              alt={card.title}
+              className="h-28 w-full object-cover"
+            />
             <div className="space-y-1 px-4 py-3">
               <div className="flex items-center justify-between gap-2">
                 <h4 className="text-sm font-semibold">{card.title}</h4>
-                <span className="text-sm font-semibold text-[#D85C2F]">${card.pricePerDay}/day</span>
+                <span className="text-sm font-semibold text-[#D85C2F]">
+                  ${card.pricePerDay}/day
+                </span>
               </div>
               <div className="flex flex-wrap items-center gap-2 text-xs text-[#2C2F33]/72">
-                <span className="rounded-full bg-[#FFF7EF] px-2 py-1">{card.tag}</span>
+                <span className="rounded-full bg-[#FFF7EF] px-2 py-1">
+                  {card.tag}
+                </span>
                 <span>{card.kmPerDay} km/day</span>
                 <span>-</span>
                 <span>{card.zone}</span>
@@ -881,69 +1016,69 @@ function RulesControlPanel() {
     const ctx = gsap.context(() => {
       const tl = gsap.timeline({ repeat: -1, repeatDelay: 2 });
 
-      tl.to('.km-slider', {
-        width: '75%',
+      tl.to(".km-slider", {
+        width: "75%",
         duration: 1.5,
-        ease: 'power2.inOut',
+        ease: "power2.inOut",
       })
         .to(
-          '.driver-toggle',
+          ".driver-toggle",
           {
-            x: '100%',
-            backgroundColor: '#D85C2F',
+            x: "100%",
+            backgroundColor: "#D85C2F",
             duration: 0.4,
-            ease: 'back.out(1.7)',
+            ease: "back.out(1.7)",
           },
-          '-=0.5'
+          "-=0.5",
         )
         .to(
-          '.toggle-bg',
+          ".toggle-bg",
           {
-            backgroundColor: '#fed7aa',
+            backgroundColor: "#fed7aa",
             duration: 0.4,
           },
-          '<'
+          "<",
         )
-        .to('.zone-btn', {
-          backgroundColor: '#121417',
-          color: '#F4EFE8',
+        .to(".zone-btn", {
+          backgroundColor: "#121417",
+          color: "#F4EFE8",
           scale: 1.05,
           duration: 0.3,
-          ease: 'power2.out',
+          ease: "power2.out",
         })
-        .to('.km-slider', {
-          width: '30%',
+        .to(".km-slider", {
+          width: "30%",
           duration: 1,
           delay: 2,
-          ease: 'power2.inOut',
+          ease: "power2.inOut",
         })
         .to(
-          '.driver-toggle',
+          ".driver-toggle",
           {
-            x: '0%',
-            backgroundColor: '#ffffff',
+            x: "0%",
+            backgroundColor: "#ffffff",
             duration: 0.4,
-            ease: 'power2.inOut',
+            ease: "power2.inOut",
           },
-          '<'
+          "<",
         )
         .to(
-          '.toggle-bg',
+          ".toggle-bg",
           {
-            backgroundColor: '#e5e7eb',
+            backgroundColor: "#e5e7eb",
             duration: 0.4,
           },
-          '<'
+          "<",
         )
         .to(
-          '.zone-btn',
+          ".zone-btn",
           {
-            backgroundColor: 'transparent',
-            color: '#6b7280',
+            backgroundColor: "transparent",
+            color: "#6b7280",
             scale: 1,
             duration: 0.3,
           },
-          '<'
+          "<",
         );
     }, containerRef);
 
@@ -968,7 +1103,9 @@ function RulesControlPanel() {
       <div className="flex flex-1 flex-col justify-center gap-5 sm:gap-6">
         <div className="rounded-2xl border border-[#2C2F33]/5 bg-white p-4 shadow-sm">
           <div className="mb-3 flex items-end justify-between">
-            <span className="text-xs font-bold text-[#121417]">Daily Allowance</span>
+            <span className="text-xs font-bold text-[#121417]">
+              Daily Allowance
+            </span>
             <span className="[font-family:'Space_Mono',monospace] text-xs font-bold text-[#D85C2F]">
               300 km
             </span>
@@ -997,8 +1134,12 @@ function RulesControlPanel() {
 
         <div className="flex items-center justify-between rounded-2xl border border-[#2C2F33]/5 bg-white p-4 shadow-sm">
           <div>
-            <span className="block text-sm font-bold text-[#121417]">With Driver</span>
-            <span className="text-[10px] text-[#2C2F33]/50">Require host to drive</span>
+            <span className="block text-sm font-bold text-[#121417]">
+              With Driver
+            </span>
+            <span className="text-[10px] text-[#2C2F33]/50">
+              Require host to drive
+            </span>
           </div>
           <div className="toggle-bg relative h-6 w-10 rounded-full bg-gray-200 p-1 transition-colors">
             <div className="driver-toggle h-4 w-4 rounded-full bg-white shadow-md" />
@@ -1014,70 +1155,75 @@ function RequestSnapshot() {
 
   useEffect(() => {
     const ctx = gsap.context(() => {
-      const badge = containerRef.current?.querySelector('.status-badge');
+      const badge = containerRef.current?.querySelector(".status-badge");
       const tl = gsap.timeline({ repeat: -1, repeatDelay: 2 });
 
-      tl.to('.approve-btn', {
+      tl.to(".approve-btn", {
         scale: 1.05,
-        backgroundColor: '#10B981',
-        boxShadow: '0 10px 25px -5px rgba(16, 185, 129, 0.4)',
+        backgroundColor: "#10B981",
+        boxShadow: "0 10px 25px -5px rgba(16, 185, 129, 0.4)",
         duration: 0.3,
-        ease: 'power2.out',
+        ease: "power2.out",
         delay: 1,
       })
-        .to('.approve-text', { x: -5, duration: 0.2 }, '<')
-        .to('.approve-icon', { opacity: 1, x: 0, duration: 0.2 }, '<')
-        .to('.approve-btn', { scale: 0.95, duration: 0.1, yoyo: true, repeat: 1 })
-        .to(
-          '.request-card',
-          {
-            borderColor: '#10B981',
-            backgroundColor: '#ecfdf5',
-            duration: 0.4,
-          },
-          '+=0.1'
-        )
-        .call(() => {
-          if (badge) badge.textContent = 'APPROVED';
+        .to(".approve-text", { x: -5, duration: 0.2 }, "<")
+        .to(".approve-icon", { opacity: 1, x: 0, duration: 0.2 }, "<")
+        .to(".approve-btn", {
+          scale: 0.95,
+          duration: 0.1,
+          yoyo: true,
+          repeat: 1,
         })
         .to(
-          '.status-badge',
+          ".request-card",
           {
-            backgroundColor: '#10B981',
-            color: '#ffffff',
+            borderColor: "#10B981",
+            backgroundColor: "#ecfdf5",
+            duration: 0.4,
+          },
+          "+=0.1",
+        )
+        .call(() => {
+          if (badge) badge.textContent = "APPROVED";
+        })
+        .to(
+          ".status-badge",
+          {
+            backgroundColor: "#10B981",
+            color: "#ffffff",
             duration: 0.2,
           },
-          '<'
+          "<",
         )
-        .to('.request-card', {
-          borderColor: 'rgba(44, 47, 51, 0.05)',
-          backgroundColor: '#ffffff',
+        .to(".request-card", {
+          borderColor: "rgba(44, 47, 51, 0.05)",
+          backgroundColor: "#ffffff",
           duration: 0.5,
           delay: 2,
         })
         .to(
-          '.approve-btn',
+          ".approve-btn",
           {
             scale: 1,
-            backgroundColor: '#121417',
-            boxShadow: 'none',
+            backgroundColor: "#121417",
+            boxShadow: "none",
             duration: 0.4,
           },
-          '<'
+          "<",
         )
-        .to('.approve-text', { x: 0, duration: 0.2 }, '<')
-        .to('.approve-icon', { opacity: 0, x: -10, duration: 0.2 }, '<')
+        .to(".approve-text", { x: 0, duration: 0.2 }, "<")
+        .to(".approve-icon", { opacity: 0, x: -10, duration: 0.2 }, "<")
         .call(() => {
-          if (badge) badge.textContent = 'Pending';
+          if (badge) badge.textContent = "Pending";
         })
         .to(
-          '.status-badge',
+          ".status-badge",
           {
-            backgroundColor: '#fff7ed',
-            color: '#ea580c',
+            backgroundColor: "#fff7ed",
+            color: "#ea580c",
             duration: 0.2,
           },
-          '<'
+          "<",
         );
     }, containerRef);
 
@@ -1143,7 +1289,7 @@ function RequestSnapshot() {
 }
 
 function OwnerJourneyArtifact({ stepId }: { stepId: string }) {
-  if (stepId === 'j1') {
+  if (stepId === "j1") {
     return (
       <div className="relative flex h-64 w-64 flex-col items-center justify-center rounded-[2rem] border border-white/10 bg-white/5 p-6 shadow-2xl">
         <div className="absolute right-4 top-4 rounded-full bg-[#D85C2F] px-2 py-1 text-[10px] font-bold text-white animate-pulse">
@@ -1152,7 +1298,9 @@ function OwnerJourneyArtifact({ stepId }: { stepId: string }) {
         <div className="[font-family:'Cormorant_Garamond',serif] mb-2 text-6xl italic text-[#F4EFE8]">
           $145
         </div>
-        <div className="mb-6 text-xs uppercase tracking-widest text-[#F4EFE8]/50">Per Day</div>
+        <div className="mb-6 text-xs uppercase tracking-widest text-[#F4EFE8]/50">
+          Per Day
+        </div>
 
         <div className="relative h-8 w-full overflow-hidden rounded-full bg-black/40 p-1">
           <div className="absolute inset-y-0 left-0 w-full bg-[#D85C2F]/20" />
@@ -1175,12 +1323,12 @@ function OwnerJourneyArtifact({ stepId }: { stepId: string }) {
     );
   }
 
-  if (stepId === 'j2') {
+  if (stepId === "j2") {
     return (
       <div className="relative flex h-64 w-64 flex-col items-center justify-center rounded-[2rem] border border-[#2C2F33]/10 bg-white p-6 shadow-xl">
         <div
           className="relative mb-4 flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-[#121417] text-[#F4EFE8] shadow-lg animate-bounce"
-          style={{ animationDuration: '3s' }}
+          style={{ animationDuration: "3s" }}
         >
           <Search className="h-6 w-6" />
           <div className="absolute -right-1 -top-1 h-4 w-4 rounded-full border-2 border-white bg-[#D85C2F]" />
@@ -1217,7 +1365,9 @@ function FooterColumn({
 }) {
   return (
     <div>
-      <p className="mb-4 text-xs uppercase tracking-[0.14em] text-[#FFF7EF]/72">{title}</p>
+      <p className="mb-4 text-xs uppercase tracking-[0.14em] text-[#FFF7EF]/72">
+        {title}
+      </p>
       <ul className="space-y-2 text-sm text-[#FFF7EF]/78">
         {links.map((link) => (
           <li key={link.label}>
@@ -1236,4 +1386,3 @@ function FooterColumn({
     </div>
   );
 }
-
