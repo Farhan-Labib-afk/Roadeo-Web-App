@@ -32,8 +32,8 @@ export function authenticate(req: Request, _res: Response, next: NextFunction): 
  * a FORBIDDEN error is thrown.
  *
  * Usage:
- *   router.get('/admin/stats', authenticate, requireRole('admin'), handler);
- *   router.post('/cars', authenticate, requireRole('renter', 'admin'), handler);
+ *   router.post('/cars', authenticate, requireRole('renter'), handler);
+ *   router.get('/trips', authenticate, requireRole('rentee'), handler);
  */
 export function requireRole(...roles: UserRole[]) {
   return (req: Request, _res: Response, next: NextFunction): void => {

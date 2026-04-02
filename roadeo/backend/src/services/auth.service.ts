@@ -66,25 +66,28 @@ export async function registerUser(data: {
   const passwordHash = await hashPassword(data.password);
   const userId = `user_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
-  // Insert user, profile, and preferences in sequence
-  await db.insert(users).values({
-    id: userId,
-    email: data.email.toLowerCase(),
-    passwordHash,
-    name: data.name,
-    role: data.role,
-    phone: data.phone || null,
-  });
+  // Insert user, profile, and preferences atomically so a partial
+  // failure cannot leave orphaned or half-created accounts.
+  await db.transaction(async (tx) => {
+    await tx.insert(users).values({
+      id: userId,
+      email: data.email.toLowerCase(),
+      passwordHash,
+      name: data.name,
+      role: data.role,
+      phone: data.phone || null,
+    });
 
-  await db.insert(userProfiles).values({
-    userId,
-    location: 'Calgary, AB',
-  });
+    await tx.insert(userProfiles).values({
+      userId,
+      location: 'Calgary, AB',
+    });
 
-  await db.insert(userPreferences).values({
-    userId,
-    activeMode: data.role === 'renter' ? 'owner' : 'rentee',
-    ownerEnabled: data.role === 'renter',
+    await tx.insert(userPreferences).values({
+      userId,
+      activeMode: data.role === 'renter' ? 'owner' : 'rentee',
+      ownerEnabled: data.role === 'renter',
+    });
   });
 
   const token = signToken({ userId, email: data.email.toLowerCase(), role: data.role });
