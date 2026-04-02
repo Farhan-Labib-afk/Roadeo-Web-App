@@ -15,7 +15,7 @@ function createFetchResponse(data: unknown, ok = true, status = 200) {
   return {
     ok,
     status,
-    json: async () => data,
+    text: async () => JSON.stringify(data),
   } as Response;
 }
 
@@ -57,26 +57,24 @@ describe("profileService", () => {
   it("fetchMe calls GET /api/me", async () => {
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(
       createFetchResponse({
-        data: {
-          id: "user_1",
-          name: "Test User",
-          email: "test@example.com",
-          phone: "1234567890",
-          role: "rentee",
-          createdAt: "2026-01-01T00:00:00.000Z",
+        id: "user_1",
+        name: "Test User",
+        email: "test@example.com",
+        phone: "1234567890",
+        role: "rentee",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        profile: {
           location: "Calgary, AB",
-          verification: {
-            emailVerified: true,
-            phoneVerified: true,
-            idVerified: false,
-          },
+          emailVerified: true,
+          phoneVerified: true,
+          idVerified: false,
         },
       }),
     );
 
     const result = await fetchMe("user_1");
 
-    expect(globalThis.fetch).toHaveBeenCalledWith("/api/me", {
+    expect(globalThis.fetch).toHaveBeenCalledWith("http://localhost:4000/api/me", {
       method: "GET",
       headers: {
         "Content-Type": "application/json",
@@ -84,26 +82,38 @@ describe("profileService", () => {
       },
     });
 
-    expect(result.name).toBe("Test User");
+    expect(result).toEqual({
+      id: "user_1",
+      name: "Test User",
+      email: "test@example.com",
+      phone: "1234567890",
+      role: "rentee",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      location: "Calgary, AB",
+      verification: {
+        emailVerified: true,
+        phoneVerified: true,
+        idVerified: false,
+      },
+    });
+
     expect(setItemMock).not.toHaveBeenCalled();
   });
 
   it("patchMe sends cleaned payload to PATCH /api/me", async () => {
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(
       createFetchResponse({
-        data: {
-          id: "user_1",
-          name: "Test User",
-          email: "test@example.com",
-          phone: "1234567890",
-          role: "rentee",
-          createdAt: "2026-01-01T00:00:00.000Z",
+        id: "user_1",
+        name: "Test User",
+        email: "test@example.com",
+        phone: "1234567890",
+        role: "rentee",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        profile: {
           location: "Calgary, AB",
-          verification: {
-            emailVerified: true,
-            phoneVerified: true,
-            idVerified: false,
-          },
+          emailVerified: true,
+          phoneVerified: true,
+          idVerified: false,
         },
       }),
     );
@@ -115,7 +125,7 @@ describe("profileService", () => {
       location: " Calgary, AB ",
     });
 
-    expect(globalThis.fetch).toHaveBeenCalledWith("/api/me", {
+    expect(globalThis.fetch).toHaveBeenCalledWith("http://localhost:4000/api/me", {
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",
@@ -152,18 +162,33 @@ describe("profileService", () => {
     };
 
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(
-      createFetchResponse({ data: prefs }),
+      createFetchResponse({
+        activeMode: "rentee",
+        notificationsEnabled: true,
+        renteeDefaultDriverMode: "without",
+        renteePreferredTravelZone: "province",
+        renteeTypicalDailyDistanceBand: "100_250",
+        ownerEnabled: false,
+        ownerDefaultTravelZoneAllowed: "province",
+        ownerDefaultDailyKmIncluded: 200,
+        ownerExtraKmFeeDefault: "",
+        ownerWithDriverOffering: false,
+        ownerDefaultDriverRate: "",
+      }),
     );
 
     const result = await fetchMePreferences("user_1");
 
-    expect(globalThis.fetch).toHaveBeenCalledWith("/api/me/preferences", {
-      method: "GET",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer test-token",
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      "http://localhost:4000/api/me/preferences",
+      {
+        method: "GET",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer test-token",
+        },
       },
-    });
+    );
 
     expect(result).toEqual(prefs);
     expect(setItemMock).not.toHaveBeenCalled();
@@ -189,7 +214,19 @@ describe("profileService", () => {
     };
 
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(
-      createFetchResponse({ data: responsePrefs }),
+      createFetchResponse({
+        activeMode: "rentee",
+        notificationsEnabled: true,
+        renteeDefaultDriverMode: "with",
+        renteePreferredTravelZone: "province",
+        renteeTypicalDailyDistanceBand: "100_250",
+        ownerEnabled: false,
+        ownerDefaultTravelZoneAllowed: "province",
+        ownerDefaultDailyKmIncluded: 200,
+        ownerExtraKmFeeDefault: "",
+        ownerWithDriverOffering: false,
+        ownerDefaultDriverRate: "",
+      }),
     );
 
     await patchMePreferences("user_1", {
@@ -200,43 +237,46 @@ describe("profileService", () => {
       },
     });
 
-    expect(globalThis.fetch).toHaveBeenCalledWith("/api/me/preferences", {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer test-token",
-      },
-      body: JSON.stringify({
-        rentee: {
-          defaultDriverMode: "with",
-          preferredTravelZone: "province",
-          typicalDailyDistanceBand: "100_250",
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      "http://localhost:4000/api/me/preferences",
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer test-token",
         },
-      }),
-    });
+        body: JSON.stringify({
+          renteeDefaultDriverMode: "with",
+          renteePreferredTravelZone: "province",
+          renteeTypicalDailyDistanceBand: "100_250",
+        }),
+      },
+    );
 
     expect(setItemMock).not.toHaveBeenCalled();
+    expect(responsePrefs.rentee.defaultDriverMode).toBe("with");
   });
 
   it("fetchOwnerStatus calls GET /api/owner/status", async () => {
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(
       createFetchResponse({
-        data: {
-          ownerEnabled: true,
-          listingCount: 2,
-        },
+        ownerEnabled: true,
+        listingCount: 2,
       }),
     );
 
     const result = await fetchOwnerStatus("user_1");
 
-    expect(globalThis.fetch).toHaveBeenCalledWith("/api/owner/status", {
-      method: "GET",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer test-token",
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      "http://localhost:4000/api/owner/status",
+      {
+        method: "GET",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer test-token",
+        },
       },
-    });
+    );
 
     expect(result).toEqual({
       ownerEnabled: true,

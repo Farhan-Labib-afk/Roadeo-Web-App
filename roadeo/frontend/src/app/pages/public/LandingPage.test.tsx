@@ -5,16 +5,19 @@ import { LandingPage } from "./LandingPage";
 
 vi.mock("../../services/carInventoryService", () => ({
   fetchCarInventory: vi.fn().mockResolvedValue({
-    items: [
+    totalAvailable: 1,
+    compatible: [
       {
-        id: "1",
-        make: "Test",
-        model: "Car",
-        imageUrl: "",
-        location: "Test City",
-        city: "Test City",
-        pricePerDay: 100,
-        available: true,
+        car: {
+          id: "1",
+          make: "Test",
+          model: "Car",
+          imageUrl: "",
+          location: "Test City",
+          city: "Test City",
+          pricePerDay: 100,
+          available: true,
+        },
       },
     ],
   }),

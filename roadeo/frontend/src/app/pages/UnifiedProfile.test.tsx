@@ -7,9 +7,13 @@ import { UnifiedProfile } from "./UnifiedProfile";
 
 const navigateMock = vi.fn();
 const logoutMock = vi.fn();
-const toastSuccessMock = vi.fn();
-const toastErrorMock = vi.fn();
 const invalidateQueriesMock = vi.fn();
+
+// Fix hoisting issue for sonner mock in Vitest CI
+const { toastSuccessMock, toastErrorMock } = vi.hoisted(() => ({
+  toastSuccessMock: vi.fn(),
+  toastErrorMock: vi.fn(),
+}));
 
 vi.mock("react-router", async () => {
   const actual =
@@ -88,7 +92,7 @@ function renderPage() {
     },
   });
 
-// Use correct parameter typing instead of `any` to comply with TypeScript and ESLint rules
+  // Use correct parameter typing instead of `any` to comply with TypeScript and ESLint rules
   const originalInvalidateQueries =
     queryClient.invalidateQueries.bind(queryClient);
 
