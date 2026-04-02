@@ -182,6 +182,7 @@ export function UnifiedProfile() {
     mutationFn: (updates: Partial<UnifiedPreferences>) => patchMePreferences(user!.id, updates),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['profile_prefs', user?.id] });
+      queryClient.invalidateQueries({ queryKey: ['owner_status', user?.id] });
       toast.success('Preferences saved');
     },
     onError: (error) => {
