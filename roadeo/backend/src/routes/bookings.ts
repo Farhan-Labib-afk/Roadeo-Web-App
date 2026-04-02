@@ -23,6 +23,8 @@ const bookingQuerySchema = z.object({
   carId: z.string().optional(),
   car_id: z.string().optional(),
   upcomingOnly: z.enum(['true', 'false']).optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(50).optional(),
 }).passthrough();
 
 const createBookingSchema = z.object({
@@ -33,8 +35,16 @@ const createBookingSchema = z.object({
 });
 
 const updateStatusSchema = z.object({
-  status: z.enum(['approved', 'rejected', 'completed', 'cancelled']),
-  message: z.string().max(500).optional(),
+  status: z.enum(['approved', 'rejected', 'cancelled']),
+  message: z.string().trim().max(500).optional(),
+}).superRefine((data, ctx) => {
+  if (data.status === 'rejected' && !data.message) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Rejecting a booking requires a message',
+      path: ['message'],
+    });
+  }
 });
 
 /**
@@ -48,10 +58,16 @@ const updateStatusSchema = z.object({
  */
 router.get('/bookings', authenticate, validateQuery(bookingQuerySchema), async (req, res, next) => {
   try {
-    // If car_id is provided, return booked dates for that car
     const requestedCarId = (req.query.carId || req.query.car_id) as string | undefined;
+    const isBookedDatesCompatibilityMode =
+      Boolean(requestedCarId) &&
+      !req.query.role &&
+      !req.query.status &&
+      !req.query.upcomingOnly &&
+      !req.query.page &&
+      !req.query.limit;
 
-    if (requestedCarId) {
+    if (isBookedDatesCompatibilityMode && requestedCarId) {
       const dates = await getCarBookedDates(requestedCarId);
       res.status(200).json({ bookedDates: dates });
       return;
@@ -60,9 +76,12 @@ router.get('/bookings', authenticate, validateQuery(bookingQuerySchema), async (
     const result = await getUserBookings(req.user!.userId, {
       role: req.query.role as 'as_owner' | 'as_rentee' | undefined,
       status: req.query.status as string | undefined,
+      carId: requestedCarId,
       upcomingOnly: req.query.upcomingOnly === 'true',
+      page: req.query.page as number | undefined,
+      limit: req.query.limit as number | undefined,
     });
-    res.status(200).json({ bookings: result });
+    res.status(200).json(result);
   } catch (err) {
     next(err);
   }

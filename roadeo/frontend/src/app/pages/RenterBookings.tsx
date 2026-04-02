@@ -536,7 +536,7 @@ export function RenterBookings() {
 
       const rejectedBooking = await rejectBookingRequest(
         selectedBooking.id,
-        rejectNote.trim() || 'Request declined by owner'
+        rejectNote.trim()
       );
       applyUpdatedBooking(rejectedBooking);
       closeRejectDialog();
@@ -1027,18 +1027,18 @@ export function RenterBookings() {
           <DialogHeader>
             <DialogTitle>Decline request</DialogTitle>
             <DialogDescription>
-              Add an optional note so the rentee understands why this request cannot be approved.
+              Add a clear reason so the rentee understands why this request cannot be approved.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-2">
-            <Label htmlFor="reject-note">Message to rentee (optional)</Label>
+            <Label htmlFor="reject-note">Message to rentee</Label>
             <Textarea
               id="reject-note"
               rows={4}
               value={rejectNote}
               onChange={(event) => setRejectNote(event.target.value)}
-              placeholder="Thanks for your request. These dates are not available right now."
+              placeholder="Explain why the request was declined."
             />
           </div>
 
@@ -1054,7 +1054,7 @@ export function RenterBookings() {
             <button
               type="button"
               onClick={handleConfirmReject}
-              disabled={mutatingBookingId === selectedBooking?.id}
+              disabled={mutatingBookingId === selectedBooking?.id || !rejectNote.trim()}
               className="inline-flex min-h-10 items-center justify-center rounded-full border border-[#D85C2F] bg-[#D85C2F] px-4 text-sm font-semibold text-white transition-colors hover:border-[#121417] hover:bg-[#121417]"
             >
               {mutatingBookingId === selectedBooking?.id ? 'Declining...' : 'Confirm decline'}

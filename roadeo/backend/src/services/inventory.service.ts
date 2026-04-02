@@ -1,11 +1,16 @@
-/**
- * Inventory-level enrichment service. Takes raw car + owner data from
- * the database and shapes it into the richer inventory contract that
- * frontends consume directly — traits, badges, cargo presets, and
- * car type classification.
- */
-
-import { deriveCargoPresetsForCar, type CargoPreset } from './cargoFit.service.js';
+import { and, eq, sql } from 'drizzle-orm';
+import { db } from '../config/database.js';
+import { bookings, cars, users, userProfiles } from '../db/schema.js';
+import { AppError } from '../middleware/errorHandler.js';
+import {
+  deriveCargoPresetsForCar,
+  evaluateCargoFit,
+  hasActiveCargoFilters,
+  type CargoFitFilters,
+  type CargoFitStatus,
+  type CargoPreset,
+} from './cargoFit.service.js';
+import { mapCarRecordToApiCar } from './car.mapper.js';
 
 export type CarType = 'sedan' | 'suv' | 'luxury';
 type TravelZone = 'city' | 'province' | 'canada';
@@ -21,9 +26,48 @@ export type InventoryTraits = {
   badges: string[];
 };
 
+export type InventorySearchFilters = {
+  city?: string;
+  from?: string;
+  to?: string;
+  driverMode?: 'with' | 'without';
+  travelZone?: TravelZone | 'unsure';
+  dailyKmEstimate?: number;
+  totalKmEstimate?: number;
+  cargoPreset?: CargoPreset;
+  minCargoVolumeL?: number;
+  requiresSeatsFoldFlat?: boolean;
+  priceMax?: number;
+  carType?: CarType | 'all';
+  sort?: 'recommended' | 'price_low' | 'price_high' | 'rating';
+  featured?: boolean;
+  page?: number;
+  limit?: number;
+};
+
+type InventoryCarRecord = typeof cars.$inferSelect;
+
+type InventoryItem = {
+  id: string;
+  car: ReturnType<typeof mapCarRecordToApiCar>;
+  imageUrl: string;
+  title: string;
+  location: string;
+  rating: number;
+  reviewCount: number;
+  includedKmPerDay: number;
+  maxTravelZone: TravelZone;
+  driverAvailable: boolean;
+  carType: CarType;
+  badges: string[];
+  cargoPresets: CargoPreset[];
+  cargoFitStatus: CargoFitStatus;
+  cargoFitReasons: string[];
+};
+
 /**
- * Deterministic hash for a string — used to generate stable pseudo-random
- * values from a car's ID when real preference data is not yet available.
+ * Deterministic hash for a string. Used to preserve the current
+ * stable pseudo-random frontend traits without a ratings table.
  */
 function hash(value: string): number {
   let out = 0;
@@ -31,6 +75,12 @@ function hash(value: string): number {
     out = (out * 31 + value.charCodeAt(i)) % 100000;
   }
   return Math.abs(out);
+}
+
+function zoneRank(zone: TravelZone): number {
+  if (zone === 'city') return 0;
+  if (zone === 'province') return 1;
+  return 2;
 }
 
 /**
@@ -68,9 +118,8 @@ export function inferCarType(car: {
 }
 
 /**
- * Derive inventory-level traits for a car. Uses real owner profile data
- * when available, falling back to deterministic hash-based values for
- * fields that don't have real backend storage yet (km/day, travel zone).
+ * Derive inventory-level traits for a car. Uses real owner rating
+ * values when available and deterministic values otherwise.
  */
 export function deriveInventoryTraits(car: {
   id: string;
@@ -84,13 +133,9 @@ export function deriveInventoryTraits(car: {
   ratingCount: number | null;
 }): InventoryTraits {
   const seed = hash(car.id);
-
-  // Travel zone and km/day will come from owner preferences in the future.
-  // Until then, derive stable values from the car ID.
   const maxTravelZone: TravelZone =
     seed % 3 === 0 ? 'city' : seed % 3 === 1 ? 'province' : 'canada';
   const includedKmPerDay = 170 + (seed % 5) * 25;
-
   const driverOption = car.driverOption ?? (seed % 2 === 0 ? 'both' : 'without');
   const driverAvailable = driverOption !== 'without';
   const driverBadge =
@@ -100,14 +145,11 @@ export function deriveInventoryTraits(car: {
         ? 'With driver only'
         : 'Without driver only';
 
-  // Prefer real owner ratings when available
-  const rating = ownerData?.ratingAvg
+  const rating = ownerData?.ratingAvg !== null && ownerData?.ratingAvg !== undefined
     ? Number(Number(ownerData.ratingAvg).toFixed(1))
     : Number((4.6 + (seed % 4) * 0.1).toFixed(1));
   const reviewCount = ownerData?.ratingCount ?? 28 + (seed % 170);
-
   const carType = inferCarType(car);
-
   const zoneBadge =
     maxTravelZone === 'canada'
       ? 'Canada allowed'
@@ -132,8 +174,8 @@ export function deriveInventoryTraits(car: {
 }
 
 /**
- * Enrich a raw car row into a full inventory item with traits and
- * cargo presets. Used by both search (list) and detail (single) paths.
+ * Enrich a raw car row into traits and cargo presets. Shared between
+ * public inventory list/detail and internal consumers.
  */
 export function enrichInventoryItem(car: {
   id: string;
@@ -167,4 +209,233 @@ export function enrichInventoryItem(car: {
   });
 
   return { traits, cargoPresets };
+}
+
+function sortInventoryItems(items: InventoryItem[], sort: InventorySearchFilters['sort']): InventoryItem[] {
+  const next = [...items];
+  if (sort === 'price_low') {
+    return next.sort((a, b) => a.car.pricePerDay - b.car.pricePerDay);
+  }
+  if (sort === 'price_high') {
+    return next.sort((a, b) => b.car.pricePerDay - a.car.pricePerDay);
+  }
+  if (sort === 'rating') {
+    return next.sort((a, b) => b.rating - a.rating || b.reviewCount - a.reviewCount);
+  }
+
+  return next.sort((a, b) => {
+    const scoreA = a.rating * 20 + (a.driverAvailable ? 4 : 0) - a.car.pricePerDay * 0.04;
+    const scoreB = b.rating * 20 + (b.driverAvailable ? 4 : 0) - b.car.pricePerDay * 0.04;
+    return scoreB - scoreA;
+  });
+}
+
+function isValidDateRange(from?: string, to?: string): { fromDate: Date; toDate: Date } | null {
+  if (!from || !to) return null;
+  const fromDate = new Date(from);
+  const toDate = new Date(to);
+  if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime()) || toDate <= fromDate) {
+    return null;
+  }
+  return { fromDate, toDate };
+}
+
+type InventoryQueryRow = {
+  car: InventoryCarRecord;
+  ownerName: string;
+  ownerLocation: string | null;
+  ownerRatingAvg: string | null;
+  ownerRatingCount: number | null;
+  ownerCreatedAt: Date;
+};
+
+function buildInventoryItem(row: InventoryQueryRow, cargoFilters: CargoFitFilters): InventoryItem {
+  const { car, ownerName, ownerRatingAvg, ownerRatingCount } = row;
+  const publicCar = mapCarRecordToApiCar(car, ownerName);
+  const { traits, cargoPresets } = enrichInventoryItem(car, {
+    ratingAvg: ownerRatingAvg,
+    ratingCount: ownerRatingCount,
+  });
+  const cargoFit = evaluateCargoFit(car, cargoFilters);
+
+  return {
+    id: publicCar.id,
+    car: publicCar,
+    imageUrl: publicCar.imageUrl,
+    title: `${publicCar.make} ${publicCar.model} ${publicCar.year}`,
+    location: publicCar.location || publicCar.city,
+    rating: traits.rating,
+    reviewCount: traits.reviewCount,
+    includedKmPerDay: traits.includedKmPerDay,
+    maxTravelZone: traits.maxTravelZone,
+    driverAvailable: traits.driverAvailable,
+    carType: traits.carType,
+    badges: traits.badges,
+    cargoPresets,
+    cargoFitStatus: cargoFit.status,
+    cargoFitReasons: cargoFit.reasons,
+  };
+}
+
+export async function searchInventory(filters: InventorySearchFilters) {
+  const conditions = [
+    sql`${cars.deletedAt} IS NULL`,
+    eq(cars.available, true),
+  ];
+
+  const trimmedCity = filters.city?.trim();
+  if (trimmedCity) {
+    const cityPattern = `%${trimmedCity.toLowerCase()}%`;
+    conditions.push(sql`
+      LOWER(${cars.city}) LIKE ${cityPattern}
+      OR LOWER(${cars.location}) LIKE ${cityPattern}
+    `);
+  }
+
+  if (filters.driverMode === 'with') {
+    conditions.push(sql`${cars.driverOption} = 'with' OR ${cars.driverOption} = 'both'`);
+  }
+
+  if (filters.priceMax !== undefined) {
+    conditions.push(sql`${cars.pricePerDay} <= ${filters.priceMax}`);
+  }
+
+  const dateRange = isValidDateRange(filters.from, filters.to);
+  if (dateRange) {
+    conditions.push(sql`NOT EXISTS (
+      SELECT 1
+      FROM bookings b
+      WHERE b.car_id = ${cars.id}
+        AND b.status = 'approved'
+        AND b.start_date < ${dateRange.toDate.toISOString()}
+        AND b.end_date > ${dateRange.fromDate.toISOString()}
+    )`);
+  }
+
+  const rows = await db.select({
+    car: cars,
+    ownerName: users.name,
+    ownerLocation: userProfiles.location,
+    ownerRatingAvg: userProfiles.ratingAvg,
+    ownerRatingCount: userProfiles.ratingCount,
+    ownerCreatedAt: users.createdAt,
+  })
+    .from(cars)
+    .innerJoin(users, eq(cars.ownerId, users.id))
+    .leftJoin(userProfiles, eq(cars.ownerId, userProfiles.userId))
+    .where(and(...conditions));
+
+  const cargoFilters: CargoFitFilters = {
+    cargoPreset: filters.cargoPreset ?? null,
+    minCargoVolumeL: filters.minCargoVolumeL ?? null,
+    requiresSeatsFoldFlat: filters.requiresSeatsFoldFlat ?? null,
+  };
+  const cargoFiltersActive = hasActiveCargoFilters(cargoFilters);
+
+  const baseItems = rows
+    .map((row) => buildInventoryItem(row, cargoFilters))
+    .filter((item) => !filters.carType || filters.carType === 'all' || item.carType === filters.carType);
+
+  const totalAvailable = baseItems.length;
+
+  const cargoCompatible = cargoFiltersActive
+    ? baseItems.filter((item) => item.cargoFitStatus !== 'no_match')
+    : baseItems;
+  const cargoIncompatible = cargoFiltersActive
+    ? baseItems.filter((item) => item.cargoFitStatus === 'no_match')
+    : [];
+
+  const zoneCompatible = !filters.travelZone || filters.travelZone === 'unsure'
+    ? cargoCompatible
+    : cargoCompatible.filter((item) => zoneRank(item.maxTravelZone) >= zoneRank(filters.travelZone as TravelZone));
+  const zoneIncompatible = !filters.travelZone || filters.travelZone === 'unsure'
+    ? []
+    : cargoCompatible.filter((item) => zoneRank(item.maxTravelZone) < zoneRank(filters.travelZone as TravelZone));
+
+  const compatibleSorted = sortInventoryItems(zoneCompatible, filters.sort);
+  const incompatibleSorted = sortInventoryItems([...zoneIncompatible, ...cargoIncompatible], filters.sort);
+
+  const shouldPaginate = filters.page !== undefined || filters.limit !== undefined || filters.featured === true;
+  const page = Math.max(filters.page ?? 1, 1);
+  const limit = Math.min(filters.limit ?? (filters.featured ? 8 : compatibleSorted.length + incompatibleSorted.length || 20), 50);
+  const mergedItems = [
+    ...compatibleSorted.map((item) => ({ bucket: 'compatible' as const, item })),
+    ...incompatibleSorted.map((item) => ({ bucket: 'incompatible' as const, item })),
+  ];
+  const offset = (page - 1) * limit;
+  const pagedItems = shouldPaginate ? mergedItems.slice(offset, offset + limit) : mergedItems;
+
+  return {
+    compatible: pagedItems
+      .filter((entry) => entry.bucket === 'compatible')
+      .map((entry) => entry.item),
+    incompatible: pagedItems
+      .filter((entry) => entry.bucket === 'incompatible')
+      .map((entry) => entry.item),
+    hiddenByZoneCount: zoneIncompatible.length,
+    hiddenByCargoCount: cargoIncompatible.length,
+    totalAvailable,
+    pagination: {
+      page,
+      limit,
+      totalVisible: mergedItems.length,
+      totalPages: mergedItems.length > 0 ? Math.ceil(mergedItems.length / limit) : 0,
+      hasMore: shouldPaginate ? offset + limit < mergedItems.length : false,
+    },
+  };
+}
+
+export async function getInventoryDetail(carId: string) {
+  const result = await db.select({
+    car: cars,
+    ownerName: users.name,
+    ownerLocation: userProfiles.location,
+    ownerRatingAvg: userProfiles.ratingAvg,
+    ownerRatingCount: userProfiles.ratingCount,
+    ownerCreatedAt: users.createdAt,
+  })
+    .from(cars)
+    .innerJoin(users, eq(cars.ownerId, users.id))
+    .leftJoin(userProfiles, eq(cars.ownerId, userProfiles.userId))
+    .where(eq(cars.id, carId))
+    .limit(1);
+
+  if (result.length === 0 || !result[0].car.available || result[0].car.deletedAt !== null) {
+    throw new AppError(404, 'NOT_FOUND', 'Car listing not found');
+  }
+
+  const { car, ownerName, ownerLocation, ownerRatingAvg, ownerRatingCount, ownerCreatedAt } = result[0];
+  const bookedDateRanges = await db.select({
+    startDate: bookings.startDate,
+    endDate: bookings.endDate,
+  })
+    .from(bookings)
+    .where(and(
+      eq(bookings.carId, carId),
+      eq(bookings.status, 'approved'),
+    ))
+    .orderBy(sql`${bookings.startDate} ASC`);
+
+  const { traits, cargoPresets } = enrichInventoryItem(car, {
+    ratingAvg: ownerRatingAvg,
+    ratingCount: ownerRatingCount,
+  });
+
+  return {
+    car: mapCarRecordToApiCar(car, ownerName),
+    owner: {
+      id: car.ownerId,
+      name: ownerName,
+      location: ownerLocation ?? undefined,
+      ratingAvg: ownerRatingAvg !== null ? Number(ownerRatingAvg) : undefined,
+      ratingCount: ownerRatingCount ?? undefined,
+      memberSince: ownerCreatedAt.toISOString(),
+    },
+    traits,
+    cargoPresets,
+    bookedDateRanges: bookedDateRanges.map((range) => ({
+      startDate: range.startDate.toISOString(),
+      endDate: range.endDate.toISOString(),
+    })),
+  };
 }

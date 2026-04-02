@@ -2,17 +2,72 @@ import { eq, and, sql } from 'drizzle-orm';
 import { db } from '../config/database.js';
 import { bookings, cars, users, userProfiles } from '../db/schema.js';
 import { AppError } from '../middleware/errorHandler.js';
+import { inferCargoSpecsFromCar, sanitizeCargoSpecs } from './cargoFit.service.js';
 import { enrichInventoryItem } from './inventory.service.js';
+import { mapCarRecordToApiCar } from './car.mapper.js';
 
 /**
  * Get all cars owned by a specific user (for the owner's listing management page).
  * Excludes soft-deleted cars.
  */
-export async function getOwnerCars(ownerId: string) {
-  return db.select()
+export async function getOwnerCars(ownerId: string, filters: {
+  status?: 'all' | 'available' | 'unavailable';
+  search?: string;
+  page?: number;
+  limit?: number;
+} = {}) {
+  const conditions = [
+    eq(cars.ownerId, ownerId),
+    sql`${cars.deletedAt} IS NULL`,
+  ];
+
+  if (filters.status === 'available') {
+    conditions.push(eq(cars.available, true));
+  } else if (filters.status === 'unavailable') {
+    conditions.push(eq(cars.available, false));
+  }
+
+  const trimmedSearch = filters.search?.trim();
+  if (trimmedSearch) {
+    const pattern = `%${trimmedSearch.toLowerCase()}%`;
+    conditions.push(sql`
+      LOWER(${cars.make}) LIKE ${pattern}
+      OR LOWER(${cars.model}) LIKE ${pattern}
+      OR LOWER(${cars.location}) LIKE ${pattern}
+      OR LOWER(${cars.city}) LIKE ${pattern}
+      OR CAST(${cars.year} AS TEXT) LIKE ${pattern}
+    `);
+  }
+
+  const limit = Math.min(filters.limit ?? 20, 50);
+  const page = Math.max(filters.page ?? 1, 1);
+  const offset = (page - 1) * limit;
+  const whereClause = and(...conditions);
+
+  const [rows, countResult] = await Promise.all([
+    db.select()
     .from(cars)
-    .where(and(eq(cars.ownerId, ownerId), sql`${cars.deletedAt} IS NULL`))
-    .orderBy(sql`${cars.createdAt} DESC`);
+      .where(whereClause)
+      .orderBy(sql`${cars.createdAt} DESC`)
+      .limit(limit)
+      .offset(offset),
+    db.select({ count: sql<number>`count(*)::int` })
+      .from(cars)
+      .where(whereClause),
+  ]);
+
+  const total = countResult[0]?.count ?? 0;
+
+  return {
+    cars: rows.map((car) => mapCarRecordToApiCar(car)),
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages: total > 0 ? Math.ceil(total / limit) : 0,
+      hasMore: offset + limit < total,
+    },
+  };
 }
 
 /**
@@ -34,7 +89,7 @@ export async function getOwnerCarById(carId: string, ownerId: string) {
     throw new AppError(404, 'NOT_FOUND', 'Car listing not found');
   }
 
-  return result[0];
+  return mapCarRecordToApiCar(result[0]);
 }
 
 /**
@@ -63,7 +118,7 @@ export async function getCarById(carId: string) {
   const { car, ownerName, ownerLocation, ownerRatingAvg, ownerRatingCount, ownerCreatedAt } = result[0];
 
   return {
-    ...car,
+    ...mapCarRecordToApiCar(car),
     owner: {
       id: car.ownerId,
       name: ownerName,
@@ -167,6 +222,20 @@ export async function createCar(ownerId: string, data: {
   }
 
   const carId = `car_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const sanitizedCargo = sanitizeCargoSpecs(
+    {
+      cargoVolumeL: data.cargoVolumeL,
+      trunkDepthCm: data.trunkDepthCm,
+      trunkWidthCm: data.trunkWidthCm,
+      trunkHeightCm: data.trunkHeightCm,
+      seatsFoldFlat: data.seatsFoldFlat,
+    },
+    inferCargoSpecsFromCar({
+      make: data.make,
+      model: data.model,
+      seats: data.seats,
+    }),
+  );
 
   const result = await db.insert(cars).values({
     id: carId,
@@ -184,16 +253,16 @@ export async function createCar(ownerId: string, data: {
     fuelType: data.fuelType,
     seats: data.seats,
     driverOption: data.driverOption || null,
-    cargoVolumeL: data.cargoVolumeL || 0,
-    trunkDepthCm: data.trunkDepthCm || 0,
-    trunkWidthCm: data.trunkWidthCm || 0,
-    trunkHeightCm: data.trunkHeightCm || 0,
-    seatsFoldFlat: data.seatsFoldFlat || false,
+    cargoVolumeL: sanitizedCargo.cargoVolumeL,
+    trunkDepthCm: sanitizedCargo.trunkDepthCm,
+    trunkWidthCm: sanitizedCargo.trunkWidthCm,
+    trunkHeightCm: sanitizedCargo.trunkHeightCm,
+    seatsFoldFlat: sanitizedCargo.seatsFoldFlat,
     description: data.description,
     features: data.features || [],
   }).returning();
 
-  return result[0];
+  return mapCarRecordToApiCar(result[0]);
 }
 
 /**
@@ -222,7 +291,7 @@ export async function updateCar(carId: string, ownerId: string, data: {
   features?: string[];
 }) {
   // Verify ownership and that the listing is not soft-deleted
-  const existing = await db.select({ ownerId: cars.ownerId, deletedAt: cars.deletedAt })
+  const existing = await db.select()
     .from(cars)
     .where(eq(cars.id, carId))
     .limit(1);
@@ -258,12 +327,46 @@ export async function updateCar(carId: string, ownerId: string, data: {
   if (data.available !== undefined) updates.available = data.available;
   if (data.features !== undefined) updates.features = data.features;
 
+  const cargoInputsTouched =
+    data.make !== undefined ||
+    data.model !== undefined ||
+    data.seats !== undefined ||
+    data.cargoVolumeL !== undefined ||
+    data.trunkDepthCm !== undefined ||
+    data.trunkWidthCm !== undefined ||
+    data.trunkHeightCm !== undefined ||
+    data.seatsFoldFlat !== undefined;
+
+  if (cargoInputsTouched) {
+    const inferredCargo = inferCargoSpecsFromCar({
+      make: data.make ?? existing[0].make,
+      model: data.model ?? existing[0].model,
+      seats: data.seats ?? existing[0].seats,
+    });
+    const sanitizedCargo = sanitizeCargoSpecs(
+      {
+        cargoVolumeL: data.cargoVolumeL ?? existing[0].cargoVolumeL,
+        trunkDepthCm: data.trunkDepthCm ?? existing[0].trunkDepthCm,
+        trunkWidthCm: data.trunkWidthCm ?? existing[0].trunkWidthCm,
+        trunkHeightCm: data.trunkHeightCm ?? existing[0].trunkHeightCm,
+        seatsFoldFlat: data.seatsFoldFlat ?? existing[0].seatsFoldFlat,
+      },
+      inferredCargo,
+    );
+
+    updates.cargoVolumeL = sanitizedCargo.cargoVolumeL;
+    updates.trunkDepthCm = sanitizedCargo.trunkDepthCm;
+    updates.trunkWidthCm = sanitizedCargo.trunkWidthCm;
+    updates.trunkHeightCm = sanitizedCargo.trunkHeightCm;
+    updates.seatsFoldFlat = sanitizedCargo.seatsFoldFlat;
+  }
+
   const result = await db.update(cars)
     .set(updates)
     .where(eq(cars.id, carId))
     .returning();
 
-  return result[0];
+  return mapCarRecordToApiCar(result[0]);
 }
 
 /**

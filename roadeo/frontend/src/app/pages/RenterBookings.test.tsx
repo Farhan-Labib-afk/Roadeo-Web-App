@@ -220,7 +220,8 @@ describe("RenterBookings", () => {
     });
     renderRenterBookingsPage();
 
-    await user.click(await screen.findByRole("button", { name: "Approve" }));
+    await screen.findByRole("button", { name: "Pending (1)" }, { timeout: 3000 });
+    await user.click(await screen.findByRole("button", { name: "Approve" }, { timeout: 3000 }));
 
     await waitFor(() => {
       expect(approveBookingRequestMock).toHaveBeenCalledWith(
