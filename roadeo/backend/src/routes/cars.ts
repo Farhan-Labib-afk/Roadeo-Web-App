@@ -80,7 +80,7 @@ router.get('/cars', authenticate, async (req, res, next) => {
  */
 router.get('/cars/:id', authenticate, validateParams(carIdParamSchema), async (req, res, next) => {
   try {
-    const car = await getCarById(req.params.id);
+    const car = await getCarById(req.params.id as string);
     res.status(200).json(car);
   } catch (err) {
     next(err);
@@ -94,7 +94,7 @@ router.get('/cars/:id', authenticate, validateParams(carIdParamSchema), async (r
  */
 router.post('/cars', authenticate, requireRole('renter', 'admin'), validate(createCarSchema), async (req, res, next) => {
   try {
-    const car = await createCar(req.user!.userId, req.body.ownerName || 'Owner', req.body);
+    const car = await createCar(req.user!.userId, req.body);
     res.status(201).json(car);
   } catch (err) {
     next(err);
@@ -108,7 +108,7 @@ router.post('/cars', authenticate, requireRole('renter', 'admin'), validate(crea
  */
 router.patch('/cars/:id', authenticate, requireRole('renter', 'admin'), validateParams(carIdParamSchema), validate(updateCarSchema), async (req, res, next) => {
   try {
-    const car = await updateCar(req.params.id, req.user!.userId, req.body);
+    const car = await updateCar(req.params.id as string, req.user!.userId, req.body);
     res.status(200).json(car);
   } catch (err) {
     next(err);
@@ -122,7 +122,7 @@ router.patch('/cars/:id', authenticate, requireRole('renter', 'admin'), validate
  */
 router.delete('/cars/:id', authenticate, requireRole('renter', 'admin'), validateParams(carIdParamSchema), async (req, res, next) => {
   try {
-    await deleteCar(req.params.id, req.user!.userId);
+    await deleteCar(req.params.id as string, req.user!.userId);
     res.status(200).json({ message: 'Listing deleted successfully' });
   } catch (err) {
     next(err);

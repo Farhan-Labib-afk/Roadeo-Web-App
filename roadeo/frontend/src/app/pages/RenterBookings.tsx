@@ -38,18 +38,19 @@ import {
   approveBookingRequest,
   BookingServiceError,
   fetchOwnerBookings,
-  mirrorLegacyStoredBooking,
-  readLegacyStoredOwnerBookings,
   rejectBookingRequest,
 } from '../services/bookingService';
-import type { Booking, Car as CarType, Conversation } from '../types';
 import {
-  getCars,
-  getConversations,
-  getOrCreateConversationId,
-  initializeMockData,
-} from '../utils/mockData';
+  buildCreateConversationPayloadForBooking,
+  fetchConversations,
+  getOrCreateConversation,
+  MessagingServiceError,
+  type MessagingParticipantContext,
+} from '../services/messagingService';
+import { buildInboxPath } from '../services/messagingNavigation';
+import type { Booking, Car as CarType, Conversation } from '../types';
 import { toast } from 'sonner';
+import { readAuthToken } from '../services/authStorage';
 
 type TabKey = 'pending' | 'approved' | 'history';
 type SortMode = 'latest' | 'start_soonest' | 'price_high' | 'price_low';
@@ -75,8 +76,6 @@ const FALLBACK_IMAGES = [
 ];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const BOOKING_AUTH_TOKEN_STORAGE_KEYS = ['roadeo_auth_token', 'roadeo_token'] as const;
-
 function parseDate(value: string): Date | null {
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? null : parsed;
@@ -160,30 +159,23 @@ function sortBookingsByRecentActivity(bookings: Booking[]): Booking[] {
   );
 }
 
-function readFallbackOwnerBookings(ownerId: string): Booking[] {
-  return sortBookingsByRecentActivity(
-    readLegacyStoredOwnerBookings(ownerId)
-  );
-}
-
-function readBookingAuthToken(): string | null {
-  for (const key of BOOKING_AUTH_TOKEN_STORAGE_KEYS) {
-    const localValue = localStorage.getItem(key);
-    if (localValue) return localValue;
-
-    const sessionValue = sessionStorage.getItem(key);
-    if (sessionValue) return sessionValue;
-  }
-
-  return null;
-}
-
 export function RenterBookings() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const loadingTimerRef = useRef<number | null>(null);
 
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const { user, logout, isAuthReady } = useAuth();
+  const participantContext = useMemo<MessagingParticipantContext | null>(() => {
+    if (!user) {
+      return null;
+    }
+
+    return {
+      currentUserId: user.id,
+      currentUserName: user.name,
+      activeRole: 'renter',
+    };
+  }, [user]);
 
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [cars, setCars] = useState<CarType[]>([]);
@@ -202,8 +194,9 @@ export function RenterBookings() {
   const [mutatingBookingId, setMutatingBookingId] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!isAuthReady) return;
     if (!user) navigate('/login?mode=list');
-  }, [navigate, user]);
+  }, [isAuthReady, navigate, user]);
 
   useEffect(() => {
     const onScroll = () => setIsScrolled(window.scrollY > 28);
@@ -211,6 +204,26 @@ export function RenterBookings() {
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
+
+  const loadOwnerConversationSummaries = useCallback(async () => {
+    if (!participantContext) {
+      setOwnerConversations([]);
+      return;
+    }
+
+    const authToken = readAuthToken();
+    if (!authToken) {
+      setOwnerConversations([]);
+      return;
+    }
+
+    try {
+      const conversations = await fetchConversations({ participantContext });
+      setOwnerConversations(conversations);
+    } catch {
+      // Keep the last successful summary snapshot on background fetch failures.
+    }
+  }, [participantContext]);
 
   const loadOwnerBookings = useCallback(
     async (showSkeleton: boolean) => {
@@ -225,24 +238,17 @@ export function RenterBookings() {
       setErrorMessage(null);
 
       try {
-        initializeMockData();
-        const conversations = getConversations(user.id, 'renter');
-        const fallbackCars = getCars();
-        const fallbackBookings = readFallbackOwnerBookings(user.id);
+        const authToken = readAuthToken();
+        const resolvedBookings = sortBookingsByRecentActivity(
+          await fetchOwnerBookings(undefined, authToken ? { token: authToken } : undefined)
+        );
 
-        let resolvedBookings = fallbackBookings;
-
-        try {
-          resolvedBookings = sortBookingsByRecentActivity(await fetchOwnerBookings());
-        } catch {
-          // Ticket 9 auth migration is not complete yet, so keep a local fallback
-          // until backend auth and the remaining booking pages are cut over.
-          resolvedBookings = fallbackBookings;
-        }
-
-        setCars(fallbackCars);
+        setCars(
+          resolvedBookings
+            .map((booking) => booking.car)
+            .filter((car): car is CarType => Boolean(car))
+        );
         setBookings(resolvedBookings);
-        setOwnerConversations(conversations);
 
         if (showSkeleton) {
           loadingTimerRef.current = window.setTimeout(() => {
@@ -265,14 +271,18 @@ export function RenterBookings() {
     const initialLoadId = window.setTimeout(() => {
       void loadOwnerBookings(true);
     }, 0);
+    const initialConversationsLoadId = window.setTimeout(() => {
+      void loadOwnerConversationSummaries();
+    }, 0);
     const intervalId = window.setInterval(() => {
-      setOwnerConversations(getConversations(user.id, 'renter'));
+      void loadOwnerConversationSummaries();
     }, 5000);
     return () => {
       window.clearTimeout(initialLoadId);
+      window.clearTimeout(initialConversationsLoadId);
       window.clearInterval(intervalId);
     };
-  }, [loadOwnerBookings, user]);
+  }, [loadOwnerBookings, loadOwnerConversationSummaries, user]);
 
   useEffect(() => {
     return () => {
@@ -437,7 +447,6 @@ export function RenterBookings() {
   const clearSearch = () => setSearchValue('');
 
   const applyUpdatedBooking = useCallback((updated: Booking) => {
-    mirrorLegacyStoredBooking(updated);
     setBookings((current) =>
       sortBookingsByRecentActivity(
         current.map((item) => (item.id === updated.id ? updated : item))
@@ -480,18 +489,11 @@ export function RenterBookings() {
 
     setMutatingBookingId(booking.id);
 
-    const updated: Booking = {
-      ...booking,
-      status: 'approved',
-      updatedAt: new Date().toISOString(),
-    };
-
     try {
-      const authToken = readBookingAuthToken();
-
+      const authToken = readAuthToken();
       if (!authToken) {
-        applyUpdatedBooking(updated);
-        toast.success('Request approved');
+        toast.error('Please sign in again to manage booking requests.');
+        navigate('/login?mode=list');
         return;
       }
 
@@ -523,26 +525,18 @@ export function RenterBookings() {
 
     setMutatingBookingId(selectedBooking.id);
 
-    const updated: Booking = {
-      ...selectedBooking,
-      status: 'rejected',
-      message: rejectNote.trim() || 'Request declined by owner',
-      updatedAt: new Date().toISOString(),
-    };
-
     try {
-      const authToken = readBookingAuthToken();
+      const authToken = readAuthToken();
 
       if (!authToken) {
-        applyUpdatedBooking(updated);
-        closeRejectDialog();
-        toast.success('Request declined');
+        toast.error('Please sign in again to manage booking requests.');
+        navigate('/login?mode=list');
         return;
       }
 
       const rejectedBooking = await rejectBookingRequest(
         selectedBooking.id,
-        updated.message
+        rejectNote.trim() || 'Request declined by owner'
       );
       applyUpdatedBooking(rejectedBooking);
       closeRejectDialog();
@@ -557,17 +551,41 @@ export function RenterBookings() {
   };
 
   const handleMessageRentee = (booking: Booking) => {
-    const conversationId = getOrCreateConversationId(
-      booking.ownerId,
-      booking.renteeId,
-      booking.carId
-    );
+    if (!user) {
+      navigate('/login?mode=list');
+      return;
+    }
 
-    const params = new URLSearchParams();
-    params.set('conversation', conversationId);
-    params.set('carId', booking.carId);
+    if (!participantContext || !readAuthToken()) {
+      toast.error('Sign in again to message this rentee.');
+      return;
+    }
 
-    navigate(`/renter/messages?${params.toString()}`);
+    void (async () => {
+      try {
+        const conversation = await getOrCreateConversation(
+          buildCreateConversationPayloadForBooking(booking)
+        );
+        navigate(buildInboxPath('renter', conversation.id, { carId: booking.carId }));
+      } catch (error) {
+        if (error instanceof MessagingServiceError) {
+          if (error.status === 401) {
+            toast.error('Sign in again to message this rentee.');
+            return;
+          }
+
+          if (error.status === 403) {
+            toast.error('You are not allowed to message this rentee right now.');
+            return;
+          }
+
+          toast.error(error.message || 'Could not open this conversation right now.');
+          return;
+        }
+
+        toast.error('Could not open this conversation right now.');
+      }
+    })();
   };
 
   const handleLogout = () => {

@@ -26,10 +26,19 @@ import { Textarea } from '../components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { Checkbox } from '../components/ui/checkbox';
 import { useAuth } from '../context/authShared';
-import { getBookings, getCarById, getConversations, initializeMockData, saveCar } from '../utils/mockData';
 import type { Booking, Car as CarType, Conversation, DriverOption } from '../types';
 import { toast } from 'sonner';
 import { CARGO_PRESET_OPTIONS, inferCargoSpecsFromCar, sanitizeCargoSpecs, type CargoSpecs } from '../utils/cargoFit';
+import { fetchOwnerBookings } from '../services/bookingService';
+import {
+  fetchConversations,
+  type MessagingParticipantContext,
+} from '../services/messagingService';
+import {
+  createOwnerListing,
+  fetchOwnerListingDetail,
+  updateOwnerListing,
+} from '../services/listingService';
 
 const FEATURE_OPTIONS = [
   'Bluetooth',
@@ -134,7 +143,7 @@ async function fileToCompressedDataUrl(file: File): Promise<string> {
 }
 
 export function NewListing() {
-  const { user, logout } = useAuth();
+  const { user, logout, isAuthReady } = useAuth();
   const navigate = useNavigate();
   const { id } = useParams();
   const isEditMode = Boolean(id);
@@ -148,6 +157,16 @@ export function NewListing() {
 
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [ownerConversations, setOwnerConversations] = useState<Conversation[]>([]);
+
+  const participantContext = useMemo<MessagingParticipantContext | null>(() => {
+    if (!user) return null;
+
+    return {
+      currentUserId: user.id,
+      currentUserName: user.name,
+      activeRole: 'renter',
+    };
+  }, [user]);
 
   const [formData, setFormData] = useState({
     make: '',
@@ -171,8 +190,9 @@ export function NewListing() {
   });
 
   useEffect(() => {
+    if (!isAuthReady) return;
     if (!user) navigate('/login?mode=list');
-  }, [navigate, user]);
+  }, [isAuthReady, navigate, user]);
 
   useEffect(() => {
     const onScroll = () => setIsScrolled(window.scrollY > 28);
@@ -182,77 +202,105 @@ export function NewListing() {
   }, []);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || !participantContext) return;
 
-    initializeMockData();
-    setBookings(getBookings());
-    setOwnerConversations(getConversations(user.id, 'renter'));
+    let cancelled = false;
 
+    const loadOwnerContext = async () => {
+      try {
+        const [ownerBookings, conversations] = await Promise.all([
+          fetchOwnerBookings(),
+          fetchConversations({ participantContext }),
+        ]);
+
+        if (cancelled) return;
+        setBookings(ownerBookings);
+        setOwnerConversations(conversations);
+      } catch {
+        if (cancelled) return;
+        setBookings([]);
+        setOwnerConversations([]);
+      }
+    };
+
+    void loadOwnerContext();
     const intervalId = window.setInterval(() => {
-      setOwnerConversations(getConversations(user.id, 'renter'));
-      setBookings(getBookings());
+      void loadOwnerContext();
     }, 5000);
 
-    return () => window.clearInterval(intervalId);
-  }, [user]);
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [participantContext, user]);
 
   useEffect(() => {
     if (!isEditMode || !id || !user) return;
 
-    const existingCar = getCarById(id);
-    if (!existingCar) {
-      toast.error('Listing not found');
-      navigate('/renter/listings');
-      return;
-    }
+    let cancelled = false;
 
-    if (existingCar.ownerId !== user.id) {
-      toast.error('You can only edit your own listing');
-      navigate('/renter/listings');
-      return;
-    }
+    void (async () => {
+      try {
+        const existingCar = await fetchOwnerListingDetail(id);
+        if (cancelled) return;
 
-    const sourceImages = [
-      ...(existingCar.imageUrls ?? []),
-      existingCar.imageUrl,
-    ]
-      .map((url) => url?.trim())
-      .filter((url): url is string => Boolean(url));
+        if (existingCar.ownerId !== user.id) {
+          toast.error('You can only edit your own listing');
+          navigate('/renter/listings');
+          return;
+        }
 
-    const uniqueImages = Array.from(new Set(sourceImages)).slice(0, MAX_IMAGES);
+        const sourceImages = [
+          ...(existingCar.imageUrls ?? []),
+          existingCar.imageUrl,
+        ]
+          .map((url) => url?.trim())
+          .filter((url): url is string => Boolean(url));
 
-    const inferredCargo = inferCargoSpecsFromCar(existingCar);
-    const normalizedCargo = sanitizeCargoSpecs(
-      {
-        cargoVolumeL: existingCar.cargoVolumeL,
-        trunkDepthCm: existingCar.trunkDepthCm,
-        trunkWidthCm: existingCar.trunkWidthCm,
-        trunkHeightCm: existingCar.trunkHeightCm,
-        seatsFoldFlat: existingCar.seatsFoldFlat,
-      },
-      inferredCargo
-    );
+        const uniqueImages = Array.from(new Set(sourceImages)).slice(0, MAX_IMAGES);
 
-    setFormData({
-      make: existingCar.make,
-      model: existingCar.model,
-      year: existingCar.year,
-      pricePerDay: String(existingCar.pricePerDay),
-      location: existingCar.location,
-      city: existingCar.city || 'Calgary',
-      transmission: existingCar.transmission,
-      fuelType: existingCar.fuelType,
-      seats: existingCar.seats,
-      driverOption: existingCar.driverOption || 'both',
-      description: existingCar.description,
-      features: existingCar.features || [],
-      images: uniqueImages,
-      cargoVolumeL: normalizedCargo.cargoVolumeL,
-      trunkDepthCm: normalizedCargo.trunkDepthCm,
-      trunkWidthCm: normalizedCargo.trunkWidthCm,
-      trunkHeightCm: normalizedCargo.trunkHeightCm,
-      seatsFoldFlat: normalizedCargo.seatsFoldFlat,
-    });
+        const inferredCargo = inferCargoSpecsFromCar(existingCar);
+        const normalizedCargo = sanitizeCargoSpecs(
+          {
+            cargoVolumeL: existingCar.cargoVolumeL,
+            trunkDepthCm: existingCar.trunkDepthCm,
+            trunkWidthCm: existingCar.trunkWidthCm,
+            trunkHeightCm: existingCar.trunkHeightCm,
+            seatsFoldFlat: existingCar.seatsFoldFlat,
+          },
+          inferredCargo
+        );
+
+        setFormData({
+          make: existingCar.make,
+          model: existingCar.model,
+          year: existingCar.year,
+          pricePerDay: String(existingCar.pricePerDay),
+          location: existingCar.location,
+          city: existingCar.city || 'Calgary',
+          transmission: existingCar.transmission,
+          fuelType: existingCar.fuelType,
+          seats: existingCar.seats,
+          driverOption: existingCar.driverOption || 'both',
+          description: existingCar.description,
+          features: existingCar.features || [],
+          images: uniqueImages,
+          cargoVolumeL: normalizedCargo.cargoVolumeL,
+          trunkDepthCm: normalizedCargo.trunkDepthCm,
+          trunkWidthCm: normalizedCargo.trunkWidthCm,
+          trunkHeightCm: normalizedCargo.trunkHeightCm,
+          seatsFoldFlat: normalizedCargo.seatsFoldFlat,
+        });
+      } catch {
+        if (cancelled) return;
+        toast.error('Listing not found');
+        navigate('/renter/listings');
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [id, isEditMode, navigate, user]);
 
   const ownerBookings = useMemo(
@@ -415,7 +463,7 @@ export function NewListing() {
     await processFiles(droppedFiles);
   };
 
-  const handleSubmit = (event: FormEvent) => {
+  const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
 
     if (!user) {
@@ -471,21 +519,13 @@ export function NewListing() {
       );
 
       if (isEditMode && id) {
-        const existingCar = getCarById(id);
-        if (!existingCar || existingCar.ownerId !== user.id) {
-          toast.error('Unable to update this listing');
-          navigate('/renter/listings');
-          return;
-        }
-
-        const updatedCar: CarType = {
-          ...existingCar,
+        await updateOwnerListing(id, {
           make: formData.make.trim(),
           model: formData.model.trim(),
           year: formData.year,
           imageUrl: normalizedImages[0],
           imageUrls: normalizedImages,
-          pricePerDay: normalizedPrice,
+          pricePerDay: normalizedPrice.toFixed(2),
           location: formData.location.trim(),
           city: formData.city.trim(),
           transmission: formData.transmission,
@@ -499,24 +539,19 @@ export function NewListing() {
           seatsFoldFlat: normalizedCargo.seatsFoldFlat,
           description: formData.description.trim(),
           features: formData.features,
-        };
-
-        saveCar(updatedCar);
+        });
         toast.success('Car listing updated successfully!');
         navigate('/renter/listings');
         return;
       }
 
-      const newCar: CarType = {
-        id: `car_${Date.now()}`,
-        ownerId: user.id,
-        ownerName: user.name,
+      await createOwnerListing({
         make: formData.make.trim(),
         model: formData.model.trim(),
         year: formData.year,
         imageUrl: normalizedImages[0],
         imageUrls: normalizedImages,
-        pricePerDay: normalizedPrice,
+        pricePerDay: normalizedPrice.toFixed(2),
         location: formData.location.trim(),
         city: formData.city.trim(),
         transmission: formData.transmission,
@@ -531,10 +566,7 @@ export function NewListing() {
         description: formData.description.trim(),
         available: true,
         features: formData.features,
-        createdAt: new Date().toISOString(),
-      };
-
-      saveCar(newCar);
+      });
       toast.success('Car listing created successfully!');
       navigate('/renter/listings');
     } catch (error) {

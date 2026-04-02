@@ -339,9 +339,9 @@ export function LandingPage() {
   }, []);
 
   const stats = useMemo(() => {
-    const available = availableCars.length || 247;
+    const available = availableCount || 247;
     return { available };
-  }, [availableCars.length]);
+  }, [availableCount]);
 
   return (
     <div

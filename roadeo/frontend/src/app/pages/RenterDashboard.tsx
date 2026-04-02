@@ -39,13 +39,17 @@ import {
   approveBookingRequest,
   BookingServiceError,
   fetchOwnerBookings,
-  mirrorLegacyStoredBooking,
-  readLegacyStoredOwnerBookings,
   rejectBookingRequest,
 } from '../services/bookingService';
+import {
+  fetchConversations,
+  type MessagingParticipantContext,
+} from '../services/messagingService';
+import { buildInboxPath } from '../services/messagingNavigation';
 import type { Booking, Car as CarType, Conversation } from '../types';
-import { getCars, getConversations, initializeMockData, saveCar } from '../utils/mockData';
 import { toast } from 'sonner';
+import { fetchOwnerListings, updateOwnerListing } from '../services/listingService';
+import { readAuthToken } from '../services/authStorage';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -122,8 +126,6 @@ const FALLBACK_IMAGES = [
 ];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const BOOKING_AUTH_TOKEN_STORAGE_KEYS = ['roadeo_auth_token', 'roadeo_token'] as const;
-
 function hash(value: string): number {
   let out = 0;
   for (let i = 0; i < value.length; i += 1) out = (out * 31 + value.charCodeAt(i)) % 100000;
@@ -175,88 +177,89 @@ function zoneRank(zone: TravelZone): number {
   return 2;
 }
 
-function readFallbackOwnerBookings(ownerId?: string): Booking[] {
-  if (!ownerId) return [];
-  return readLegacyStoredOwnerBookings(ownerId);
-}
-
-function readBookingAuthToken(): string | null {
-  for (const key of BOOKING_AUTH_TOKEN_STORAGE_KEYS) {
-    const localValue = localStorage.getItem(key);
-    if (localValue) return localValue;
-
-    const sessionValue = sessionStorage.getItem(key);
-    if (sessionValue) return sessionValue;
-  }
-
-  return null;
-}
-
-function getOwnerConversationSnapshot(userId?: string): {
-  conversations: Conversation[];
-  unreadCount: number;
-} {
-  if (!userId) {
-    return {
-      conversations: [],
-      unreadCount: 0,
-    };
-  }
-
-  const conversations = getConversations(userId, 'renter');
-  const unreadCount = conversations.reduce((sum, item) => sum + item.unreadCount, 0);
-  return { conversations, unreadCount };
-}
-
 export function RenterDashboard() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const { user, logout, isAuthReady } = useAuth();
   const userId = user?.id;
   const userName = user?.name ?? '';
+  const participantContext = useMemo<MessagingParticipantContext | null>(() => {
+    if (!userId) {
+      return null;
+    }
+
+    return {
+      currentUserId: userId,
+      currentUserName: user?.name,
+      activeRole: 'renter',
+    };
+  }, [user?.name, userId]);
 
   const [isScrolled, setIsScrolled] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [cars, setCars] = useState<CarType[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
-  const [ownerConversations, setOwnerConversations] = useState<Conversation[]>(
-    () => getOwnerConversationSnapshot(userId).conversations
-  );
-  const [unreadCount, setUnreadCount] = useState(() => getOwnerConversationSnapshot(userId).unreadCount);
+  const [ownerConversations, setOwnerConversations] = useState<Conversation[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [mutatingBookingId, setMutatingBookingId] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!isAuthReady) return;
     if (!user) navigate('/login');
-  }, [navigate, user]);
+  }, [isAuthReady, navigate, user]);
+
+  const loadOwnerConversationSummaries = useCallback(async () => {
+    if (!participantContext) {
+      setOwnerConversations([]);
+      setUnreadCount(0);
+      return;
+    }
+
+    const authToken = readAuthToken();
+    if (!authToken) {
+      setOwnerConversations([]);
+      setUnreadCount(0);
+      return;
+    }
+
+    try {
+      const conversations = await fetchConversations({ participantContext });
+      setOwnerConversations(conversations);
+      setUnreadCount(
+        conversations.reduce((sum, conversation) => sum + conversation.unreadCount, 0),
+      );
+    } catch {
+      // Keep the last successful summary snapshot on background fetch failures.
+    }
+  }, [participantContext]);
 
   useEffect(() => {
     if (!userId) {
       return;
     }
 
-    initializeMockData();
     let cancelled = false;
     const resetTimer = window.setTimeout(() => setIsLoading(true), 0);
     const timer = window.setTimeout(() => {
       void (async () => {
-        const fallbackCars = getCars();
-        const fallbackBookings = readFallbackOwnerBookings(userId);
-
-        let resolvedBookings = fallbackBookings;
-
         try {
-          resolvedBookings = await fetchOwnerBookings();
+          const [ownerCars, ownerBookings] = await Promise.all([
+            fetchOwnerListings(),
+            fetchOwnerBookings(),
+          ]);
+
+          if (cancelled) return;
+
+          setCars(ownerCars);
+          setBookings(ownerBookings);
+          setIsLoading(false);
         } catch {
-          // Ticket 9 auth migration is not complete yet, so keep a local fallback
-          // until owner auth/session is fully backend-backed.
-          resolvedBookings = fallbackBookings;
+          if (cancelled) return;
+
+          setCars([]);
+          setBookings([]);
+          setIsLoading(false);
         }
-
-        if (cancelled) return;
-
-        setCars(fallbackCars);
-        setBookings(resolvedBookings);
-        setIsLoading(false);
       })();
     }, 420);
 
@@ -268,27 +271,24 @@ export function RenterDashboard() {
   }, [userId]);
 
   useEffect(() => {
-    if (!userId) {
+    if (!participantContext) {
+      setOwnerConversations([]);
+      setUnreadCount(0);
       return;
     }
 
     const initialTimer = window.setTimeout(() => {
-      const snapshot = getOwnerConversationSnapshot(userId);
-      setOwnerConversations(snapshot.conversations);
-      setUnreadCount(snapshot.unreadCount);
+      void loadOwnerConversationSummaries();
     }, 0);
-    const intervalId = window.setInterval(updateUnread, 5000);
-    function updateUnread() {
-      const snapshot = getOwnerConversationSnapshot(userId);
-      setOwnerConversations(snapshot.conversations);
-      setUnreadCount(snapshot.unreadCount);
-    }
+    const intervalId = window.setInterval(() => {
+      void loadOwnerConversationSummaries();
+    }, 5000);
 
     return () => {
       window.clearTimeout(initialTimer);
       window.clearInterval(intervalId);
     };
-  }, [userId]);
+  }, [loadOwnerConversationSummaries, participantContext]);
 
   useEffect(() => {
     const onScroll = () => setIsScrolled(window.scrollY > 36);
@@ -513,7 +513,6 @@ export function RenterDashboard() {
   }, [hasListings, isLoading, latestRenteeConversations.length, listingViews.length, requestViews.length, upcomingBookings.length]);
 
   const applyUpdatedBooking = useCallback((updated: Booking) => {
-    mirrorLegacyStoredBooking(updated);
     setBookings((previous) => previous.map((item) => (item.id === updated.id ? updated : item)));
   }, []);
 
@@ -552,26 +551,19 @@ export function RenterDashboard() {
 
     setMutatingBookingId(booking.id);
 
-    const updated: Booking = {
-      ...booking,
-      status,
-      updatedAt: new Date().toISOString(),
-      message: status === 'rejected' ? booking.message || 'Request declined by owner' : booking.message,
-    };
-
     try {
-      const authToken = readBookingAuthToken();
+      const authToken = readAuthToken();
 
       if (!authToken) {
-        applyUpdatedBooking(updated);
-        toast.success(status === 'approved' ? 'Request approved' : 'Request declined');
+        toast.error('Please sign in again to manage booking requests.');
+        navigate('/login');
         return;
       }
 
       const serverBooking =
         status === 'approved'
           ? await approveBookingRequest(booking.id)
-          : await rejectBookingRequest(booking.id, updated.message);
+          : await rejectBookingRequest(booking.id, booking.message || 'Request declined by owner');
 
       applyUpdatedBooking(serverBooking);
       toast.success(status === 'approved' ? 'Request approved' : 'Request declined');
@@ -587,11 +579,14 @@ export function RenterDashboard() {
     }
   };
 
-  const onToggleListing = (car: CarType) => {
-    const updated = { ...car, available: !car.available };
-    saveCar(updated);
-    setCars((previous) => previous.map((item) => (item.id === car.id ? updated : item)));
-    toast.success(updated.available ? 'Listing published' : 'Listing paused');
+  const onToggleListing = async (car: CarType) => {
+    try {
+      const updated = await updateOwnerListing(car.id, { available: !car.available });
+      setCars((previous) => previous.map((item) => (item.id === car.id ? updated : item)));
+      toast.success(updated.available ? 'Listing published' : 'Listing paused');
+    } catch {
+      toast.error('Could not update listing availability right now.');
+    }
   };
 
   const onLogout = () => {
@@ -979,7 +974,7 @@ export function RenterDashboard() {
                               latest message from rentee
                             </span>
                             <Link
-                              to={`/renter/messages?conversation=${conversation.id}`}
+                              to={buildInboxPath('renter', conversation.id, { carId: conversation.carId })}
                               className="inline-flex items-center gap-1 rounded-full border border-[#2C2F33]/14 bg-white px-3 py-1.5 text-xs font-medium text-[#121417] transition-colors hover:border-[#D85C2F]/36 hover:text-[#D85C2F]"
                             >
                               Open thread

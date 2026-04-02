@@ -3,13 +3,14 @@ import { z } from 'zod';
 import { validate, validateParams } from '../middleware/validate.js';
 import { authenticate } from '../middleware/auth.js';
 import { getCurrentUser } from '../services/auth.service.js';
-import { updateProfile, getPreferences, updatePreferences, getPublicProfile } from '../services/user.service.js';
+import { updateProfile, getPreferences, updatePreferences, getPublicProfile, getOwnerStatus } from '../services/user.service.js';
 
 const router = Router();
 
 // Validation schemas
 const updateProfileSchema = z.object({
   name: z.string().min(1).max(100).optional(),
+  email: z.string().email().optional(),
   phone: z.string().max(20).optional(),
   bio: z.string().max(500).optional(),
   location: z.string().min(1).max(100).optional(),
@@ -84,6 +85,20 @@ router.get('/me/preferences', authenticate, async (req, res, next) => {
 });
 
 /**
+ * GET /api/me/owner-status
+ *
+ * Get the authenticated user's owner-mode summary.
+ */
+router.get('/me/owner-status', authenticate, async (req, res, next) => {
+  try {
+    const status = await getOwnerStatus(req.user!.userId);
+    res.status(200).json(status);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
  * PATCH /api/me/preferences
  *
  * Update the authenticated user's preferences.
@@ -109,6 +124,24 @@ router.get('/users/:id/public', authenticate, validateParams(userIdParamSchema),
   try {
     const profile = await getPublicProfile(req.params.id);
     res.status(200).json(profile);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * GET /api/owner/status
+ *
+ * Return whether the authenticated user has owner mode enabled.
+ * Used by the frontend to gate owner-specific UI elements.
+ */
+router.get('/owner/status', authenticate, async (req, res, next) => {
+  try {
+    const prefs = await getPreferences(req.user!.userId);
+    res.status(200).json({
+      ownerEnabled: prefs.ownerEnabled,
+      activeMode:   prefs.activeMode,
+    });
   } catch (err) {
     next(err);
   }

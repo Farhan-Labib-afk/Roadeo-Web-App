@@ -1,4 +1,5 @@
 import type { User } from "../types";
+import { readAuthToken } from "./authStorage";
 
 export type UnifiedProfileMode = "rentee" | "owner";
 export type RenteeDriverPreference = "with" | "without";
@@ -46,39 +47,262 @@ export type OwnerStatus = {
 
 export type UpdateProfilePayload = Pick<UnifiedProfile, "name" | "email" | "phone" | "location">;
 
+const DEFAULT_API_BASE_URL = "http://localhost:4000";
 
-export async function fetchMe(_userId: string): Promise<UnifiedProfile> {
-  const token = localStorage.getItem("roadeo_auth_token");
+type ApiErrorEnvelope = {
+  error?: {
+    code?: string;
+    message?: string;
+    details?: unknown;
+  };
+};
 
-  const response = await fetch("/api/me", {
-    method: "GET",
+type CurrentUserPayload = {
+  id?: unknown;
+  name?: unknown;
+  email?: unknown;
+  phone?: unknown;
+  role?: unknown;
+  createdAt?: unknown;
+  profile?: {
+    location?: unknown;
+    emailVerified?: unknown;
+    phoneVerified?: unknown;
+    idVerified?: unknown;
+  } | null;
+};
+
+type PreferencesPayload = {
+  activeMode?: unknown;
+  notificationsEnabled?: unknown;
+  renteeDefaultDriverMode?: unknown;
+  renteePreferredTravelZone?: unknown;
+  renteeTypicalDailyDistanceBand?: unknown;
+  ownerEnabled?: unknown;
+  ownerDefaultTravelZoneAllowed?: unknown;
+  ownerDefaultDailyKmIncluded?: unknown;
+  ownerExtraKmFeeDefault?: unknown;
+  ownerWithDriverOffering?: unknown;
+  ownerDefaultDriverRate?: unknown;
+};
+
+type OwnerStatusPayload = {
+  ownerEnabled?: unknown;
+  listingCount?: unknown;
+};
+
+export class ProfileServiceError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly details?: unknown;
+
+  constructor(message: string, status: number, code: string, details?: unknown) {
+    super(message);
+    this.name = "ProfileServiceError";
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+function getApiBaseUrl(): string {
+  const envUrl = import.meta.env.VITE_API_URL as string | undefined;
+  return (envUrl && envUrl.trim() ? envUrl : DEFAULT_API_BASE_URL).replace(/\/$/, "");
+}
+
+function buildUrl(path: string): string {
+  return new URL(path, getApiBaseUrl()).toString();
+}
+
+function readString(value: unknown, field: string): string {
+  if (typeof value === "string") return value;
+  throw new Error(`Invalid profile payload: expected string for ${field}`);
+}
+
+function readOptionalString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value : undefined;
+}
+
+function readBoolean(value: unknown, fallback = false): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
+
+function readNumber(value: unknown, fallback = 0): number {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim()) {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+
+  return fallback;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function parseResponse(text: string): unknown {
+  if (!text) return null;
+
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
+}
+
+function normalizeApiError(status: number, payload: unknown): ProfileServiceError {
+  const record = asRecord(payload) as ApiErrorEnvelope | null;
+  const code = record?.error?.code ?? "REQUEST_FAILED";
+  const message = record?.error?.message ?? `Request failed with status ${status}`;
+  return new ProfileServiceError(message, status, code, record?.error?.details);
+}
+
+function buildHeaders(): HeadersInit {
+  const token = readAuthToken();
+  return {
+    "Content-Type": "application/json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
+
+async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(buildUrl(path), {
+    ...init,
     headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...buildHeaders(),
+      ...(init.headers ?? {}),
     },
   });
 
-  const json = await response.json().catch(() => null);
-
+  const payload = parseResponse(await response.text());
   if (!response.ok) {
-    throw new Error(json?.error?.message || "Failed to fetch profile");
+    throw normalizeApiError(response.status, payload);
   }
 
-  return json.data as UnifiedProfile;
+  return payload as T;
 }
 
-export async function patchMe(
-  _userId: string,
-  payload: UpdateProfilePayload
-): Promise<UnifiedProfile> {
-  const token = localStorage.getItem("roadeo_auth_token");
+function normalizeUnifiedProfile(value: unknown): UnifiedProfile {
+  const record = asRecord(value) as CurrentUserPayload | null;
+  if (!record) {
+    throw new Error("Invalid profile payload: expected object");
+  }
 
-  const response = await fetch("/api/me", {
-    method: "PATCH",
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  return {
+    id: readString(record.id, "profile.id"),
+    name: readString(record.name, "profile.name"),
+    email: readString(record.email, "profile.email"),
+    phone: readOptionalString(record.phone),
+    role: readString(record.role, "profile.role") as User["role"],
+    createdAt: readOptionalString(record.createdAt) ?? new Date(0).toISOString(),
+    location: readOptionalString(record.profile?.location) ?? "Calgary, AB",
+    verification: {
+      emailVerified: readBoolean(record.profile?.emailVerified, true),
+      phoneVerified: readBoolean(record.profile?.phoneVerified),
+      idVerified: readBoolean(record.profile?.idVerified),
     },
+  };
+}
+
+function normalizePreferences(value: unknown): UnifiedPreferences {
+  const record = asRecord(value) as PreferencesPayload | null;
+  if (!record) {
+    throw new Error("Invalid preferences payload: expected object");
+  }
+
+  return {
+    activeMode: readString(record.activeMode, "preferences.activeMode") as UnifiedProfileMode,
+    notificationsEnabled: readBoolean(record.notificationsEnabled, true),
+    rentee: {
+      defaultDriverMode: readString(
+        record.renteeDefaultDriverMode,
+        "preferences.renteeDefaultDriverMode",
+      ) as RenteeDriverPreference,
+      preferredTravelZone: readString(
+        record.renteePreferredTravelZone,
+        "preferences.renteePreferredTravelZone",
+      ) as RenteeTravelZonePreference,
+      typicalDailyDistanceBand: readString(
+        record.renteeTypicalDailyDistanceBand,
+        "preferences.renteeTypicalDailyDistanceBand",
+      ) as RenteeDistanceBand,
+    },
+    owner: {
+      ownerEnabled: readBoolean(record.ownerEnabled),
+      defaultTravelZoneAllowed: readString(
+        record.ownerDefaultTravelZoneAllowed,
+        "preferences.ownerDefaultTravelZoneAllowed",
+      ) as OwnerTravelZoneDefault,
+      defaultDailyKmIncluded: readNumber(record.ownerDefaultDailyKmIncluded, 200),
+      extraKmFeeDefault: readOptionalString(record.ownerExtraKmFeeDefault) ?? "",
+      withDriverOffering: readBoolean(record.ownerWithDriverOffering),
+      defaultDriverRate: readOptionalString(record.ownerDefaultDriverRate) ?? "",
+    },
+  };
+}
+
+function normalizeOwnerStatus(value: unknown): OwnerStatus {
+  const record = asRecord(value) as OwnerStatusPayload | null;
+  if (!record) {
+    throw new Error("Invalid owner status payload: expected object");
+  }
+
+  return {
+    ownerEnabled: readBoolean(record.ownerEnabled),
+    listingCount: readNumber(record.listingCount),
+  };
+}
+
+function buildPreferencesPatchPayload(updates: Partial<UnifiedPreferences>): Record<string, unknown> {
+  const payload: Record<string, unknown> = {};
+
+  if (updates.activeMode !== undefined) payload.activeMode = updates.activeMode;
+  if (updates.notificationsEnabled !== undefined) payload.notificationsEnabled = updates.notificationsEnabled;
+  if (updates.rentee?.defaultDriverMode !== undefined) {
+    payload.renteeDefaultDriverMode = updates.rentee.defaultDriverMode;
+  }
+  if (updates.rentee?.preferredTravelZone !== undefined) {
+    payload.renteePreferredTravelZone = updates.rentee.preferredTravelZone;
+  }
+  if (updates.rentee?.typicalDailyDistanceBand !== undefined) {
+    payload.renteeTypicalDailyDistanceBand = updates.rentee.typicalDailyDistanceBand;
+  }
+  if (updates.owner?.ownerEnabled !== undefined) payload.ownerEnabled = updates.owner.ownerEnabled;
+  if (updates.owner?.defaultTravelZoneAllowed !== undefined) {
+    payload.ownerDefaultTravelZoneAllowed = updates.owner.defaultTravelZoneAllowed;
+  }
+  if (updates.owner?.defaultDailyKmIncluded !== undefined) {
+    payload.ownerDefaultDailyKmIncluded = updates.owner.defaultDailyKmIncluded;
+  }
+  if (updates.owner?.extraKmFeeDefault !== undefined) {
+    payload.ownerExtraKmFeeDefault = updates.owner.extraKmFeeDefault;
+  }
+  if (updates.owner?.withDriverOffering !== undefined) {
+    payload.ownerWithDriverOffering = updates.owner.withDriverOffering;
+  }
+  if (updates.owner?.defaultDriverRate !== undefined) {
+    payload.ownerDefaultDriverRate = updates.owner.defaultDriverRate;
+  }
+
+  return payload;
+}
+
+export async function fetchMe(userId: string): Promise<UnifiedProfile> {
+  void userId;
+  const payload = await requestJson<unknown>("/api/me", {
+    method: "GET",
+  });
+
+  return normalizeUnifiedProfile(payload);
+}
+
+export async function patchMe(userId: string, payload: UpdateProfilePayload): Promise<UnifiedProfile> {
+  void userId;
+  const response = await requestJson<unknown>("/api/me", {
+    method: "PATCH",
     body: JSON.stringify({
       name: payload.name.trim(),
       email: payload.email.trim().toLowerCase(),
@@ -87,76 +311,36 @@ export async function patchMe(
     }),
   });
 
-  const json = await response.json().catch(() => null);
-
-  if (!response.ok) {
-    throw new Error(json?.error?.message || "Failed to update profile");
-  }
-
-  return json.data as UnifiedProfile;
+  return normalizeUnifiedProfile(response);
 }
 
-export async function fetchMePreferences(_userId: string): Promise<UnifiedPreferences> {
-  const token = localStorage.getItem("roadeo_auth_token");
-
-  const response = await fetch("/api/me/preferences", {
+export async function fetchMePreferences(userId: string): Promise<UnifiedPreferences> {
+  void userId;
+  const payload = await requestJson<unknown>("/api/me/preferences", {
     method: "GET",
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
   });
 
-  const json = await response.json().catch(() => null);
-
-  if (!response.ok) {
-    throw new Error(json?.error?.message || "Failed to fetch preferences");
-  }
-
-  return json.data as UnifiedPreferences;
+  return normalizePreferences(payload);
 }
 
 export async function patchMePreferences(
   _userId: string,
   updates: Partial<UnifiedPreferences>,
 ): Promise<UnifiedPreferences> {
-  const token = localStorage.getItem("roadeo_auth_token");
-
-  const response = await fetch("/api/me/preferences", {
+  void userId;
+  const response = await requestJson<unknown>("/api/me/preferences", {
     method: "PATCH",
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify(updates),
+    body: JSON.stringify(buildPreferencesPatchPayload(updates)),
   });
 
-  const json = await response.json().catch(() => null);
-
-  if (!response.ok) {
-    throw new Error(json?.error?.message || "Failed to update preferences");
-  }
-
-  return json.data as UnifiedPreferences;
+  return normalizePreferences(response);
 }
 
-
-export async function fetchOwnerStatus(_userId: string): Promise<OwnerStatus> {
-  const token = localStorage.getItem("roadeo_auth_token");
-
-  const response = await fetch("/api/owner/status", {
+export async function fetchOwnerStatus(userId: string): Promise<OwnerStatus> {
+  void userId;
+  const payload = await requestJson<unknown>("/api/me/owner-status", {
     method: "GET",
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
   });
 
-  const json = await response.json().catch(() => null);
-
-  if (!response.ok) {
-    throw new Error(json?.error?.message || "Failed to fetch owner status");
-  }
-
-  return json.data as OwnerStatus;
+  return normalizeOwnerStatus(payload);
 }

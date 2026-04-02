@@ -23,16 +23,25 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu';
 import { useAuth } from '../context/authShared';
-import type { Booking, Car as CarType, Conversation, Message, UserRole } from '../types';
 import {
-  getBookings,
-  getCars,
-  getConversations,
-  getConversationMessages,
-  initializeMockData,
-  markMessagesAsRead,
-  saveMessage,
-} from '../utils/mockData';
+  fetchOwnerBookings,
+  fetchRenteeBookings,
+} from '../services/bookingService';
+import {
+  applyConversationReadToSummaries,
+  buildSendConversationMessagePayloadForConversation,
+  fetchConversationMessages,
+  fetchConversations,
+  markConversationRead,
+  sendConversationMessage,
+  type MessagingParticipantContext,
+} from '../services/messagingService';
+import {
+  buildInboxPath,
+  readInboxCarId,
+  readLegacyInboxConversationId,
+} from '../services/messagingNavigation';
+import type { Booking, Conversation, Message, UserRole } from '../types';
 import { toast } from 'sonner';
 
 /* ── filter types ─────────────────────────────────────────── */
@@ -99,88 +108,254 @@ export function InboxPage() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const isMountedRef = useRef(true);
+  const conversationsLoadIdRef = useRef(0);
+  const messagesLoadIdRef = useRef(0);
   const navigate = useNavigate();
   const location = useLocation();
   const { threadId: routeThreadId } = useParams<{ threadId?: string }>();
-  const { user, logout } = useAuth();
+  const { user, logout, isAuthReady } = useAuth();
   const userId = user?.id;
 
   // Determine whether this is the renter or rentee view
   const activeRole = roleFromPath(location.pathname);
   const isRenter = activeRole === 'renter';
   const dashboardPath = isRenter ? '/renter/dashboard' : '/rentee/dashboard';
-  const messagesPath = isRenter ? '/renter/messages' : '/rentee/messages';
+  const messagesPath = buildInboxPath(activeRole);
+  const legacyThreadId = useMemo(
+    () => readLegacyInboxConversationId(location.search),
+    [location.search],
+  );
+  const selectedCarId = useMemo(
+    () => readInboxCarId(location.search),
+    [location.search],
+  );
+  const resolvedThreadId = routeThreadId?.trim() || legacyThreadId;
 
   /* ── state ────────────────────────────────────────────── */
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
-  const [cars, setCars] = useState<CarType[]>([]);
-  const [selectedConvId, setSelectedConvId] = useState<string | null>(routeThreadId ?? null);
+  const [selectedConvId, setSelectedConvId] = useState<string | null>(resolvedThreadId ?? null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState('');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<ConversationFilter>('all');
   const [isScrolled, setIsScrolled] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [isSending, setIsSending] = useState(false);
+
+  const participantContext = useMemo<MessagingParticipantContext | null>(() => {
+    if (!userId) {
+      return null;
+    }
+
+    return {
+      currentUserId: userId,
+      currentUserName: user?.name,
+      activeRole,
+    };
+  }, [activeRole, user?.name, userId]);
 
   /* ── redirect if not authenticated ───────────────────── */
   useEffect(() => {
+    if (!isAuthReady) return;
     if (!user) navigate('/login');
-  }, [navigate, user]);
+  }, [isAuthReady, navigate, user]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   /* ── load data from storage ──────────────────────────── */
-  const loadConversations = useCallback(() => {
-    if (!userId) return;
-    initializeMockData();
-    setConversations(getConversations(userId, activeRole));
-    setBookings(getBookings());
-    setCars(getCars());
-  }, [userId, activeRole]);
+  const loadInboxData = useCallback(
+    async ({
+      showLoader = false,
+      showError = false,
+      resetOnError = false,
+    }: {
+      showLoader?: boolean;
+      showError?: boolean;
+      resetOnError?: boolean;
+    } = {}) => {
+      if (!participantContext) {
+        return;
+      }
 
-  // Initial data load with a brief skeleton delay
-  useEffect(() => {
-    if (!userId) return;
-    const timer = window.setTimeout(() => {
-      loadConversations();
-      setIsLoading(false);
-    }, 300);
-    return () => window.clearTimeout(timer);
-  }, [loadConversations, userId]);
+      const loadId = conversationsLoadIdRef.current + 1;
+      conversationsLoadIdRef.current = loadId;
 
-  // Poll for new conversations every 5 seconds
-  useEffect(() => {
-    if (!userId) return;
-    const interval = window.setInterval(loadConversations, 5000);
-    return () => window.clearInterval(interval);
-  }, [loadConversations, userId]);
+      if (showLoader) {
+        setIsLoading(true);
+      }
 
-  /* ── load messages when the selected thread changes ──── */
-  useEffect(() => {
-    // Wrapped in setTimeout so setState runs in an async callback,
-    // avoiding the react-hooks/set-state-in-effect lint rule
-    const timer = setTimeout(() => {
-      if (!selectedConvId || !userId) {
+      try {
+        const [nextConversations, nextBookings] = await Promise.all([
+          fetchConversations({ participantContext }),
+          isRenter ? fetchOwnerBookings() : fetchRenteeBookings(),
+        ]);
+
+        if (!isMountedRef.current || conversationsLoadIdRef.current !== loadId) {
+          return;
+        }
+
+        setConversations(nextConversations);
+        setBookings(nextBookings);
+      } catch (error) {
+        if (!isMountedRef.current || conversationsLoadIdRef.current !== loadId) {
+          return;
+        }
+
+        if (resetOnError) {
+          setConversations([]);
+          setBookings([]);
+        }
+
+        if (showError) {
+          console.error(error);
+          toast.error('Unable to load conversations right now');
+        }
+      } finally {
+        if (
+          showLoader &&
+          isMountedRef.current &&
+          conversationsLoadIdRef.current === loadId
+        ) {
+          setIsLoading(false);
+        }
+      }
+    },
+    [isRenter, participantContext],
+  );
+
+  const loadSelectedThread = useCallback(
+    async (
+      conversationId: string,
+      {
+        markAsRead = true,
+        showError = false,
+        resetOnError = false,
+      }: {
+        markAsRead?: boolean;
+        showError?: boolean;
+        resetOnError?: boolean;
+      } = {},
+    ) => {
+      if (!conversationId) {
+        messagesLoadIdRef.current += 1;
         setMessages([]);
         return;
       }
-      const msgs = getConversationMessages(selectedConvId);
-      setMessages(msgs);
-      markMessagesAsRead(selectedConvId, userId);
-      loadConversations();
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [selectedConvId, userId, loadConversations]);
 
-  // Sync route param → selected conversation when navigating
+      const loadId = messagesLoadIdRef.current + 1;
+      messagesLoadIdRef.current = loadId;
+
+      try {
+        const result = await fetchConversationMessages(conversationId);
+        if (!isMountedRef.current || messagesLoadIdRef.current !== loadId) {
+          return;
+        }
+
+        setMessages(result.messages);
+
+        if (!markAsRead) {
+          return;
+        }
+
+        try {
+          await markConversationRead(conversationId);
+        } catch (error) {
+          console.error(error);
+        }
+
+        if (!isMountedRef.current || messagesLoadIdRef.current !== loadId) {
+          return;
+        }
+
+        setConversations((current) =>
+          applyConversationReadToSummaries(current, conversationId),
+        );
+      } catch (error) {
+        if (!isMountedRef.current || messagesLoadIdRef.current !== loadId) {
+          return;
+        }
+
+        if (resetOnError) {
+          setMessages([]);
+        }
+
+        if (showError) {
+          console.error(error);
+          toast.error('Unable to load messages right now');
+        }
+      }
+    },
+    [],
+  );
+
+  // Initial data load with a brief skeleton delay
   useEffect(() => {
-    if (!routeThreadId) return;
+    if (!participantContext) return;
+    const timer = window.setTimeout(() => {
+      void loadInboxData({
+        showLoader: true,
+        showError: true,
+        resetOnError: true,
+      });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [loadInboxData, participantContext]);
+
+  // Poll for new conversations every 5 seconds
+  useEffect(() => {
+    if (!participantContext) return;
+    const interval = window.setInterval(() => {
+      void loadInboxData();
+
+      if (selectedConvId) {
+        void loadSelectedThread(selectedConvId);
+      }
+    }, 5000);
+    return () => window.clearInterval(interval);
+  }, [loadInboxData, loadSelectedThread, participantContext, selectedConvId]);
+
+  useEffect(() => {
+    if (!legacyThreadId || routeThreadId) return;
+
+    navigate(
+      buildInboxPath(activeRole, legacyThreadId, {
+        carId: selectedCarId,
+      }),
+      { replace: true },
+    );
+  }, [activeRole, legacyThreadId, navigate, routeThreadId, selectedCarId]);
+
+  /* ── load messages when the selected thread changes ──── */
+  useEffect(() => {
+    if (!selectedConvId) {
+      messagesLoadIdRef.current += 1;
+      setMessages([]);
+      return;
+    }
+
+    void loadSelectedThread(selectedConvId, {
+      markAsRead: true,
+      showError: true,
+      resetOnError: true,
+    });
+  }, [loadSelectedThread, selectedConvId]);
+
+  // Sync the canonical thread route (and legacy query fallback) → selected conversation
+  useEffect(() => {
     const timer = setTimeout(() => {
       setSelectedConvId((prev) =>
-        prev === routeThreadId ? prev : routeThreadId,
+        prev === (resolvedThreadId ?? null) ? prev : (resolvedThreadId ?? null),
       );
     }, 0);
     return () => clearTimeout(timer);
-  }, [routeThreadId]);
+  }, [resolvedThreadId]);
 
   /* ── auto-scroll to latest message ───────────────────── */
   useEffect(() => {
@@ -213,6 +388,14 @@ export function InboxPage() {
     [isRenter],
   );
 
+  const displayedConversations = useMemo(
+    () =>
+      selectedConvId
+        ? applyConversationReadToSummaries(conversations, selectedConvId)
+        : conversations,
+    [conversations, selectedConvId],
+  );
+
   /* ── filter & search conversations ───────────────────── */
   const filteredConversations = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -221,7 +404,7 @@ export function InboxPage() {
     const pendingCarIds = new Set(bookings.filter((b) => b.status === 'pending').map((b) => b.carId));
     const approvedCarIds = new Set(bookings.filter((b) => b.status === 'approved').map((b) => b.carId));
 
-    return conversations.filter((conv) => {
+    return displayedConversations.filter((conv) => {
       // Apply status filter
       if (filter === 'unread' && conv.unreadCount === 0) return false;
       if (filter === 'pending' && !pendingCarIds.has(conv.carId)) return false;
@@ -234,26 +417,37 @@ export function InboxPage() {
       }
       return true;
     });
-  }, [conversations, search, filter, bookings, partnerName]);
+  }, [bookings, displayedConversations, filter, partnerName, search]);
 
   /* ── selected conversation object ────────────────────── */
   const selectedConv = useMemo(
-    () => conversations.find((c) => c.id === selectedConvId) ?? null,
-    [conversations, selectedConvId],
+    () => displayedConversations.find((conversation) => conversation.id === selectedConvId) ?? null,
+    [displayedConversations, selectedConvId],
   );
 
   /* ── booking context for the selected conversation ───── */
   const threadBooking = useMemo(() => {
     if (!selectedConv) return null;
-    return bookings.find(
-      (b) => b.carId === selectedConv.carId && (b.renteeId === userId || b.ownerId === userId),
-    ) ?? null;
-  }, [selectedConv, bookings, userId]);
+
+    const matchingBookings = bookings
+      .filter(
+        (booking) =>
+          booking.carId === selectedConv.carId &&
+          booking.ownerId === selectedConv.participants.renterId &&
+          booking.renteeId === selectedConv.participants.renteeId,
+      )
+      .sort(
+        (left, right) =>
+          new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime(),
+      );
+
+    return matchingBookings[0] ?? null;
+  }, [bookings, selectedConv]);
 
   /* ── total unread badge count ────────────────────────── */
   const unreadTotal = useMemo(
-    () => conversations.reduce((sum, c) => sum + c.unreadCount, 0),
-    [conversations],
+    () => displayedConversations.reduce((sum, conversation) => sum + conversation.unreadCount, 0),
+    [displayedConversations],
   );
 
   /* ── group messages by day for separator rendering ───── */
@@ -274,49 +468,64 @@ export function InboxPage() {
 
   /* ── actions ─────────────────────────────────────────── */
   const handleSelectConversation = (convId: string) => {
-    setSelectedConvId(convId);
+    const selectedConversation = displayedConversations.find(
+      (conversation) => conversation.id === convId,
+    );
+
+    navigate(
+      buildInboxPath(activeRole, convId, {
+        carId: selectedConversation?.carId,
+      }),
+    );
     setDraft('');
   };
 
   const handleBack = () => {
-    setSelectedConvId(null);
+    navigate(messagesPath);
     setDraft('');
   };
 
-  const handleSend = (e: React.FormEvent) => {
+  const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!draft.trim() || !selectedConv || !user) return;
+    if (!draft.trim() || !selectedConv || !participantContext) return;
 
-    // Determine the other participant
-    const receiverId = isRenter
-      ? selectedConv.participants.renteeId
-      : selectedConv.participants.renterId;
-    const receiverName = isRenter
-      ? selectedConv.participants.renteeName
-      : selectedConv.participants.renterName;
+    setIsSending(true);
 
-    const message: Message = {
-      id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-      conversationId: selectedConv.id,
-      senderId: user.id,
-      senderName: user.name,
-      senderRole: activeRole,
-      receiverId,
-      receiverName,
-      content: draft.trim(),
-      carId: selectedConv.carId,
-      read: false,
-      createdAt: new Date().toISOString(),
-    };
+    try {
+      const sentMessage = await sendConversationMessage(
+        buildSendConversationMessagePayloadForConversation(
+          selectedConv,
+          participantContext,
+          draft,
+          {
+            bookingId: threadBooking?.id,
+            carId: selectedConv.carId || undefined,
+          },
+        ),
+      );
 
-    saveMessage(message);
-    setMessages((prev) => [...prev, message]);
-    setDraft('');
-    loadConversations();
-    toast.success('Message sent');
+      setMessages((current) => {
+        if (current.some((message) => message.id === sentMessage.id)) {
+          return current;
+        }
 
-    // Refocus input for quick follow-up messages
-    window.setTimeout(() => inputRef.current?.focus(), 50);
+        return [...current, sentMessage].sort(
+          (left, right) =>
+            new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime(),
+        );
+      });
+      setDraft('');
+      toast.success('Message sent');
+      void loadInboxData();
+
+      // Refocus input for quick follow-up messages
+      window.setTimeout(() => inputRef.current?.focus(), 50);
+    } catch (error) {
+      console.error(error);
+      toast.error('Unable to send your message right now');
+    } finally {
+      setIsSending(false);
+    }
   };
 
   const handleLogout = () => {
@@ -510,7 +719,7 @@ export function InboxPage() {
 
                     {/* Booking context card – shows inline trip info when a booking exists */}
                     {threadBooking && (
-                      <BookingContextCard booking={threadBooking} cars={cars} />
+                      <BookingContextCard booking={threadBooking} carInfo={selectedConv.carInfo} />
                     )}
 
                     {/* Messages area */}
@@ -577,7 +786,7 @@ export function InboxPage() {
                       />
                       <button
                         type="submit"
-                        disabled={!draft.trim()}
+                        disabled={!draft.trim() || isSending}
                         className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#D85C2F] text-white transition-colors hover:bg-[#121417] disabled:cursor-not-allowed disabled:opacity-40"
                         aria-label="Send message"
                       >
@@ -626,9 +835,20 @@ export function InboxPage() {
 /*  Sub-components                                            */
 /* ─────────────────────────────────────────────────────────── */
 
+function getBookingContextCarLabel(booking: Booking, carInfo?: string): string {
+  if (carInfo?.trim()) {
+    return carInfo.trim();
+  }
+
+  if (booking.car) {
+    return `${booking.car.year} ${booking.car.make} ${booking.car.model}`;
+  }
+
+  return 'Vehicle';
+}
+
 /** Inline booking context card shown at the top of a thread */
-function BookingContextCard({ booking, cars }: { booking: Booking; cars: CarType[] }) {
-  const car = cars.find((c) => c.id === booking.carId);
+function BookingContextCard({ booking, carInfo }: { booking: Booking; carInfo?: string }) {
   const statusColors: Record<string, string> = {
     pending: 'border-amber-200 bg-amber-50 text-amber-700',
     approved: 'border-emerald-200 bg-emerald-50 text-emerald-700',
@@ -646,7 +866,9 @@ function BookingContextCard({ booking, cars }: { booking: Booking; cars: CarType
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs text-[#2C2F33]/70">
           <Car className="size-3.5" />
-          <span className="font-medium text-[#121417]">{car ? `${car.make} ${car.model} ${car.year}` : 'Vehicle'}</span>
+          <span className="font-medium text-[#121417]">
+            {getBookingContextCarLabel(booking, carInfo)}
+          </span>
           <span className="text-[#2C2F33]/40">·</span>
           <span>{dateFormatter.format(startDate)} – {dateFormatter.format(endDate)}</span>
           <span className="text-[#2C2F33]/40">·</span>

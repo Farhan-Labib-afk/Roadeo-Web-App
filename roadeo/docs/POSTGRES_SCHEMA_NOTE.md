@@ -4,10 +4,19 @@ This note is a backend planning guide for the current frontend build. It is base
 
 ## Current Source Of Truth
 
-The frontend currently persists mock state in `localStorage` under these keys:
+The current app is in a mixed state:
+
+- auth, profile, owner listings, bookings, inventory reads, and messaging are moving to the backend API
+- some legacy demo/test paths still seed or read local mock state
+- the frontend still caches session data locally under:
+
+- `roadeo_auth_token`
+- `roadeo_token`
+- `roadeo_user`
+
+Legacy mock keys that still matter for migration compatibility:
 
 - `roadeo_users`
-- `roadeo_user`
 - `roadeo_cars`
 - `roadeo_bookings`
 - `roadeo_messages`
@@ -53,6 +62,7 @@ Backs the `User` type and most auth/profile flows.
 
 - `id text primary key`
 - `email text unique not null`
+- `password_hash text not null`
 - `name text not null`
 - `role text not null check (role in ('renter', 'rentee'))`
 - `phone text`
@@ -223,18 +233,23 @@ The current service boundaries already suggest the first backend endpoints:
 - `PATCH /api/me`
 - `GET /api/me/preferences`
 - `PATCH /api/me/preferences`
-- `GET /api/owner/status`
+- `GET /api/me/owner-status`
+- `POST /api/auth/register`
+- `POST /api/auth/login`
 - `GET /api/inventory`
+- `GET /api/cars`
 - `GET /api/cars/:id`
 - `POST /api/cars`
 - `PATCH /api/cars/:id`
 - `DELETE /api/cars/:id`
 - `GET /api/bookings`
 - `POST /api/bookings`
-- `PATCH /api/bookings/:id`
+- `PATCH /api/bookings/:id/status`
 - `GET /api/conversations`
+- `POST /api/conversations`
 - `GET /api/conversations/:id/messages`
-- `POST /api/messages`
+- `POST /api/conversations/:id/messages`
+- `POST /api/conversations/:id/read`
 
 ## Suggested Rollout Order
 
@@ -256,7 +271,8 @@ That order matches the frontend dependency chain reasonably well.
 - Keep `features` and `imageUrls` as `jsonb` initially.
 - Add `updated_at` triggers later instead of front-loading trigger work now.
 - Some mock cars currently point to owner IDs that are not part of the small seeded user list. When backend seeding is introduced, either add those owner rows explicitly or rewrite those mock associations.
-- `roadeo_user` should disappear once authenticated server-side sessions or JWT/cookie auth is in place.
+- `roadeo_auth_token` is now the canonical frontend token key, with `roadeo_token` kept only for compatibility.
+- `roadeo_user` should shrink to a cache of the last resolved `/api/me` response rather than remain the source of truth.
 
 ## Out Of Scope For The First Backend Pass
 

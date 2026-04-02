@@ -215,6 +215,25 @@ export function OwnerLanding() {
     useState<OwnerListingCard[]>(FALLBACK_LISTINGS);
   const [showFaqs, setShowFaqs] = useState(false);
 
+  // Fetch real cars from the public inventory API
+  useEffect(() => {
+    let cancelled = false;
+    const apiBase = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') || 'http://localhost:4000';
+
+    fetch(`${apiBase}/api/inventory?limit=6&sort=newest`)
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('fetch failed'))))
+      .then((data: { cars?: CarType[] }) => {
+        if (cancelled) return;
+        const cars = data.cars ?? [];
+        if (cars.length > 0) {
+          setListingStack(cars.slice(0, 3).map(toOwnerListing));
+        }
+      })
+      .catch(() => { /* keep fallback listings */ });
+
+    return () => { cancelled = true; };
+  }, []);
+
   useEffect(() => {
     const onScroll = () => setIsNavSolid(window.scrollY > 50);
     onScroll();

@@ -1,5 +1,7 @@
 default:
-  image: node:20-bookworm-slim
+  # Use a public non-Docker-Hub Node image to avoid Docker Hub rate limits
+  # and broken dependency-proxy routes on the current GitLab instance.
+  image: mcr.microsoft.com/devcontainers/javascript-node:1-20-bookworm
   interruptible: true
 
 workflow:
@@ -16,14 +18,18 @@ stages:
 
 variables:
   FRONTEND_DIR: roadeo/frontend
-  NPM_CONFIG_CACHE: $CI_PROJECT_DIR/roadeo/frontend/.npm
+  BACKEND_DIR: roadeo/backend
+  FRONTEND_NPM_CONFIG_CACHE: $CI_PROJECT_DIR/roadeo/frontend/.npm
+  BACKEND_NPM_CONFIG_CACHE: $CI_PROJECT_DIR/roadeo/backend/.npm
 
 cache:
   key:
     files:
       - roadeo/frontend/package-lock.json
+      - roadeo/backend/package-lock.json
   paths:
     - roadeo/frontend/.npm/
+    - roadeo/backend/.npm/
 
 .frontend_rules: &frontend_rules
   - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
@@ -36,7 +42,41 @@ cache:
 .frontend_job: &frontend_job
   before_script:
     - cd "$FRONTEND_DIR"
-    - npm ci --prefer-offline
+    - npm ci --cache "$FRONTEND_NPM_CONFIG_CACHE" --prefer-offline
+
+.backend_rules: &backend_rules
+  - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    changes: &backend_changes
+      - .gitlab-ci.yml
+      - roadeo/backend/**/*
+  - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    changes: *backend_changes
+
+.backend_job: &backend_job
+  before_script:
+    - cd "$BACKEND_DIR"
+    - npm ci --cache "$BACKEND_NPM_CONFIG_CACHE" --prefer-offline
+
+backend:typecheck:
+  stage: verify
+  <<: *backend_job
+  script:
+    - npm run typecheck
+  rules: *backend_rules
+
+backend:test:
+  stage: verify
+  <<: *backend_job
+  script:
+    - npm run test
+  rules: *backend_rules
+
+backend:build:
+  stage: verify
+  <<: *backend_job
+  script:
+    - npm run build
+  rules: *backend_rules
 
 frontend:lint:
   stage: verify

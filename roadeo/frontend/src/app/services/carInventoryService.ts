@@ -5,7 +5,6 @@ import {
   hasActiveCargoFilters,
   type CargoFitStatus,
 } from '../utils/cargoFit';
-import { getCars } from '../utils/mockData';
 
 export type DriverMode = 'with' | 'without';
 export type TravelZone = 'city' | 'province' | 'canada' | 'unsure';
@@ -95,12 +94,6 @@ export const FALLBACK_IMAGES = [
   'https://images.unsplash.com/photo-1551830820-330a71b99659?auto=format&fit=crop&w=1200&q=80',
   'https://images.unsplash.com/photo-1519641471654-76ce0107ad1b?auto=format&fit=crop&w=1200&q=80',
 ];
-
-function wait(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    window.setTimeout(resolve, ms);
-  });
-}
 
 function getApiBaseUrl(): string {
   const envUrl = import.meta.env.VITE_API_URL as string | undefined;
@@ -253,6 +246,26 @@ function normalizeBookedDateRanges(value: unknown): InventoryBookedDateRange[] {
       }
     })
     .filter((item): item is InventoryBookedDateRange => item !== null);
+}
+
+function normalizeInventoryListResponse(payload: unknown): Car[] {
+  const unwrapped = unwrapDataEnvelope(payload);
+  const record = asRecord(unwrapped);
+  const rawCars = record?.cars ?? unwrapped;
+
+  if (!Array.isArray(rawCars)) {
+    throw new Error('Invalid inventory list payload: expected array');
+  }
+
+  return rawCars
+    .map((item) => {
+      try {
+        return normalizeInventoryCar(item);
+      } catch {
+        return null;
+      }
+    })
+    .filter((item): item is Car => item !== null);
 }
 
 export function normalizeInventoryDetailResponse(payload: unknown): InventoryDetail {
@@ -413,15 +426,7 @@ function splitByZone(items: InventoryItem[], travelZone?: TravelZone): { compati
   return { compatible, incompatible };
 }
 
-/*
-  PostgreSQL/API handoff note:
-  Replace this function body with an API call like:
-  GET /api/inventory?city=...&from=...&to=...&driver=...&zone=...
-  and map DB rows into the same InventoryResult shape.
-*/
 export async function fetchCarInventory(filters: InventoryFilters): Promise<InventoryResult> {
-  await wait(280);
-
   const filtersWithCargo = {
     cargoPreset: filters.cargoPreset || null,
     minCargoVolumeL: filters.minCargoVolumeL ?? null,
@@ -429,8 +434,21 @@ export async function fetchCarInventory(filters: InventoryFilters): Promise<Inve
   };
 
   const cargoFiltersActive = hasActiveCargoFilters(filtersWithCargo);
+  const response = await fetch(buildApiUrl('/api/inventory'), {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+  });
 
-  const carsWithCargo = getCars()
+  const payload = await parseJsonResponse(response);
+  if (!response.ok) {
+    throw new Error(`Inventory search request failed with status ${response.status}`);
+  }
+
+  const fetchedCars = normalizeInventoryListResponse(payload);
+
+  const carsWithCargo = fetchedCars
     .filter((car) => car.available)
     .map((car, index) => toInventoryItem(car, index))
     .filter((item) => matchesCity(item, filters.city))

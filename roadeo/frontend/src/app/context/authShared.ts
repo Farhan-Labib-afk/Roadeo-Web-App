@@ -17,6 +17,7 @@ export type RegisterData = {
 export type AuthContextType = {
   user: User | null;
   isAuthenticated: boolean;
+  isAuthReady: boolean;
   login: (
     email: string,
     password: string,
