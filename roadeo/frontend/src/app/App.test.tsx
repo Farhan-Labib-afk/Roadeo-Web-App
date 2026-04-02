@@ -3,14 +3,6 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import App from "./App";
 
-const { initializeMockDataMock } = vi.hoisted(() => ({
-  initializeMockDataMock: vi.fn(),
-}));
-
-vi.mock("./utils/mockData", () => ({
-  initializeMockData: initializeMockDataMock,
-}));
-
 vi.mock("./routes", () => ({
   router: {},
 }));
@@ -37,6 +29,5 @@ describe("App", () => {
 
     expect(screen.getByText("Router ready")).toBeInTheDocument();
     expect(screen.getByText("Toaster ready")).toBeInTheDocument();
-    expect(initializeMockDataMock).not.toHaveBeenCalled();
   });
 });

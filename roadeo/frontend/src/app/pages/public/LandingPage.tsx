@@ -1,3 +1,4 @@
+import { fetchCarInventory } from "../../services/carInventoryService";
 import { Link } from "react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
@@ -106,7 +107,8 @@ const TRUST_ITEMS: TrustItem[] = [
   {
     id: "rules",
     title: "Dimension-based cargo fit",
-    description: "Find cars that fit your luggage, stroller, and travel gear before you request.",
+    description:
+      "Find cars that fit your luggage, stroller, and travel gear before you request.",
     icon: MapPin,
   },
   {
@@ -197,27 +199,8 @@ export function LandingPage() {
 
   const [isNavSolid, setIsNavSolid] = useState(false);
   const [availableCount, setAvailableCount] = useState(0);
-  const [featuredStack, setFeaturedStack] = useState<FeaturedCardVM[]>(FALLBACK_FEATURED);
-
-  // Fetch real cars from the public inventory API
-  useEffect(() => {
-    let cancelled = false;
-    const apiBase = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') || 'http://localhost:4000';
-
-    fetch(`${apiBase}/api/inventory?limit=6&sort=newest`)
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('fetch failed'))))
-      .then((data: { cars?: CarType[]; pagination?: { total?: number } }) => {
-        if (cancelled) return;
-        const cars = data.cars ?? [];
-        setAvailableCount(data.pagination?.total ?? cars.length);
-        if (cars.length > 0) {
-          setFeaturedStack(cars.slice(0, 3).map(toFeaturedCard));
-        }
-      })
-      .catch(() => { /* keep fallback cards */ });
-
-    return () => { cancelled = true; };
-  }, []);
+  const [featuredStack, setFeaturedStack] =
+    useState<FeaturedCardVM[]>(FALLBACK_FEATURED);
 
   useEffect(() => {
     const onScroll = () => {
@@ -243,7 +226,9 @@ export function LandingPage() {
   }, []);
 
   useEffect(() => {
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduceMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
     const ctx = gsap.context(() => {
       if (!reduceMotion) {
         gsap.from(".hero-text", {
@@ -321,6 +306,36 @@ export function LandingPage() {
     };
   }, []);
 
+  useEffect(() => {
+    let isMounted = true;
+
+    fetchCarInventory({ driverMode: "without", sort: "recommended" })
+      .then((result) => {
+        if (!isMounted) return;
+
+        setAvailableCount(result.totalAvailable);
+
+        if (result.compatible.length > 0) {
+          setFeaturedStack(
+            result.compatible
+              .slice(0, 3)
+              .map((item) => toFeaturedCard(item.car)),
+          );
+        } else {
+          setFeaturedStack(FALLBACK_FEATURED);
+        }
+      })
+      .catch(() => {
+        if (!isMounted) return;
+        setAvailableCount(0);
+        setFeaturedStack(FALLBACK_FEATURED);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
   const stats = useMemo(() => {
     const available = availableCount || 247;
     return { available };
@@ -347,21 +362,35 @@ export function LandingPage() {
                 ? "border border-[#2C2F33]/10 bg-[#F4EFE8]/90 text-[#121417] shadow-xl backdrop-blur-xl"
                 : "border border-transparent bg-transparent text-[#F4EFE8]"
             }`}
-            style={{ transitionTimingFunction: "cubic-bezier(0.87, 0, 0.13, 1)" }}
+            style={{
+              transitionTimingFunction: "cubic-bezier(0.87, 0, 0.13, 1)",
+            }}
           >
-            <Link to="/" className="flex items-center gap-2 text-sm font-semibold tracking-[0.14em]">
+            <Link
+              to="/"
+              className="flex items-center gap-2 text-sm font-semibold tracking-[0.14em]"
+            >
               <Car className="size-5" />
               ROADEO
             </Link>
 
             <div className="[font-family:'Plus_Jakarta_Sans',sans-serif] hidden items-center gap-8 text-sm font-medium tracking-wide md:flex">
-              <Link to="/rentee/search" className="transition-colors hover:text-[#D85C2F]">
+              <Link
+                to="/rentee/search"
+                className="transition-colors hover:text-[#D85C2F]"
+              >
                 Browse Cars
               </Link>
-              <a href="#how-it-works" className="transition-colors hover:text-[#D85C2F]">
+              <a
+                href="#how-it-works"
+                className="transition-colors hover:text-[#D85C2F]"
+              >
                 How it Works
               </a>
-              <a href="#why-renters" className="transition-colors hover:text-[#D85C2F]">
+              <a
+                href="#why-renters"
+                className="transition-colors hover:text-[#D85C2F]"
+              >
                 Why Roadeo
               </a>
             </div>
@@ -370,7 +399,9 @@ export function LandingPage() {
               <Link
                 to="/owner"
                 className={`hidden text-sm font-medium transition-colors md:block ${
-                  isNavSolid ? "text-[#121417] hover:text-[#D85C2F]" : "text-[#F4EFE8] hover:text-[#D85C2F]"
+                  isNavSolid
+                    ? "text-[#121417] hover:text-[#D85C2F]"
+                    : "text-[#F4EFE8] hover:text-[#D85C2F]"
                 }`}
               >
                 List Your Car
@@ -387,14 +418,21 @@ export function LandingPage() {
                 <span className="relative z-10">Login</span>
               </Link>
 
-              <button type="button" className="md:hidden" aria-label="Open menu">
+              <button
+                type="button"
+                className="md:hidden"
+                aria-label="Open menu"
+              >
                 <Menu className="h-6 w-6" />
               </button>
             </div>
           </div>
         </nav>
 
-        <section id="top" className="relative flex h-[100dvh] w-full items-end overflow-hidden">
+        <section
+          id="top"
+          className="relative flex h-[100dvh] w-full items-end overflow-hidden"
+        >
           <div
             className="absolute inset-0 h-full w-full bg-cover bg-center"
             style={{
@@ -422,8 +460,8 @@ export function LandingPage() {
               </div>
               <div className="overflow-hidden">
                 <p className="hero-text mb-12 max-w-xl text-lg font-light text-[#F4EFE8]/80 md:text-xl">
-                  Local availability, verified owner approval, and transparent rules. The premium
-                  peer-to-peer car rental experience.
+                  Local availability, verified owner approval, and transparent
+                  rules. The premium peer-to-peer car rental experience.
                 </p>
               </div>
 
@@ -451,13 +489,17 @@ export function LandingPage() {
                     <span className="mb-1 text-xs uppercase tracking-widest text-[#F4EFE8]/60">
                       Available Nearby
                     </span>
-                    <span className="text-lg font-bold text-[#F4EFE8]">{stats.available}+</span>
+                    <span className="text-lg font-bold text-[#F4EFE8]">
+                      {stats.available}+
+                    </span>
                   </div>
                   <div className="flex flex-col">
                     <span className="mb-1 text-xs uppercase tracking-widest text-[#F4EFE8]/60">
                       Owner Response
                     </span>
-                    <span className="text-lg font-bold text-[#F4EFE8]">&lt; 15 min</span>
+                    <span className="text-lg font-bold text-[#F4EFE8]">
+                      &lt; 15 min
+                    </span>
                   </div>
                 </div>
               </div>
@@ -471,7 +513,8 @@ export function LandingPage() {
               Browse with confidence
             </p>
             <h2 className="mb-10 max-w-2xl text-3xl font-semibold leading-tight sm:text-4xl">
-              Discover nearby cars, trust owners quickly, and start your trip in minutes.
+              Discover nearby cars, trust owners quickly, and start your trip in
+              minutes.
             </h2>
 
             <div className="grid gap-6 lg:grid-cols-3">
@@ -479,7 +522,9 @@ export function LandingPage() {
                 <p className="mb-1 text-xs uppercase tracking-[0.14em] text-[#2C2F33]/70">
                   Featured cars near you
                 </p>
-                <h3 className="mb-5 text-xl font-semibold">Live browse preview</h3>
+                <h3 className="mb-5 text-xl font-semibold">
+                  Live browse preview
+                </h3>
                 <FeaturedCarsStack cards={featuredStack} />
               </div>
 
@@ -490,7 +535,9 @@ export function LandingPage() {
                 <p className="mb-1 text-xs uppercase tracking-[0.14em] text-[#2C2F33]/70">
                   Trust and safety
                 </p>
-                <h3 className="mb-5 text-xl font-semibold">Built for confident renting</h3>
+                <h3 className="mb-5 text-xl font-semibold">
+                  Built for confident renting
+                </h3>
                 <TrustWidget />
               </div>
 
@@ -498,14 +545,19 @@ export function LandingPage() {
                 <p className="mb-1 text-xs uppercase tracking-[0.14em] text-[#2C2F33]/70">
                   Booking journey
                 </p>
-                <h3 className="mb-5 text-xl font-semibold">Fast request to approval</h3>
+                <h3 className="mb-5 text-xl font-semibold">
+                  Fast request to approval
+                </h3>
                 <BookingStepsWidget />
               </div>
             </div>
           </div>
         </section>
 
-        <section id="story" className="relative mt-6 overflow-hidden bg-[#121417] px-4 py-28 text-[#FFF7EF] sm:px-6">
+        <section
+          id="story"
+          className="relative mt-6 overflow-hidden bg-[#121417] px-4 py-28 text-[#FFF7EF] sm:px-6"
+        >
           <div
             ref={storyTextureRef}
             className="absolute inset-0 opacity-[0.34]"
@@ -537,13 +589,17 @@ export function LandingPage() {
           </div>
         </section>
 
-        <section id="how-it-works" className="relative w-full bg-[#F4EFE8] pb-32">
+        <section
+          id="how-it-works"
+          className="relative w-full bg-[#F4EFE8] pb-32"
+        >
           <div className="mx-auto max-w-7xl px-8 py-32 text-center md:text-left">
             <h2 className="mb-4 text-4xl font-bold tracking-tight text-[#121417] md:text-6xl">
               Your Trip, Simplified.
             </h2>
             <p className="max-w-2xl text-xl text-[#2C2F33]/70">
-              From searching to hitting the road, we make peer-to-peer rentals effortless.
+              From searching to hitting the road, we make peer-to-peer rentals
+              effortless.
             </p>
           </div>
 
@@ -559,7 +615,10 @@ export function LandingPage() {
               <div
                 key={step.id}
                 className={`origin-top protocol-card sticky top-10 flex min-h-[70vh] w-full flex-col items-center justify-between gap-16 rounded-t-[3rem] border border-black/5 p-8 shadow-2xl md:flex-row md:p-20 ${step.bgClass} ${step.textClass}`}
-                style={{ zIndex: index * 10, marginTop: index === 0 ? "0" : "-2rem" }}
+                style={{
+                  zIndex: index * 10,
+                  marginTop: index === 0 ? "0" : "-2rem",
+                }}
               >
                 <div className="max-w-xl flex-1 text-center md:text-left">
                   <span className="mb-6 block text-sm font-bold uppercase tracking-widest opacity-60">
@@ -637,8 +696,16 @@ export function LandingPage() {
             <FooterColumn
               title="Renters"
               links={[
-                { label: "Browse Cars", href: "/rentee/search", external: false },
-                { label: "How It Works", href: "#how-it-works", external: true },
+                {
+                  label: "Browse Cars",
+                  href: "/rentee/search",
+                  external: false,
+                },
+                {
+                  label: "How It Works",
+                  href: "#how-it-works",
+                  external: true,
+                },
                 { label: "Safety", href: "#safety", external: true },
                 { label: "Support", href: "#top", external: true },
               ]}
@@ -702,7 +769,8 @@ function HowItWorksArtifact({ stepId }: { stepId: string }) {
         <div className="mb-6 flex gap-4 opacity-0 animate-[fade-in_2s_forwards]">
           <div className="h-8 w-8 shrink-0 rounded-full bg-[#D85C2F]" />
           <div className="flex-1 rounded-2xl rounded-tl-sm bg-[#F4EFE8] p-3 text-xs text-[#121417]">
-            &quot;Hi, I&apos;d love to rent your SUV for a trip to the mountains this weekend!&quot;
+            &quot;Hi, I&apos;d love to rent your SUV for a trip to the mountains
+            this weekend!&quot;
           </div>
         </div>
         <div
@@ -740,11 +808,17 @@ function FeaturedCarsStack({ cards }: { cards: FeaturedCardVM[] }) {
             opacity: 1 - index * 0.16,
           }}
         >
-          <img src={card.imageUrl} alt={card.title} className="h-28 w-full object-cover" />
+          <img
+            src={card.imageUrl}
+            alt={card.title}
+            className="h-28 w-full object-cover"
+          />
           <div className="space-y-1 px-4 py-3">
             <div className="flex items-center justify-between gap-2">
               <h4 className="text-sm font-semibold">{card.title}</h4>
-              <span className="text-sm font-semibold text-[#D85C2F]">${card.pricePerDay}/day</span>
+              <span className="text-sm font-semibold text-[#D85C2F]">
+                ${card.pricePerDay}/day
+              </span>
             </div>
             <p className="text-xs text-[#2C2F33]/72">{card.location}</p>
             <div className="flex items-center gap-1 text-xs text-[#2C2F33]/76">
@@ -765,7 +839,10 @@ function TrustWidget() {
       {TRUST_ITEMS.map((item) => {
         const Icon = item.icon;
         return (
-          <div key={item.id} className="trust-item rounded-xl border border-[#2C2F33]/10 bg-[#FFF7EF] px-3 py-3">
+          <div
+            key={item.id}
+            className="trust-item rounded-xl border border-[#2C2F33]/10 bg-[#FFF7EF] px-3 py-3"
+          >
             <div className="flex items-start gap-3">
               <div className="mt-0.5 rounded-full bg-[#D85C2F]/12 p-2 text-[#D85C2F]">
                 <Icon className="size-4" />
@@ -797,7 +874,9 @@ function BookingStepsWidget() {
       <div className="mb-3 h-2 rounded-full bg-[#2C2F33]/10">
         <div
           className="h-2 rounded-full bg-[#D85C2F] transition-all duration-500"
-          style={{ width: `${((activeStep + 1) / BOOKING_JOURNEY.length) * 100}%` }}
+          style={{
+            width: `${((activeStep + 1) / BOOKING_JOURNEY.length) * 100}%`,
+          }}
         />
       </div>
 
@@ -809,20 +888,26 @@ function BookingStepsWidget() {
             <div
               key={step.id}
               className={`rounded-xl border px-3 py-3 transition ${
-                active ? "border-[#D85C2F]/40 bg-[#D85C2F]/8" : "border-[#2C2F33]/10 bg-[#FFF7EF]"
+                active
+                  ? "border-[#D85C2F]/40 bg-[#D85C2F]/8"
+                  : "border-[#2C2F33]/10 bg-[#FFF7EF]"
               }`}
             >
               <div className="flex items-start gap-3">
                 <div
                   className={`mt-0.5 rounded-full p-2 ${
-                    active ? "bg-[#D85C2F] text-white" : "bg-[#121417]/10 text-[#121417]"
+                    active
+                      ? "bg-[#D85C2F] text-white"
+                      : "bg-[#121417]/10 text-[#121417]"
                   }`}
                 >
                   <Icon className="size-4" />
                 </div>
                 <div>
                   <p className="text-sm font-semibold">{step.label}</p>
-                  <p className="text-xs text-[#2C2F33]/72">{step.description}</p>
+                  <p className="text-xs text-[#2C2F33]/72">
+                    {step.description}
+                  </p>
                 </div>
               </div>
             </div>
@@ -865,7 +950,9 @@ function FooterColumn({
 }) {
   return (
     <div>
-      <p className="mb-4 text-xs uppercase tracking-[0.14em] text-[#FFF7EF]/72">{title}</p>
+      <p className="mb-4 text-xs uppercase tracking-[0.14em] text-[#FFF7EF]/72">
+        {title}
+      </p>
       <ul className="space-y-2 text-sm text-[#FFF7EF]/78">
         {links.map((link) => (
           <li key={link.label}>

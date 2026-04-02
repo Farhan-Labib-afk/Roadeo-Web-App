@@ -4,17 +4,17 @@ This note is a backend planning guide for the current frontend build. It is base
 
 ## Current Source Of Truth
 
-The current app is in a mixed state:
+The current app is no longer frontend-mock-driven:
 
-- auth, profile, owner listings, bookings, inventory reads, and messaging are moving to the backend API
-- some legacy demo/test paths still seed or read local mock state
+- auth, profile, owner listings, bookings, inventory reads, and messaging now use backend API flows in shipped runtime paths
+- the legacy frontend `mockData.ts` runtime has been removed
 - the frontend still caches session data locally under:
 
 - `roadeo_auth_token`
 - `roadeo_token`
 - `roadeo_user`
 
-Legacy mock keys that still matter for migration compatibility:
+Legacy browser keys that may still appear in historical notes or tests, but are no longer runtime source-of-truth data:
 
 - `roadeo_users`
 - `roadeo_cars`
@@ -23,13 +23,14 @@ Legacy mock keys that still matter for migration compatibility:
 - `roadeo_profile_meta`
 - `roadeo_profile_preferences`
 
-The main files that define or consume those contracts are:
+The main runtime files that define or consume current contracts are:
 
 - `src/app/types.ts`
-- `src/app/utils/mockData.ts`
 - `src/app/context/AuthContext.tsx`
 - `src/app/services/profileService.ts`
 - `src/app/services/carInventoryService.ts`
+- `src/app/services/bookingService.ts`
+- `src/app/services/messagingService.ts`
 
 ## Design Principles
 
@@ -270,9 +271,9 @@ That order matches the frontend dependency chain reasonably well.
 - Preserve current ID values for the first backend migration pass.
 - Keep `features` and `imageUrls` as `jsonb` initially.
 - Add `updated_at` triggers later instead of front-loading trigger work now.
-- Some mock cars currently point to owner IDs that are not part of the small seeded user list. When backend seeding is introduced, either add those owner rows explicitly or rewrite those mock associations.
+- Some historical frontend seed cars pointed to owner IDs that were outside the small two-user demo set. The backend seed now carries those owner rows explicitly.
 - `roadeo_auth_token` is now the canonical frontend token key, with `roadeo_token` kept only for compatibility.
-- `roadeo_user` should shrink to a cache of the last resolved `/api/me` response rather than remain the source of truth.
+- `roadeo_user` is no longer supposed to be any durable source of truth for domain data.
 
 ## Out Of Scope For The First Backend Pass
 
