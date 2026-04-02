@@ -64,6 +64,12 @@ type CurrentUserPayload = {
   phone?: unknown;
   role?: unknown;
   createdAt?: unknown;
+  location?: unknown;
+  verification?: {
+    emailVerified?: unknown;
+    phoneVerified?: unknown;
+    idVerified?: unknown;
+  } | null;
   profile?: {
     location?: unknown;
     emailVerified?: unknown;
@@ -75,6 +81,19 @@ type CurrentUserPayload = {
 type PreferencesPayload = {
   activeMode?: unknown;
   notificationsEnabled?: unknown;
+  rentee?: {
+    defaultDriverMode?: unknown;
+    preferredTravelZone?: unknown;
+    typicalDailyDistanceBand?: unknown;
+  } | null;
+  owner?: {
+    ownerEnabled?: unknown;
+    defaultTravelZoneAllowed?: unknown;
+    defaultDailyKmIncluded?: unknown;
+    extraKmFeeDefault?: unknown;
+    withDriverOffering?: unknown;
+    defaultDriverRate?: unknown;
+  } | null;
   renteeDefaultDriverMode?: unknown;
   renteePreferredTravelZone?: unknown;
   renteeTypicalDailyDistanceBand?: unknown;
@@ -198,11 +217,11 @@ function normalizeUnifiedProfile(value: unknown): UnifiedProfile {
     phone: readOptionalString(record.phone),
     role: readString(record.role, "profile.role") as User["role"],
     createdAt: readOptionalString(record.createdAt) ?? new Date(0).toISOString(),
-    location: readOptionalString(record.profile?.location) ?? "Calgary, AB",
+    location: readOptionalString(record.location) ?? readOptionalString(record.profile?.location) ?? "Calgary, AB",
     verification: {
-      emailVerified: readBoolean(record.profile?.emailVerified, true),
-      phoneVerified: readBoolean(record.profile?.phoneVerified),
-      idVerified: readBoolean(record.profile?.idVerified),
+      emailVerified: readBoolean(record.verification?.emailVerified, readBoolean(record.profile?.emailVerified, true)),
+      phoneVerified: readBoolean(record.verification?.phoneVerified, readBoolean(record.profile?.phoneVerified)),
+      idVerified: readBoolean(record.verification?.idVerified, readBoolean(record.profile?.idVerified)),
     },
   };
 }
@@ -218,28 +237,28 @@ function normalizePreferences(value: unknown): UnifiedPreferences {
     notificationsEnabled: readBoolean(record.notificationsEnabled, true),
     rentee: {
       defaultDriverMode: readString(
-        record.renteeDefaultDriverMode,
+        record.rentee?.defaultDriverMode ?? record.renteeDefaultDriverMode,
         "preferences.renteeDefaultDriverMode",
       ) as RenteeDriverPreference,
       preferredTravelZone: readString(
-        record.renteePreferredTravelZone,
+        record.rentee?.preferredTravelZone ?? record.renteePreferredTravelZone,
         "preferences.renteePreferredTravelZone",
       ) as RenteeTravelZonePreference,
       typicalDailyDistanceBand: readString(
-        record.renteeTypicalDailyDistanceBand,
+        record.rentee?.typicalDailyDistanceBand ?? record.renteeTypicalDailyDistanceBand,
         "preferences.renteeTypicalDailyDistanceBand",
       ) as RenteeDistanceBand,
     },
     owner: {
-      ownerEnabled: readBoolean(record.ownerEnabled),
+      ownerEnabled: readBoolean(record.owner?.ownerEnabled, readBoolean(record.ownerEnabled)),
       defaultTravelZoneAllowed: readString(
-        record.ownerDefaultTravelZoneAllowed,
+        record.owner?.defaultTravelZoneAllowed ?? record.ownerDefaultTravelZoneAllowed,
         "preferences.ownerDefaultTravelZoneAllowed",
       ) as OwnerTravelZoneDefault,
-      defaultDailyKmIncluded: readNumber(record.ownerDefaultDailyKmIncluded, 200),
-      extraKmFeeDefault: readOptionalString(record.ownerExtraKmFeeDefault) ?? "",
-      withDriverOffering: readBoolean(record.ownerWithDriverOffering),
-      defaultDriverRate: readOptionalString(record.ownerDefaultDriverRate) ?? "",
+      defaultDailyKmIncluded: readNumber(record.owner?.defaultDailyKmIncluded ?? record.ownerDefaultDailyKmIncluded, 200),
+      extraKmFeeDefault: readOptionalString(record.owner?.extraKmFeeDefault ?? record.ownerExtraKmFeeDefault) ?? "",
+      withDriverOffering: readBoolean(record.owner?.withDriverOffering, readBoolean(record.ownerWithDriverOffering)),
+      defaultDriverRate: readOptionalString(record.owner?.defaultDriverRate ?? record.ownerDefaultDriverRate) ?? "",
     },
   };
 }
@@ -261,31 +280,36 @@ function buildPreferencesPatchPayload(updates: Partial<UnifiedPreferences>): Rec
 
   if (updates.activeMode !== undefined) payload.activeMode = updates.activeMode;
   if (updates.notificationsEnabled !== undefined) payload.notificationsEnabled = updates.notificationsEnabled;
+  const rentee: Record<string, unknown> = {};
   if (updates.rentee?.defaultDriverMode !== undefined) {
-    payload.renteeDefaultDriverMode = updates.rentee.defaultDriverMode;
+    rentee.defaultDriverMode = updates.rentee.defaultDriverMode;
   }
   if (updates.rentee?.preferredTravelZone !== undefined) {
-    payload.renteePreferredTravelZone = updates.rentee.preferredTravelZone;
+    rentee.preferredTravelZone = updates.rentee.preferredTravelZone;
   }
   if (updates.rentee?.typicalDailyDistanceBand !== undefined) {
-    payload.renteeTypicalDailyDistanceBand = updates.rentee.typicalDailyDistanceBand;
+    rentee.typicalDailyDistanceBand = updates.rentee.typicalDailyDistanceBand;
   }
-  if (updates.owner?.ownerEnabled !== undefined) payload.ownerEnabled = updates.owner.ownerEnabled;
+  if (Object.keys(rentee).length > 0) payload.rentee = rentee;
+
+  const owner: Record<string, unknown> = {};
+  if (updates.owner?.ownerEnabled !== undefined) owner.ownerEnabled = updates.owner.ownerEnabled;
   if (updates.owner?.defaultTravelZoneAllowed !== undefined) {
-    payload.ownerDefaultTravelZoneAllowed = updates.owner.defaultTravelZoneAllowed;
+    owner.defaultTravelZoneAllowed = updates.owner.defaultTravelZoneAllowed;
   }
   if (updates.owner?.defaultDailyKmIncluded !== undefined) {
-    payload.ownerDefaultDailyKmIncluded = updates.owner.defaultDailyKmIncluded;
+    owner.defaultDailyKmIncluded = updates.owner.defaultDailyKmIncluded;
   }
   if (updates.owner?.extraKmFeeDefault !== undefined) {
-    payload.ownerExtraKmFeeDefault = updates.owner.extraKmFeeDefault;
+    owner.extraKmFeeDefault = updates.owner.extraKmFeeDefault;
   }
   if (updates.owner?.withDriverOffering !== undefined) {
-    payload.ownerWithDriverOffering = updates.owner.withDriverOffering;
+    owner.withDriverOffering = updates.owner.withDriverOffering;
   }
   if (updates.owner?.defaultDriverRate !== undefined) {
-    payload.ownerDefaultDriverRate = updates.owner.defaultDriverRate;
+    owner.defaultDriverRate = updates.owner.defaultDriverRate;
   }
+  if (Object.keys(owner).length > 0) payload.owner = owner;
 
   return payload;
 }

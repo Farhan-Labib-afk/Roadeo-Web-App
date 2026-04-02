@@ -336,17 +336,18 @@ describe("bookingService", () => {
         jsonResponse(buildBookingPayload({ id: "booking_cancel", status: "cancelled", message: "Plans changed" })),
       )
       .mockResolvedValueOnce(
-        jsonResponse(buildBookingPayload({ id: "booking_manual_update", status: "completed" })),
+        jsonResponse(buildBookingPayload({ id: "booking_manual_update", status: "cancelled", message: "Owner approved cancellation" })),
       );
 
     await approveBookingRequest("booking_approve");
     await rejectBookingRequest("booking_reject", "  Need different dates  ");
     await cancelBookingRequest("booking_cancel", "  Plans changed  ");
-    const completed = await updateBookingStatusRequest("booking_manual_update", {
-      status: "completed",
+    const cancelled = await updateBookingStatusRequest("booking_manual_update", {
+      status: "cancelled",
+      message: "  Owner approved cancellation  ",
     });
 
-    expect(completed.status).toBe("completed");
+    expect(cancelled.status).toBe("cancelled");
 
     expect(fetchMock.mock.calls[0][0]).toBe("http://localhost:4000/api/bookings/booking_approve/status");
     expect(fetchMock.mock.calls[1][0]).toBe("http://localhost:4000/api/bookings/booking_reject/status");
@@ -361,7 +362,9 @@ describe("bookingService", () => {
     expect(fetchMock.mock.calls[2][1]?.body).toBe(
       JSON.stringify({ status: "cancelled", message: "Plans changed" }),
     );
-    expect(fetchMock.mock.calls[3][1]?.body).toBe(JSON.stringify({ status: "completed" }));
+    expect(fetchMock.mock.calls[3][1]?.body).toBe(
+      JSON.stringify({ status: "cancelled", message: "Owner approved cancellation" }),
+    );
   });
 
   it("surfaces backend errors as BookingServiceError with status code and details", async () => {

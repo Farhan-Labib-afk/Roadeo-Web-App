@@ -2,36 +2,53 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { validate, validateParams } from '../middleware/validate.js';
 import { authenticate } from '../middleware/auth.js';
-import { getCurrentUser } from '../services/auth.service.js';
-import { updateProfile, getPreferences, updatePreferences, getPublicProfile, getOwnerStatus } from '../services/user.service.js';
+import { getCurrentProfile, updateProfile, getPreferences, updatePreferences, getPublicProfile, getOwnerStatus } from '../services/user.service.js';
 
 const router = Router();
+const phoneSchema = z.string().trim().regex(/^[0-9+(). -]{7,20}$/, 'Phone number format is invalid');
 
 // Validation schemas
 const updateProfileSchema = z.object({
-  name: z.string().min(1).max(100).optional(),
-  email: z.string().email().optional(),
-  phone: z.string().max(20).optional(),
-  bio: z.string().max(500).optional(),
-  location: z.string().min(1).max(100).optional(),
+  name: z.string().trim().min(1).max(100).optional(),
+  email: z.string().trim().email().optional(),
+  phone: phoneSchema.optional(),
+  location: z.string().trim().min(1).max(100).optional(),
 }).refine((data) => Object.keys(data).length > 0, {
   message: 'At least one field must be provided to update',
 });
 
-const updatePreferencesSchema = z.object({
+const preferencesSchema = z.object({
   activeMode: z.enum(['rentee', 'owner']).optional(),
   notificationsEnabled: z.boolean().optional(),
-  renteeDefaultDriverMode: z.enum(['with', 'without']).optional(),
-  renteePreferredTravelZone: z.enum(['city', 'province', 'cross-province']).optional(),
-  renteeTypicalDailyDistanceBand: z.enum(['under_100', '100_250', '250_plus']).optional(),
-  ownerEnabled: z.boolean().optional(),
-  ownerDefaultTravelZoneAllowed: z.enum(['city', 'province', 'canada']).optional(),
-  ownerDefaultDailyKmIncluded: z.number().int().min(50).max(1000).optional(),
-  ownerExtraKmFeeDefault: z.string().max(10).optional(),
-  ownerWithDriverOffering: z.boolean().optional(),
-  ownerDefaultDriverRate: z.string().max(10).optional(),
-}).refine((data) => Object.keys(data).length > 0, {
-  message: 'At least one preference must be provided to update',
+  rentee: z.object({
+    defaultDriverMode: z.enum(['with', 'without']).optional(),
+    preferredTravelZone: z.enum(['city', 'province', 'cross-province']).optional(),
+    typicalDailyDistanceBand: z.enum(['under_100', '100_250', '250_plus']).optional(),
+  }).partial().optional(),
+  owner: z.object({
+    ownerEnabled: z.boolean().optional(),
+    defaultTravelZoneAllowed: z.enum(['city', 'province', 'canada']).optional(),
+    defaultDailyKmIncluded: z.number().int().min(50).max(1000).optional(),
+    extraKmFeeDefault: z.string().trim().max(10).optional(),
+    withDriverOffering: z.boolean().optional(),
+    defaultDriverRate: z.string().trim().max(10).optional(),
+  }).partial().optional(),
+});
+
+const updatePreferencesSchema = preferencesSchema.superRefine((data, ctx) => {
+  const hasRenteeUpdates = Boolean(data.rentee && Object.keys(data.rentee).length > 0);
+  const hasOwnerUpdates = Boolean(data.owner && Object.keys(data.owner).length > 0);
+  if (
+    data.activeMode === undefined &&
+    data.notificationsEnabled === undefined &&
+    !hasRenteeUpdates &&
+    !hasOwnerUpdates
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'At least one preference must be provided to update',
+    });
+  }
 });
 
 const userIdParamSchema = z.object({
@@ -46,7 +63,7 @@ const userIdParamSchema = z.object({
  */
 router.get('/me', authenticate, async (req, res, next) => {
   try {
-    const user = await getCurrentUser(req.user!.userId);
+    const user = await getCurrentProfile(req.user!.userId);
     res.status(200).json(user);
   } catch (err) {
     next(err);
@@ -62,8 +79,7 @@ router.get('/me', authenticate, async (req, res, next) => {
 router.patch('/me', authenticate, validate(updateProfileSchema), async (req, res, next) => {
   try {
     await updateProfile(req.user!.userId, req.body);
-    // Return the updated full profile
-    const user = await getCurrentUser(req.user!.userId);
+    const user = await getCurrentProfile(req.user!.userId);
     res.status(200).json(user);
   } catch (err) {
     next(err);
@@ -106,8 +122,7 @@ router.get('/me/owner-status', authenticate, async (req, res, next) => {
  */
 router.patch('/me/preferences', authenticate, validate(updatePreferencesSchema), async (req, res, next) => {
   try {
-    await updatePreferences(req.user!.userId, req.body);
-    const prefs = await getPreferences(req.user!.userId);
+    const prefs = await updatePreferences(req.user!.userId, req.body);
     res.status(200).json(prefs);
   } catch (err) {
     next(err);
@@ -137,11 +152,8 @@ router.get('/users/:id/public', authenticate, validateParams(userIdParamSchema),
  */
 router.get('/owner/status', authenticate, async (req, res, next) => {
   try {
-    const prefs = await getPreferences(req.user!.userId);
-    res.status(200).json({
-      ownerEnabled: prefs.ownerEnabled,
-      activeMode:   prefs.activeMode,
-    });
+    const status = await getOwnerStatus(req.user!.userId);
+    res.status(200).json(status);
   } catch (err) {
     next(err);
   }

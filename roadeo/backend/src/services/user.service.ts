@@ -3,6 +3,154 @@ import { db } from '../config/database.js';
 import { cars, users, userProfiles, userPreferences } from '../db/schema.js';
 import { AppError } from '../middleware/errorHandler.js';
 
+type UnifiedProfile = {
+  id: string;
+  name: string;
+  email: string;
+  phone?: string;
+  role: string;
+  createdAt: string;
+  location: string;
+  verification: {
+    emailVerified: boolean;
+    phoneVerified: boolean;
+    idVerified: boolean;
+  };
+};
+
+type UnifiedPreferences = {
+  activeMode: string;
+  notificationsEnabled: boolean;
+  rentee: {
+    defaultDriverMode: string;
+    preferredTravelZone: string;
+    typicalDailyDistanceBand: string;
+  };
+  owner: {
+    ownerEnabled: boolean;
+    defaultTravelZoneAllowed: string;
+    defaultDailyKmIncluded: number;
+    extraKmFeeDefault: string;
+    withDriverOffering: boolean;
+    defaultDriverRate: string;
+  };
+};
+
+function mapUnifiedProfile(
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    phone: string | null;
+    role: string;
+    createdAt: Date;
+  },
+  profile: {
+    location: string;
+    emailVerified: boolean;
+    phoneVerified: boolean;
+    idVerified: boolean;
+  },
+): UnifiedProfile {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    phone: user.phone ?? undefined,
+    role: user.role,
+    createdAt: user.createdAt.toISOString(),
+    location: profile.location,
+    verification: {
+      emailVerified: profile.emailVerified,
+      phoneVerified: profile.phoneVerified,
+      idVerified: profile.idVerified,
+    },
+  };
+}
+
+function mapUnifiedPreferences(preferences: {
+  activeMode: string;
+  notificationsEnabled: boolean;
+  renteeDefaultDriverMode: string;
+  renteePreferredTravelZone: string;
+  renteeTypicalDailyDistanceBand: string;
+  ownerEnabled: boolean;
+  ownerDefaultTravelZoneAllowed: string;
+  ownerDefaultDailyKmIncluded: number;
+  ownerExtraKmFeeDefault: string;
+  ownerWithDriverOffering: boolean;
+  ownerDefaultDriverRate: string;
+}): UnifiedPreferences {
+  return {
+    activeMode: preferences.activeMode,
+    notificationsEnabled: preferences.notificationsEnabled,
+    rentee: {
+      defaultDriverMode: preferences.renteeDefaultDriverMode,
+      preferredTravelZone: preferences.renteePreferredTravelZone,
+      typicalDailyDistanceBand: preferences.renteeTypicalDailyDistanceBand,
+    },
+    owner: {
+      ownerEnabled: preferences.ownerEnabled,
+      defaultTravelZoneAllowed: preferences.ownerDefaultTravelZoneAllowed,
+      defaultDailyKmIncluded: preferences.ownerDefaultDailyKmIncluded,
+      extraKmFeeDefault: preferences.ownerExtraKmFeeDefault,
+      withDriverOffering: preferences.ownerWithDriverOffering,
+      defaultDriverRate: preferences.ownerDefaultDriverRate,
+    },
+  };
+}
+
+/**
+ * Ensure a user_profiles row exists for the given userId.
+ * Creates one with defaults if missing. Returns the row.
+ */
+export async function ensureProfileRow(userId: string) {
+  const existing = await db.select()
+    .from(userProfiles)
+    .where(eq(userProfiles.userId, userId))
+    .limit(1);
+
+  if (existing.length > 0) return existing[0];
+
+  await db.insert(userProfiles).values({
+    userId,
+    location: 'Calgary, AB',
+  });
+
+  const created = await db.select()
+    .from(userProfiles)
+    .where(eq(userProfiles.userId, userId))
+    .limit(1);
+
+  return created[0];
+}
+
+/**
+ * Ensure a user_preferences row exists for the given userId.
+ * Creates one with defaults if missing. Returns the row.
+ */
+export async function ensurePreferencesRow(userId: string) {
+  const existing = await db.select()
+    .from(userPreferences)
+    .where(eq(userPreferences.userId, userId))
+    .limit(1);
+
+  if (existing.length > 0) return existing[0];
+
+  await db.insert(userPreferences).values({
+    userId,
+    activeMode: 'rentee',
+    ownerEnabled: false,
+  });
+
+  const created = await db.select()
+    .from(userPreferences)
+    .where(eq(userPreferences.userId, userId))
+    .limit(1);
+
+  return created[0];
+}
+
 /**
  * Update the current user's basic info (name, phone) and profile fields.
  * Only provided fields are updated — omitted fields keep their current values.
@@ -11,7 +159,6 @@ export async function updateProfile(userId: string, data: {
   name?: string;
   email?: string;
   phone?: string;
-  bio?: string;
   location?: string;
 }) {
   // Update users table fields if provided
@@ -45,10 +192,11 @@ export async function updateProfile(userId: string, data: {
 
   // Update profile table fields if provided
   const profileUpdates: Record<string, unknown> = {};
-  if (data.bio !== undefined) profileUpdates.bio = data.bio;
   if (data.location !== undefined) profileUpdates.location = data.location;
 
   if (Object.keys(profileUpdates).length > 0) {
+    // Ensure the profile row exists before updating
+    await ensureProfileRow(userId);
     profileUpdates.updatedAt = new Date();
     await db.update(userProfiles)
       .set(profileUpdates)
@@ -59,32 +207,39 @@ export async function updateProfile(userId: string, data: {
 }
 
 /**
- * Get the current user's preferences.
+ * Get the current user's profile in the frontend UnifiedProfile shape.
+ * Creates the supporting profile row when it is missing.
  */
-export async function getPreferences(userId: string) {
+export async function getCurrentProfile(userId: string): Promise<UnifiedProfile> {
   const result = await db.select()
-    .from(userPreferences)
-    .where(eq(userPreferences.userId, userId))
+    .from(users)
+    .where(eq(users.id, userId))
     .limit(1);
 
   if (result.length === 0) {
-    throw new AppError(404, 'NOT_FOUND', 'User preferences not found');
+    throw new AppError(404, 'NOT_FOUND', 'User account not found');
   }
 
-  return result[0];
+  const profile = await ensureProfileRow(userId);
+  return mapUnifiedProfile(result[0], profile);
+}
+
+/**
+ * Get the current user's preferences.
+ * Creates a default preferences row if one does not exist.
+ */
+export async function getPreferences(userId: string) {
+  const preferences = await ensurePreferencesRow(userId);
+  return mapUnifiedPreferences(preferences);
 }
 
 /**
  * Get the authenticated user's owner status summary.
+ * Creates a default preferences row if one does not exist.
  */
 export async function getOwnerStatus(userId: string) {
-  const [prefsResult, listingCountResult] = await Promise.all([
-    db.select({
-      ownerEnabled: userPreferences.ownerEnabled,
-    })
-      .from(userPreferences)
-      .where(eq(userPreferences.userId, userId))
-      .limit(1),
+  const [prefs, listingCountResult] = await Promise.all([
+    ensurePreferencesRow(userId),
     db.select({
       count: sql<number>`count(*)::int`,
     })
@@ -92,14 +247,10 @@ export async function getOwnerStatus(userId: string) {
       .where(and(eq(cars.ownerId, userId), sql`${cars.deletedAt} IS NULL`)),
   ]);
 
-  if (prefsResult.length === 0) {
-    throw new AppError(404, 'NOT_FOUND', 'User preferences not found');
-  }
-
   const listingCount = listingCountResult[0]?.count ?? 0;
 
   return {
-    ownerEnabled: prefsResult[0].ownerEnabled || listingCount > 0,
+    ownerEnabled: prefs.ownerEnabled || listingCount > 0,
     listingCount,
   };
 }
@@ -111,41 +262,58 @@ export async function getOwnerStatus(userId: string) {
 export async function updatePreferences(userId: string, data: {
   activeMode?: string;
   notificationsEnabled?: boolean;
-  renteeDefaultDriverMode?: string;
-  renteePreferredTravelZone?: string;
-  renteeTypicalDailyDistanceBand?: string;
-  ownerEnabled?: boolean;
-  ownerDefaultTravelZoneAllowed?: string;
-  ownerDefaultDailyKmIncluded?: number;
-  ownerExtraKmFeeDefault?: string;
-  ownerWithDriverOffering?: boolean;
-  ownerDefaultDriverRate?: string;
+  rentee?: {
+    defaultDriverMode?: string;
+    preferredTravelZone?: string;
+    typicalDailyDistanceBand?: string;
+  };
+  owner?: {
+    ownerEnabled?: boolean;
+    defaultTravelZoneAllowed?: string;
+    defaultDailyKmIncluded?: number;
+    extraKmFeeDefault?: string;
+    withDriverOffering?: boolean;
+    defaultDriverRate?: string;
+  };
 }) {
   const updates: Record<string, unknown> = { updatedAt: new Date() };
 
-  // Map camelCase input fields to the Drizzle schema column references
   if (data.activeMode !== undefined) updates.activeMode = data.activeMode;
   if (data.notificationsEnabled !== undefined) updates.notificationsEnabled = data.notificationsEnabled;
-  if (data.renteeDefaultDriverMode !== undefined) updates.renteeDefaultDriverMode = data.renteeDefaultDriverMode;
-  if (data.renteePreferredTravelZone !== undefined) updates.renteePreferredTravelZone = data.renteePreferredTravelZone;
-  if (data.renteeTypicalDailyDistanceBand !== undefined) updates.renteeTypicalDailyDistanceBand = data.renteeTypicalDailyDistanceBand;
-  if (data.ownerEnabled !== undefined) updates.ownerEnabled = data.ownerEnabled;
-  if (data.ownerDefaultTravelZoneAllowed !== undefined) updates.ownerDefaultTravelZoneAllowed = data.ownerDefaultTravelZoneAllowed;
-  if (data.ownerDefaultDailyKmIncluded !== undefined) updates.ownerDefaultDailyKmIncluded = data.ownerDefaultDailyKmIncluded;
-  if (data.ownerExtraKmFeeDefault !== undefined) updates.ownerExtraKmFeeDefault = data.ownerExtraKmFeeDefault;
-  if (data.ownerWithDriverOffering !== undefined) updates.ownerWithDriverOffering = data.ownerWithDriverOffering;
-  if (data.ownerDefaultDriverRate !== undefined) updates.ownerDefaultDriverRate = data.ownerDefaultDriverRate;
-
-  const result = await db.update(userPreferences)
-    .set(updates)
-    .where(eq(userPreferences.userId, userId))
-    .returning({ userId: userPreferences.userId });
-
-  if (result.length === 0) {
-    throw new AppError(404, 'NOT_FOUND', 'User preferences not found');
+  if (data.rentee?.defaultDriverMode !== undefined) {
+    updates.renteeDefaultDriverMode = data.rentee.defaultDriverMode;
+  }
+  if (data.rentee?.preferredTravelZone !== undefined) {
+    updates.renteePreferredTravelZone = data.rentee.preferredTravelZone;
+  }
+  if (data.rentee?.typicalDailyDistanceBand !== undefined) {
+    updates.renteeTypicalDailyDistanceBand = data.rentee.typicalDailyDistanceBand;
+  }
+  if (data.owner?.ownerEnabled !== undefined) updates.ownerEnabled = data.owner.ownerEnabled;
+  if (data.owner?.defaultTravelZoneAllowed !== undefined) {
+    updates.ownerDefaultTravelZoneAllowed = data.owner.defaultTravelZoneAllowed;
+  }
+  if (data.owner?.defaultDailyKmIncluded !== undefined) {
+    updates.ownerDefaultDailyKmIncluded = data.owner.defaultDailyKmIncluded;
+  }
+  if (data.owner?.extraKmFeeDefault !== undefined) {
+    updates.ownerExtraKmFeeDefault = data.owner.extraKmFeeDefault;
+  }
+  if (data.owner?.withDriverOffering !== undefined) {
+    updates.ownerWithDriverOffering = data.owner.withDriverOffering;
+  }
+  if (data.owner?.defaultDriverRate !== undefined) {
+    updates.ownerDefaultDriverRate = data.owner.defaultDriverRate;
   }
 
-  return { updated: true };
+  // Ensure the preferences row exists before updating
+  await ensurePreferencesRow(userId);
+
+  await db.update(userPreferences)
+    .set(updates)
+    .where(eq(userPreferences.userId, userId));
+
+  return getPreferences(userId);
 }
 
 /**
@@ -156,13 +324,9 @@ export async function getPublicProfile(userId: string) {
   const result = await db.select({
     id: users.id,
     name: users.name,
-    role: users.role,
     createdAt: users.createdAt,
-    avatarUrl: userProfiles.avatarUrl,
-    bio: userProfiles.bio,
     location: userProfiles.location,
-    ratingAvg: userProfiles.ratingAvg,
-    ratingCount: userProfiles.ratingCount,
+    idVerified: userProfiles.idVerified,
   })
     .from(users)
     .leftJoin(userProfiles, eq(users.id, userProfiles.userId))
@@ -173,5 +337,13 @@ export async function getPublicProfile(userId: string) {
     throw new AppError(404, 'NOT_FOUND', 'User not found');
   }
 
-  return result[0];
+  return {
+    id: result[0].id,
+    name: result[0].name,
+    location: result[0].location ?? 'Calgary, AB',
+    createdAt: result[0].createdAt.toISOString(),
+    verification: {
+      idVerified: result[0].idVerified ?? false,
+    },
+  };
 }

@@ -21,11 +21,23 @@ type AuthUserResponse = {
 };
 
 type AuthEnvelope = {
+  data?: {
+    token?: string;
+    user?: AuthUserResponse;
+  };
   token?: string;
   user?: AuthUserResponse;
 };
 
 type CurrentUserEnvelope = {
+  data?: {
+    id: string;
+    email: string;
+    name: string;
+    role: UserRole;
+    phone?: string | null;
+    createdAt?: string;
+  };
   id: string;
   email: string;
   name: string;
@@ -117,6 +129,11 @@ function normalizeUser(value: unknown): User {
   };
 }
 
+function unwrapDataEnvelope<T>(value: T | { data?: T }): T {
+  const record = asRecord(value);
+  return (record?.data as T | undefined) ?? (value as T);
+}
+
 async function requestJson<T>(
   path: string,
   init: RequestInit = {},
@@ -144,13 +161,13 @@ export async function loginWithBackend(
   email: string,
   password: string,
 ): Promise<User> {
-  const payload = await requestJson<AuthEnvelope>("/api/auth/login", {
+  const payload = unwrapDataEnvelope(await requestJson<AuthEnvelope>("/api/auth/login", {
     method: "POST",
     body: JSON.stringify({
       email: email.trim().toLowerCase(),
       password,
     }),
-  });
+  }));
 
   if (!payload.token || !payload.user) {
     throw new Error("Invalid auth payload: missing token or user");
@@ -179,9 +196,9 @@ export async function fetchCurrentUser(options: { token?: string } = {}): Promis
     throw new AuthServiceError("Missing authentication token", 401, "TOKEN_MISSING");
   }
 
-  const payload = await requestJson<CurrentUserEnvelope>("/api/me", {
+  const payload = unwrapDataEnvelope(await requestJson<CurrentUserEnvelope>("/api/me", {
     method: "GET",
-  }, token);
+  }, token));
 
   return normalizeUser(payload);
 }

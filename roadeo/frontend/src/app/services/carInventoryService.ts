@@ -104,6 +104,28 @@ function buildApiUrl(path: string): string {
   return new URL(path, getApiBaseUrl()).toString();
 }
 
+function buildInventoryQuery(filters: InventoryFilters): string {
+  const url = new URL('/api/inventory', getApiBaseUrl());
+
+  if (filters.city?.trim()) url.searchParams.set('city', filters.city.trim());
+  if (filters.from?.trim()) url.searchParams.set('from', filters.from.trim());
+  if (filters.to?.trim()) url.searchParams.set('to', filters.to.trim());
+  if (filters.driverMode) url.searchParams.set('driverMode', filters.driverMode);
+  if (filters.travelZone) url.searchParams.set('travelZone', filters.travelZone);
+  if (filters.dailyKmEstimate) url.searchParams.set('dailyKmEstimate', String(filters.dailyKmEstimate));
+  if (filters.totalKmEstimate) url.searchParams.set('totalKmEstimate', String(filters.totalKmEstimate));
+  if (filters.cargoPreset) url.searchParams.set('cargoPreset', filters.cargoPreset);
+  if (filters.minCargoVolumeL) url.searchParams.set('minCargoVolumeL', String(filters.minCargoVolumeL));
+  if (filters.requiresSeatsFoldFlat !== undefined) {
+    url.searchParams.set('requiresSeatsFoldFlat', String(filters.requiresSeatsFoldFlat));
+  }
+  if (filters.priceMax) url.searchParams.set('priceMax', String(filters.priceMax));
+  if (filters.carType) url.searchParams.set('carType', filters.carType);
+  if (filters.sort) url.searchParams.set('sort', filters.sort);
+
+  return url.toString();
+}
+
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -248,6 +270,85 @@ function normalizeBookedDateRanges(value: unknown): InventoryBookedDateRange[] {
     .filter((item): item is InventoryBookedDateRange => item !== null);
 }
 
+function normalizeTraits(value: unknown, car: Car): InventoryTraits {
+  const record = asRecord(value);
+  if (!record) return deriveInventoryTraits(car);
+
+  try {
+    return {
+      includedKmPerDay: readNumber(record.includedKmPerDay, 'traits.includedKmPerDay'),
+      maxTravelZone: readString(record.maxTravelZone, 'traits.maxTravelZone') as InventoryTraits['maxTravelZone'],
+      driverAvailable: readBoolean(record.driverAvailable, 'traits.driverAvailable'),
+      rating: readNumber(record.rating, 'traits.rating'),
+      reviewCount: readNumber(record.reviewCount, 'traits.reviewCount'),
+      carType: readString(record.carType, 'traits.carType') as InventoryTraits['carType'],
+      zoneBadge: readOptionalString(record.zoneBadge) ?? '',
+      badges: Array.isArray(record.badges)
+        ? record.badges.filter((item): item is string => typeof item === 'string')
+        : [],
+    };
+  } catch {
+    return deriveInventoryTraits(car);
+  }
+}
+
+function normalizeCargoPresets(value: unknown, car: Car): CargoPreset[] {
+  if (Array.isArray(value)) {
+    return value.filter((item): item is CargoPreset =>
+      item === 'carry_on_2' || item === 'suitcase_large_3' || item === 'stroller');
+  }
+
+  return deriveCargoPresetsForCar(car);
+}
+
+function normalizeInventoryItem(value: unknown): InventoryItem {
+  const record = asRecord(value);
+  if (!record) {
+    throw new Error('Invalid inventory result payload: expected object');
+  }
+
+  const car = normalizeInventoryCar(record.car ?? record);
+  const traits = normalizeTraits(record.traits, car);
+
+  return {
+    id: readOptionalString(record.id) ?? car.id,
+    car,
+    imageUrl: readOptionalString(record.imageUrl) ?? car.imageUrl ?? getFallbackImage(0),
+    title: readOptionalString(record.title) ?? `${car.make} ${car.model} ${car.year}`,
+    location: readOptionalString(record.location) ?? (car.location || car.city),
+    rating: readOptionalNumber(record.rating) ?? traits.rating,
+    reviewCount: readOptionalNumber(record.reviewCount) ?? traits.reviewCount,
+    includedKmPerDay: readOptionalNumber(record.includedKmPerDay) ?? traits.includedKmPerDay,
+    maxTravelZone: (readOptionalString(record.maxTravelZone) as InventoryItem['maxTravelZone'] | undefined) ?? traits.maxTravelZone,
+    driverAvailable: typeof record.driverAvailable === 'boolean' ? record.driverAvailable : traits.driverAvailable,
+    carType: (readOptionalString(record.carType) as InventoryItem['carType'] | undefined) ?? traits.carType,
+    badges: Array.isArray(record.badges)
+      ? record.badges.filter((item): item is string => typeof item === 'string')
+      : traits.badges,
+    cargoPresets: normalizeCargoPresets(record.cargoPresets, car),
+    cargoFitStatus: (readOptionalString(record.cargoFitStatus) as CargoFitStatus | undefined) ?? 'match',
+    cargoFitReasons: Array.isArray(record.cargoFitReasons)
+      ? record.cargoFitReasons.filter((item): item is string => typeof item === 'string')
+      : [],
+  };
+}
+
+function normalizeInventoryResultResponse(payload: unknown): InventoryResult | null {
+  const unwrapped = unwrapDataEnvelope(payload);
+  const record = asRecord(unwrapped);
+  if (!record || !Array.isArray(record.compatible) || !Array.isArray(record.incompatible)) {
+    return null;
+  }
+
+  return {
+    compatible: record.compatible.map(normalizeInventoryItem),
+    incompatible: record.incompatible.map(normalizeInventoryItem),
+    hiddenByZoneCount: readOptionalNumber(record.hiddenByZoneCount) ?? 0,
+    hiddenByCargoCount: readOptionalNumber(record.hiddenByCargoCount) ?? 0,
+    totalAvailable: readOptionalNumber(record.totalAvailable) ?? 0,
+  };
+}
+
 function normalizeInventoryListResponse(payload: unknown): Car[] {
   const unwrapped = unwrapDataEnvelope(payload);
   const record = asRecord(unwrapped);
@@ -276,13 +377,13 @@ export function normalizeInventoryDetailResponse(payload: unknown): InventoryDet
     throw new Error('Invalid inventory detail payload: expected object');
   }
 
-  const car = normalizeInventoryCar(record);
+  const car = normalizeInventoryCar(record.car ?? record);
 
   return {
     car,
     owner: normalizeInventoryOwner(record.owner, car),
-    traits: deriveInventoryTraits(car),
-    cargoPresets: deriveCargoPresetsForCar(car),
+    traits: normalizeTraits(record.traits, car),
+    cargoPresets: normalizeCargoPresets(record.cargoPresets, car),
     bookedDateRanges: normalizeBookedDateRanges(record.bookedDateRanges),
   };
 }
@@ -434,7 +535,7 @@ export async function fetchCarInventory(filters: InventoryFilters): Promise<Inve
   };
 
   const cargoFiltersActive = hasActiveCargoFilters(filtersWithCargo);
-  const response = await fetch(buildApiUrl('/api/inventory'), {
+  const response = await fetch(buildInventoryQuery(filters), {
     method: 'GET',
     headers: {
       'Content-Type': 'application/json',
@@ -444,6 +545,11 @@ export async function fetchCarInventory(filters: InventoryFilters): Promise<Inve
   const payload = await parseJsonResponse(response);
   if (!response.ok) {
     throw new Error(`Inventory search request failed with status ${response.status}`);
+  }
+
+  const backendResult = normalizeInventoryResultResponse(payload);
+  if (backendResult) {
+    return backendResult;
   }
 
   const fetchedCars = normalizeInventoryListResponse(payload);

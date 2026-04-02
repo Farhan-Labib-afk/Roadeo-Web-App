@@ -287,4 +287,37 @@ describe("RenterDashboard", () => {
 
     expect(await screen.findByText("Renter thread")).toBeInTheDocument();
   });
+
+  it("uses the owner-side default rejection reason for dashboard declines", async () => {
+    const user = userEvent.setup();
+    const { owner, ownerCar } = seedRenterDashboardSession();
+    seedBackendAuthToken();
+
+    const pendingBooking = buildOwnerBooking(owner, ownerCar, {
+      message: "Can I pick up at 9:30 AM?",
+    });
+
+    fetchOwnerBookingsMock.mockResolvedValue([pendingBooking]);
+    fetchOwnerListingsMock.mockResolvedValue([ownerCar]);
+    rejectBookingRequestMock.mockResolvedValue({
+      ...pendingBooking,
+      status: "rejected",
+      message: "Request declined by owner",
+      updatedAt: "2026-03-26T10:00:00Z",
+    });
+
+    renderRenterDashboardPage();
+
+    await screen.findByText("Rentee Dashboard");
+    await user.click(screen.getByRole("button", { name: "Decline" }));
+
+    await waitFor(() => {
+      expect(rejectBookingRequestMock).toHaveBeenCalledWith(
+        "booking_owner_dashboard",
+        "Request declined by owner",
+      );
+    });
+
+    expect(toastSuccess).toHaveBeenCalledWith("Request declined");
+  });
 });

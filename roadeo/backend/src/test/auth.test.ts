@@ -94,11 +94,13 @@ describe('Auth API routes', () => {
 
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({
-      token: 'jwt-register-token',
-      user: {
-        id: 'user_registered',
-        email: 'registered@example.com',
-        role: 'rentee',
+      data: {
+        token: 'jwt-register-token',
+        user: {
+          id: 'user_registered',
+          email: 'registered@example.com',
+          role: 'rentee',
+        },
       },
     });
     expect(mockRegisterUser).toHaveBeenCalledWith({
@@ -129,11 +131,13 @@ describe('Auth API routes', () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
-      token: 'jwt-login-token',
-      user: {
-        id: 'user_logged_in',
-        email: 'login@example.com',
-        role: 'renter',
+      data: {
+        token: 'jwt-login-token',
+        user: {
+          id: 'user_logged_in',
+          email: 'login@example.com',
+          role: 'renter',
+        },
       },
     });
     expect(mockLoginUser).toHaveBeenCalledWith('login@example.com', 'secret-pass');

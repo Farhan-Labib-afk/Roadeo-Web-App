@@ -2,11 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import request from 'supertest';
 
-vi.mock('../services/auth.service.js', () => ({
-  getCurrentUser: vi.fn(),
-}));
-
 vi.mock('../services/user.service.js', () => ({
+  getCurrentProfile: vi.fn(),
   updateProfile: vi.fn(),
   getPreferences: vi.fn(),
   updatePreferences: vi.fn(),
@@ -31,11 +28,10 @@ vi.mock('../middleware/validate.js', () => ({
 }));
 
 import usersRouter from '../routes/users.js';
-import { getCurrentUser } from '../services/auth.service.js';
-import { getOwnerStatus } from '../services/user.service.js';
+import { getCurrentProfile, getOwnerStatus } from '../services/user.service.js';
 import { authenticate } from '../middleware/auth.js';
 
-const mockGetCurrentUser = vi.mocked(getCurrentUser);
+const mockGetCurrentProfile = vi.mocked(getCurrentProfile);
 const mockGetOwnerStatus = vi.mocked(getOwnerStatus);
 const mockAuthenticate = vi.mocked(authenticate);
 
@@ -76,13 +72,16 @@ describe('Users API routes', () => {
   });
 
   it('returns the authenticated user from GET /api/me', async () => {
-    mockGetCurrentUser.mockResolvedValue({
+    mockGetCurrentProfile.mockResolvedValue({
       id: 'user_me_test',
       email: 'me@example.com',
       name: 'Current User',
       role: 'renter',
-      preferences: {
-        activeMode: 'owner',
+      location: 'Calgary, AB',
+      verification: {
+        emailVerified: true,
+        phoneVerified: false,
+        idVerified: false,
       },
     } as never);
 
@@ -93,8 +92,9 @@ describe('Users API routes', () => {
       id: 'user_me_test',
       email: 'me@example.com',
       role: 'renter',
+      location: 'Calgary, AB',
     });
-    expect(mockGetCurrentUser).toHaveBeenCalledWith('user_me_test');
+    expect(mockGetCurrentProfile).toHaveBeenCalledWith('user_me_test');
   });
 
   it('returns the canonical owner-status payload from GET /api/me/owner-status', async () => {
@@ -119,6 +119,6 @@ describe('Users API routes', () => {
     const res = await request(app).get('/api/me');
 
     expect(res.status).toBe(401);
-    expect(mockGetCurrentUser).not.toHaveBeenCalled();
+    expect(mockGetCurrentProfile).not.toHaveBeenCalled();
   });
 });
