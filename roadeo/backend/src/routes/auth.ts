@@ -71,8 +71,8 @@ router.get('/auth/me', authenticate, async (req, res, next) => {
  * GET /api/auth/session
  *
  * Verify the current token and return the authenticated user.
- * Used by the frontend to check if a stored token is still valid
- * on app load. Returns 401 if the token is expired or invalid.
+ * Used by the frontend to rehydrate auth state on app load and
+ * confirm that a stored token is still valid.
  */
 router.get('/auth/session', authenticate, async (req, res, next) => {
   try {

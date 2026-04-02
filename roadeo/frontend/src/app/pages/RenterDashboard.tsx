@@ -180,7 +180,7 @@ function zoneRank(zone: TravelZone): number {
 export function RenterDashboard() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const { user, logout, isAuthReady } = useAuth();
   const userId = user?.id;
   const userName = user?.name ?? '';
   const participantContext = useMemo<MessagingParticipantContext | null>(() => {
@@ -204,8 +204,9 @@ export function RenterDashboard() {
   const [mutatingBookingId, setMutatingBookingId] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!isAuthReady) return;
     if (!user) navigate('/login');
-  }, [navigate, user]);
+  }, [isAuthReady, navigate, user]);
 
   const loadOwnerConversationSummaries = useCallback(async () => {
     if (!participantContext) {

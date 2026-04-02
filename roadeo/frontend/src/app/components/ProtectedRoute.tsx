@@ -18,8 +18,12 @@ function roleDashboard(role: string): string {
  * users to /login, and users with the wrong role to their own dashboard.
  */
 export function ProtectedRoute({ children, requiredRole }: Props) {
-  const { user, isAuthenticated } = useAuth();
+  const { user, isAuthenticated, isAuthReady } = useAuth();
   const location = useLocation();
+
+  if (!isAuthReady) {
+    return null;
+  }
 
   if (!isAuthenticated || !user) {
     return <Navigate to="/login" state={{ from: location.pathname }} replace />;
@@ -37,7 +41,11 @@ export function ProtectedRoute({ children, requiredRole }: Props) {
  * users to their dashboard so they don't see the login form again.
  */
 export function GuestRoute({ children }: { children: ReactNode }) {
-  const { user, isAuthenticated } = useAuth();
+  const { user, isAuthenticated, isAuthReady } = useAuth();
+
+  if (!isAuthReady) {
+    return null;
+  }
 
   if (isAuthenticated && user) {
     return <Navigate to={roleDashboard(user.role)} replace />;

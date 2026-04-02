@@ -89,7 +89,7 @@ export function UnifiedProfile() {
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
-  const { user, logout } = useAuth();
+  const { user, logout, isAuthReady } = useAuth();
 
   const [isScrolled, setIsScrolled] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -120,8 +120,9 @@ export function UnifiedProfile() {
   }, [isRenterContext, user]);
 
   useEffect(() => {
+    if (!isAuthReady) return;
     if (!user) navigate('/login');
-  }, [navigate, user]);
+  }, [isAuthReady, navigate, user]);
 
   // Scroll tracking
   useEffect(() => {

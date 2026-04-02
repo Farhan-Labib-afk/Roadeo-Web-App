@@ -16,7 +16,7 @@ export default function App() {
             refetchOnWindowFocus: false,
           },
         },
-      })
+      }),
   );
 
   return (

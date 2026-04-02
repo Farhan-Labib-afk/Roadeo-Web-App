@@ -116,7 +116,7 @@ function listingStatus(car: CarType): ListingStatus {
 export function RenterListings() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const { user, logout, isAuthReady } = useAuth();
   const userId = user?.id;
   const participantContext = useMemo<MessagingParticipantContext | null>(() => {
     if (!user) return null;
@@ -138,8 +138,9 @@ export function RenterListings() {
   const [sortMode, setSortMode] = useState<SortMode>('latest');
 
   useEffect(() => {
+    if (!isAuthReady) return;
     if (!user) navigate('/login?mode=list');
-  }, [navigate, user]);
+  }, [isAuthReady, navigate, user]);
 
   const loadPageData = useCallback(
     async (withSkeleton = false) => {

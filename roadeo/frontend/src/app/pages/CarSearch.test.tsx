@@ -7,7 +7,28 @@ import { AuthProvider } from "../context/AuthContext";
 import type { Conversation, User } from "../types";
 import { CarSearch } from "./CarSearch";
 
-const { fetchCarInventoryMock, fetchConversationsMock } = vi.hoisted(() => ({
+const {
+  MockAuthServiceError,
+  fetchCurrentUserMock,
+  loginWithBackendMock,
+  registerWithBackendMock,
+  fetchCarInventoryMock,
+  fetchConversationsMock,
+} = vi.hoisted(() => ({
+  MockAuthServiceError: class MockAuthServiceError extends Error {
+    status: number;
+    code: string;
+
+    constructor(message: string, status: number, code: string) {
+      super(message);
+      this.name = "AuthServiceError";
+      this.status = status;
+      this.code = code;
+    }
+  },
+  fetchCurrentUserMock: vi.fn(),
+  loginWithBackendMock: vi.fn(),
+  registerWithBackendMock: vi.fn(),
   fetchCarInventoryMock: vi.fn(),
   fetchConversationsMock: vi.fn(),
 }));
@@ -38,6 +59,14 @@ vi.mock("../services/messagingService", async () => {
   };
 });
 
+vi.mock("../services/authService", () => ({
+  AuthServiceError: MockAuthServiceError,
+  fetchCurrentUser: fetchCurrentUserMock,
+  loginWithBackend: loginWithBackendMock,
+  registerWithBackend: registerWithBackendMock,
+  logoutFromBackend: vi.fn().mockResolvedValue(undefined),
+}));
+
 function seedCarSearchSession(): User {
   const user: User = {
     id: "rentee_search_test",
@@ -47,10 +76,9 @@ function seedCarSearchSession(): User {
     createdAt: "2026-03-22T10:00:00Z",
   };
 
-  localStorage.setItem("roadeo_user", JSON.stringify(user));
-  localStorage.setItem("roadeo_users", JSON.stringify([user]));
   localStorage.setItem("roadeo_auth_token", "search-token");
   localStorage.setItem("roadeo_bookings", JSON.stringify([]));
+  fetchCurrentUserMock.mockResolvedValue(user);
 
   return user;
 }
@@ -101,10 +129,16 @@ function renderCarSearchPage() {
 
 describe("CarSearch", () => {
   beforeEach(() => {
+    fetchCurrentUserMock.mockReset();
+    loginWithBackendMock.mockReset();
+    registerWithBackendMock.mockReset();
     fetchCarInventoryMock.mockReset();
     fetchConversationsMock.mockReset();
     localStorage.clear();
     sessionStorage.clear();
+    fetchCurrentUserMock.mockRejectedValue(
+      new MockAuthServiceError("Missing authentication token", 401, "TOKEN_MISSING"),
+    );
 
     fetchCarInventoryMock.mockResolvedValue({
       compatible: [],

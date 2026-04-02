@@ -143,7 +143,7 @@ async function fileToCompressedDataUrl(file: File): Promise<string> {
 }
 
 export function NewListing() {
-  const { user, logout } = useAuth();
+  const { user, logout, isAuthReady } = useAuth();
   const navigate = useNavigate();
   const { id } = useParams();
   const isEditMode = Boolean(id);
@@ -190,8 +190,9 @@ export function NewListing() {
   });
 
   useEffect(() => {
+    if (!isAuthReady) return;
     if (!user) navigate('/login?mode=list');
-  }, [navigate, user]);
+  }, [isAuthReady, navigate, user]);
 
   useEffect(() => {
     const onScroll = () => setIsScrolled(window.scrollY > 28);

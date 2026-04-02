@@ -125,7 +125,7 @@ function seedRenteeSession(): void {
     createdAt: "2026-03-22T10:00:00Z",
   };
 
-  localStorage.setItem("roadeo_user", JSON.stringify(user));
+  localStorage.setItem("roadeo_auth_token", "detail-token");
   fetchCurrentUserMock.mockResolvedValue(user);
 }
 
@@ -138,7 +138,7 @@ function seedOwnerSession(): void {
     createdAt: "2026-03-22T10:00:00Z",
   };
 
-  localStorage.setItem("roadeo_user", JSON.stringify(user));
+  localStorage.setItem("roadeo_auth_token", "detail-token");
   fetchCurrentUserMock.mockResolvedValue(user);
 }
 

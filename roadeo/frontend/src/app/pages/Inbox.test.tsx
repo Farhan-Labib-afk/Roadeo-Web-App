@@ -7,6 +7,10 @@ import type { Booking, Conversation, Message, User } from '../types';
 import { InboxPage } from './Inbox';
 
 const {
+  MockAuthServiceError,
+  fetchCurrentUserMock,
+  loginWithBackendMock,
+  registerWithBackendMock,
   fetchConversationsMock,
   fetchConversationMessagesMock,
   sendConversationMessageMock,
@@ -16,6 +20,20 @@ const {
   toastSuccess,
   toastError,
 } = vi.hoisted(() => ({
+  MockAuthServiceError: class MockAuthServiceError extends Error {
+    status: number;
+    code: string;
+
+    constructor(message: string, status: number, code: string) {
+      super(message);
+      this.name = 'AuthServiceError';
+      this.status = status;
+      this.code = code;
+    }
+  },
+  fetchCurrentUserMock: vi.fn(),
+  loginWithBackendMock: vi.fn(),
+  registerWithBackendMock: vi.fn(),
   fetchConversationsMock: vi.fn(),
   fetchConversationMessagesMock: vi.fn(),
   sendConversationMessageMock: vi.fn(),
@@ -63,6 +81,14 @@ vi.mock('../services/bookingService', async () => {
   };
 });
 
+vi.mock('../services/authService', () => ({
+  AuthServiceError: MockAuthServiceError,
+  fetchCurrentUser: fetchCurrentUserMock,
+  loginWithBackend: loginWithBackendMock,
+  registerWithBackend: registerWithBackendMock,
+  logoutFromBackend: vi.fn().mockResolvedValue(undefined),
+}));
+
 function seedRenterInboxSession(): User {
   const user: User = {
     id: 'owner_inbox_test',
@@ -72,9 +98,8 @@ function seedRenterInboxSession(): User {
     createdAt: '2026-03-30T10:00:00Z',
   };
 
-  localStorage.setItem('roadeo_user', JSON.stringify(user));
-  localStorage.setItem('roadeo_users', JSON.stringify([user]));
   localStorage.setItem('roadeo_auth_token', 'token_inbox_test');
+  fetchCurrentUserMock.mockResolvedValue(user);
 
   return user;
 }
@@ -157,6 +182,9 @@ function renderInboxPage(initialEntry = '/renter/messages') {
 describe('InboxPage', () => {
   beforeEach(() => {
     vi.useRealTimers();
+    fetchCurrentUserMock.mockReset();
+    loginWithBackendMock.mockReset();
+    registerWithBackendMock.mockReset();
     fetchConversationsMock.mockReset();
     fetchConversationMessagesMock.mockReset();
     sendConversationMessageMock.mockReset();
@@ -167,6 +195,9 @@ describe('InboxPage', () => {
     toastError.mockClear();
     localStorage.clear();
     sessionStorage.clear();
+    fetchCurrentUserMock.mockRejectedValue(
+      new MockAuthServiceError('Missing authentication token', 401, 'TOKEN_MISSING'),
+    );
 
     Object.defineProperty(window.HTMLElement.prototype, 'scrollIntoView', {
       configurable: true,

@@ -6,7 +6,28 @@ import { AuthProvider } from "../context/AuthContext";
 import type { Booking, Car, Conversation, User } from "../types";
 import { RenteeDashboard } from "./RenteeDashboard";
 
-const { fetchRenteeBookingsMock, fetchConversationsMock } = vi.hoisted(() => ({
+const {
+  MockAuthServiceError,
+  fetchCurrentUserMock,
+  loginWithBackendMock,
+  registerWithBackendMock,
+  fetchRenteeBookingsMock,
+  fetchConversationsMock,
+} = vi.hoisted(() => ({
+  MockAuthServiceError: class MockAuthServiceError extends Error {
+    status: number;
+    code: string;
+
+    constructor(message: string, status: number, code: string) {
+      super(message);
+      this.name = "AuthServiceError";
+      this.status = status;
+      this.code = code;
+    }
+  },
+  fetchCurrentUserMock: vi.fn(),
+  loginWithBackendMock: vi.fn(),
+  registerWithBackendMock: vi.fn(),
   fetchRenteeBookingsMock: vi.fn(),
   fetchConversationsMock: vi.fn(),
 }));
@@ -44,6 +65,14 @@ vi.mock("../services/messagingService", async () => {
   };
 });
 
+vi.mock("../services/authService", () => ({
+  AuthServiceError: MockAuthServiceError,
+  fetchCurrentUser: fetchCurrentUserMock,
+  loginWithBackend: loginWithBackendMock,
+  registerWithBackend: registerWithBackendMock,
+  logoutFromBackend: vi.fn().mockResolvedValue(undefined),
+}));
+
 function seedRenteeDashboardSession(): { user: User; featuredCar: Car } {
   const user: User = {
     id: "rentee_dashboard_test",
@@ -80,11 +109,10 @@ function seedRenteeDashboardSession(): { user: User; featuredCar: Car } {
     createdAt: "2026-03-10T08:00:00Z",
   };
 
-  localStorage.setItem("roadeo_user", JSON.stringify(user));
-  localStorage.setItem("roadeo_users", JSON.stringify([user]));
   localStorage.setItem("roadeo_cars", JSON.stringify([featuredCar]));
   localStorage.setItem("roadeo_messages", JSON.stringify([]));
   localStorage.setItem("roadeo_auth_token", "rentee-dashboard-token");
+  fetchCurrentUserMock.mockResolvedValue(user);
 
   return { user, featuredCar };
 }
@@ -144,10 +172,16 @@ function renderRenteeDashboardPage() {
 
 describe("RenteeDashboard", () => {
   beforeEach(() => {
+    fetchCurrentUserMock.mockReset();
+    loginWithBackendMock.mockReset();
+    registerWithBackendMock.mockReset();
     fetchRenteeBookingsMock.mockReset();
     fetchConversationsMock.mockReset();
     localStorage.clear();
     sessionStorage.clear();
+    fetchCurrentUserMock.mockRejectedValue(
+      new MockAuthServiceError("Missing authentication token", 401, "TOKEN_MISSING"),
+    );
     fetchConversationsMock.mockResolvedValue([]);
   });
 
