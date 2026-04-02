@@ -12,19 +12,21 @@ vi.mock('../config/database.js', () => ({
   db: mockDb,
 }));
 
-import { createCar } from '../services/car.service.js';
+import { createCar, getOwnerCarById, updateCar } from '../services/car.service.js';
 
 type QueryChain = {
   from: ReturnType<typeof vi.fn>;
   where: ReturnType<typeof vi.fn>;
   limit: ReturnType<typeof vi.fn>;
   values: ReturnType<typeof vi.fn>;
+  set: ReturnType<typeof vi.fn>;
   returning: ReturnType<typeof vi.fn>;
   then: (resolve: (value: unknown[]) => unknown, reject?: (reason: unknown) => unknown) => Promise<unknown>;
 };
 
 let selectResults: unknown[][] = [];
 let insertResults: unknown[][] = [];
+let updateResults: unknown[][] = [];
 const createdInsertChains: QueryChain[] = [];
 
 function makeChain(rows: unknown[]): QueryChain {
@@ -33,6 +35,7 @@ function makeChain(rows: unknown[]): QueryChain {
   chain.where = vi.fn(() => chain);
   chain.limit = vi.fn(() => chain);
   chain.values = vi.fn(() => chain);
+  chain.set = vi.fn(() => chain);
   chain.returning = vi.fn(() => Promise.resolve(rows));
   chain.then = (resolve, reject) => Promise.resolve(rows).then(resolve, reject);
   return chain;
@@ -42,6 +45,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   selectResults = [];
   insertResults = [];
+  updateResults = [];
   createdInsertChains.length = 0;
 
   mockDb.select.mockImplementation(() => makeChain(selectResults.shift() ?? []));
@@ -50,6 +54,7 @@ beforeEach(() => {
     createdInsertChains.push(chain);
     return chain;
   });
+  mockDb.update.mockImplementation(() => makeChain(updateResults.shift() ?? []));
 });
 
 describe('car.service createCar', () => {
@@ -90,5 +95,73 @@ describe('car.service createCar', () => {
         ownerNameSnapshot: 'Backend Owner',
       }),
     );
+  });
+});
+
+describe('car.service getOwnerCarById', () => {
+  it('returns the car when the owner matches', async () => {
+    selectResults = [[{
+      id: 'car_1',
+      ownerId: 'user_owner_1',
+      make: 'Honda',
+      model: 'Civic',
+      deletedAt: null,
+    }]];
+
+    const result = await getOwnerCarById('car_1', 'user_owner_1');
+
+    expect(result).toMatchObject({
+      id: 'car_1',
+      ownerId: 'user_owner_1',
+    });
+  });
+
+  it('rejects when the car does not exist', async () => {
+    selectResults = [[]];
+
+    await expect(
+      getOwnerCarById('nonexistent_car', 'user_owner_1'),
+    ).rejects.toThrow('Car listing not found');
+  });
+});
+
+describe('car.service updateCar', () => {
+  it('rejects updates on soft-deleted cars', async () => {
+    selectResults = [[{
+      ownerId: 'user_owner_1',
+      deletedAt: new Date('2026-03-20'),
+    }]];
+
+    await expect(
+      updateCar('car_deleted', 'user_owner_1', { make: 'Toyota' }),
+    ).rejects.toThrow('Car listing not found');
+  });
+
+  it('rejects updates from non-owners', async () => {
+    selectResults = [[{
+      ownerId: 'user_owner_1',
+      deletedAt: null,
+    }]];
+
+    await expect(
+      updateCar('car_1', 'user_other', { make: 'Toyota' }),
+    ).rejects.toThrow('You can only update your own listings');
+  });
+
+  it('applies updates for the rightful owner on a live listing', async () => {
+    selectResults = [[{
+      ownerId: 'user_owner_1',
+      deletedAt: null,
+    }]];
+    updateResults = [[{
+      id: 'car_1',
+      ownerId: 'user_owner_1',
+      make: 'Toyota',
+    }]];
+
+    const result = await updateCar('car_1', 'user_owner_1', { make: 'Toyota' });
+
+    expect(result).toMatchObject({ id: 'car_1', make: 'Toyota' });
+    expect(mockDb.update).toHaveBeenCalledOnce();
   });
 });

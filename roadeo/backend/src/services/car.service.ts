@@ -15,8 +15,30 @@ export async function getOwnerCars(ownerId: string) {
 }
 
 /**
+ * Get a single car by ID, scoped to the authenticated owner.
+ * Returns 404 if the car does not belong to the requesting owner or
+ * has been soft-deleted. Used by the owner CRUD detail route.
+ */
+export async function getOwnerCarById(carId: string, ownerId: string) {
+  const result = await db.select()
+    .from(cars)
+    .where(and(
+      eq(cars.id, carId),
+      eq(cars.ownerId, ownerId),
+      sql`${cars.deletedAt} IS NULL`,
+    ))
+    .limit(1);
+
+  if (result.length === 0) {
+    throw new AppError(404, 'NOT_FOUND', 'Car listing not found');
+  }
+
+  return result[0];
+}
+
+/**
  * Get a single car by ID with owner information.
- * Used for the car detail page.
+ * Used internally (e.g. by inventory detail).
  */
 export async function getCarById(carId: string) {
   const result = await db.select({
@@ -191,13 +213,13 @@ export async function updateCar(carId: string, ownerId: string, data: {
   available?: boolean;
   features?: string[];
 }) {
-  // Verify ownership first
-  const existing = await db.select({ ownerId: cars.ownerId })
+  // Verify ownership and that the listing is not soft-deleted
+  const existing = await db.select({ ownerId: cars.ownerId, deletedAt: cars.deletedAt })
     .from(cars)
     .where(eq(cars.id, carId))
     .limit(1);
 
-  if (existing.length === 0) {
+  if (existing.length === 0 || existing[0].deletedAt !== null) {
     throw new AppError(404, 'NOT_FOUND', 'Car listing not found');
   }
 
