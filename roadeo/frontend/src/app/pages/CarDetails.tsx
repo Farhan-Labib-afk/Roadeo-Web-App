@@ -79,33 +79,6 @@ type TripContext = {
   totalKmEstimate?: number;
 };
 
-type ReviewSeed = {
-  id: string;
-  name: string;
-  message: string;
-  tripType: string;
-};
-
-const REVIEW_SEEDS: ReviewSeed[] = [
-  {
-    id: 'review_1',
-    name: 'Nadia R.',
-    message: 'Super smooth handoff and exactly as described. Great for a Calgary weekend route.',
-    tripType: 'Weekend trip',
-  },
-  {
-    id: 'review_2',
-    name: 'Evan M.',
-    message: 'Owner replied quickly, car was spotless, and pickup instructions were clear.',
-    tripType: 'Business ride',
-  },
-  {
-    id: 'review_3',
-    name: 'Leah T.',
-    message: 'Comfortable drive with no surprises. Would request this listing again.',
-    tripType: 'City drive',
-  },
-];
 
 function normalizeDriverMode(value: string | null): DriverMode {
   if (!value) return 'without';
@@ -527,17 +500,7 @@ export function CarDetails() {
   }, [car, fromDate, hardConflict, rentalDays, toDate, user]);
   const requestActionLabel = isSubmittingBooking ? 'Sending request...' : requestState.label;
 
-  const reviews = useMemo(() => {
-    if (!car || !traits) return [];
-    const seed = hash(car.id);
-    return REVIEW_SEEDS.map((review, index) => {
-      const rating = Number((4.7 + ((seed + index) % 3) * 0.1).toFixed(1));
-      return {
-        ...review,
-        rating,
-      };
-    });
-  }, [car, traits]);
+  const reviews = useMemo(() => inventoryDetail?.reviews ?? [], [inventoryDetail]);
 
   useEffect(() => {
     if (isLoading || !car) return;
@@ -1447,28 +1410,46 @@ export function CarDetails() {
             </article>
 
             <article className="details-reveal rounded-[2.3rem] border border-[#2C2F33]/12 bg-white p-6 shadow-[0_18px_46px_rgba(18,20,23,0.08)] sm:p-7">
-              <div className="mb-4 flex items-center justify-between gap-3">
+              <div className="mb-4 flex items-center gap-3">
                 <h2 className="text-2xl font-semibold">Reviews</h2>
-                <button type="button" className="text-sm font-semibold text-[#D85C2F] hover:text-[#121417]">
-                  View all
-                </button>
+                {(inventoryDetail?.carRatingCount ?? 0) > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF7EF] px-2.5 py-0.5 text-sm font-medium text-[#2C2F33]">
+                    <Star className="size-3.5 fill-[#D85C2F] text-[#D85C2F]" />
+                    {(inventoryDetail?.carRatingAvg ?? 0).toFixed(1)}
+                    <span className="text-[#2C2F33]/60">({inventoryDetail?.carRatingCount})</span>
+                  </span>
+                )}
               </div>
 
-              <div className="space-y-4">
-                {reviews.map((review) => (
-                  <div key={review.id} className="rounded-2xl border border-[#2C2F33]/12 bg-[#FFF7EF] p-4">
-                    <div className="mb-1 flex items-center justify-between gap-2">
-                      <p className="text-sm font-semibold text-[#121417]">{review.name}</p>
-                      <p className="inline-flex items-center gap-1 text-xs text-[#2C2F33]/72">
-                        <Star className="size-3 fill-[#D85C2F] text-[#D85C2F]" />
-                        {review.rating.toFixed(1)}
+              {reviews.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[#2C2F33]/16 bg-[#FFF7EF]/50 p-6 text-center">
+                  <p className="text-sm text-[#2C2F33]/60">No reviews yet for this listing.</p>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {reviews.map((review) => (
+                    <div key={review.id} className="rounded-2xl border border-[#2C2F33]/12 bg-[#FFF7EF] p-4">
+                      <div className="mb-1 flex items-center justify-between gap-2">
+                        <p className="text-sm font-semibold text-[#121417]">{review.reviewerName}</p>
+                        <div className="flex items-center gap-1">
+                          {Array.from({ length: 5 }).map((_, i) => (
+                            <Star
+                              key={i}
+                              className={`size-3 ${i < review.rating ? 'fill-[#D85C2F] text-[#D85C2F]' : 'fill-[#2C2F33]/12 text-[#2C2F33]/12'}`}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                      <p className="text-xs text-[#2C2F33]/50">
+                        {new Date(review.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
                       </p>
+                      {review.comment && (
+                        <p className="mt-2 text-sm text-[#2C2F33]/78">{review.comment}</p>
+                      )}
                     </div>
-                    <p className="text-xs uppercase tracking-[0.12em] text-[#2C2F33]/58">{review.tripType}</p>
-                    <p className="mt-2 text-sm text-[#2C2F33]/78">{review.message}</p>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </article>
           </div>
         </section>

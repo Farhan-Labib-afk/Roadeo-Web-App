@@ -40,6 +40,7 @@ async function run() {
       await client.query(`
         DROP TABLE IF EXISTS messages CASCADE;
         DROP TABLE IF EXISTS conversations CASCADE;
+        DROP TABLE IF EXISTS reviews CASCADE;
         DROP TABLE IF EXISTS bookings CASCADE;
         DROP TABLE IF EXISTS cars CASCADE;
         DROP TABLE IF EXISTS user_preferences CASCADE;

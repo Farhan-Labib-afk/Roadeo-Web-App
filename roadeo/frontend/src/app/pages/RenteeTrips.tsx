@@ -12,7 +12,9 @@ import {
   MapPin,
   MessageCircle,
   RefreshCw,
+  Star,
   UserCircle2,
+  X,
 } from 'lucide-react';
 import { gsap } from 'gsap';
 import { useQuery } from '@tanstack/react-query';
@@ -36,6 +38,7 @@ import {
 import { buildInboxPath } from '../services/messagingNavigation';
 import { getFallbackImage } from '../services/carInventoryService';
 import { readAuthToken } from '../services/authStorage';
+import { fetchBookingReviewStatus, submitReview } from '../services/reviewService';
 import type { Booking, BookingStatus, Car as CarType } from '../types';
 import { toast } from 'sonner';
 
@@ -187,6 +190,8 @@ export function RenteeTrips() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [visiblePastCount, setVisiblePastCount] = useState(6);
+  const [reviewedBookings, setReviewedBookings] = useState<Set<string>>(new Set());
+  const [reviewModal, setReviewModal] = useState<TripRecord | null>(null);
 
   useEffect(() => {
     if (!isAuthReady) return;
@@ -290,6 +295,43 @@ export function RenteeTrips() {
   const remainingUpcoming = upcomingTrips.slice(1);
   const visiblePastTrips = pastTrips.slice(0, visiblePastCount);
   const canLoadMorePast = visiblePastCount < pastTrips.length;
+
+  // Check which completed bookings already have reviews
+  useEffect(() => {
+    const completedTrips = pastTrips.filter((t) => t.booking.status === 'completed');
+    if (completedTrips.length === 0) return;
+
+    let cancelled = false;
+    const check = async () => {
+      const checked = new Set<string>();
+      await Promise.all(
+        completedTrips.map(async (trip) => {
+          try {
+            const status = await fetchBookingReviewStatus(trip.booking.id);
+            if (status.reviewed) checked.add(trip.booking.id);
+          } catch {
+            // fail silently — button stays visible
+          }
+        })
+      );
+      if (!cancelled) setReviewedBookings(checked);
+    };
+    void check();
+    return () => { cancelled = true; };
+  }, [pastTrips]);
+
+  const handleReviewSubmit = async (bookingId: string, rating: number, comment: string) => {
+    try {
+      await submitReview(bookingId, rating, comment);
+      setReviewedBookings((prev) => new Set(prev).add(bookingId));
+      setReviewModal(null);
+      toast.success('Review submitted! Thanks for your feedback.');
+      void tripsQuery.refetch();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to submit review';
+      toast.error(message);
+    }
+  };
 
   useEffect(() => {
     if (tripsQuery.isLoading) return;
@@ -653,6 +695,8 @@ export function RenteeTrips() {
                                 trip={trip}
                                 primaryLabel="Trip Details"
                                 statusOverride={trip.booking.status === 'approved' ? 'completed' : trip.booking.status}
+                                onReview={trip.booking.status === 'completed' ? () => setReviewModal(trip) : undefined}
+                                isReviewed={reviewedBookings.has(trip.booking.id)}
                               />
                             ))}
                           </div>
@@ -740,6 +784,8 @@ export function RenteeTrips() {
                         trip={trip}
                         primaryLabel="Trip Details"
                         statusOverride={trip.booking.status === 'approved' ? 'completed' : trip.booking.status}
+                        onReview={trip.booking.status === 'completed' ? () => setReviewModal(trip) : undefined}
+                        isReviewed={reviewedBookings.has(trip.booking.id)}
                       />
                     ))}
                   </div>
@@ -765,6 +811,124 @@ export function RenteeTrips() {
             </div>
           </div>
         </section>
+      </div>
+
+      {reviewModal && (
+        <ReviewModal
+          trip={reviewModal}
+          onClose={() => setReviewModal(null)}
+          onSubmit={(rating, comment) => handleReviewSubmit(reviewModal.booking.id, rating, comment)}
+        />
+      )}
+    </div>
+  );
+}
+
+function ReviewModal({
+  trip,
+  onClose,
+  onSubmit,
+}: {
+  trip: TripRecord;
+  onClose: () => void;
+  onSubmit: (rating: number, comment: string) => void;
+}) {
+  const [rating, setRating] = useState(0);
+  const [hoveredStar, setHoveredStar] = useState(0);
+  const [comment, setComment] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const handleSubmit = async () => {
+    if (rating === 0) {
+      toast.error('Please select a star rating.');
+      return;
+    }
+    setIsSubmitting(true);
+    onSubmit(rating, comment);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center px-4" onClick={onClose}>
+      <div className="absolute inset-0 bg-[#121417]/50 backdrop-blur-sm" />
+      <div
+        className="relative w-full max-w-md rounded-[2rem] border border-[#2C2F33]/12 bg-white p-6 shadow-[0_32px_72px_rgba(18,20,23,0.22)] sm:p-8"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={onClose}
+          className="absolute right-5 top-5 rounded-full p-1 text-[#2C2F33]/50 transition hover:text-[#121417]"
+        >
+          <X className="size-5" />
+        </button>
+
+        <h3 className="text-xl font-semibold text-[#121417]">Leave a Review</h3>
+        <p className="mt-1 text-sm text-[#2C2F33]/60">{trip.title}</p>
+        <p className="text-xs text-[#2C2F33]/40">
+          {formatDateRange(trip.booking.startDate, trip.booking.endDate)}
+        </p>
+
+        <div className="mt-6">
+          <p className="mb-2 text-sm font-medium text-[#2C2F33]">How was your experience?</p>
+          <div className="flex gap-1.5">
+            {[1, 2, 3, 4, 5].map((star) => (
+              <button
+                key={star}
+                type="button"
+                onMouseEnter={() => setHoveredStar(star)}
+                onMouseLeave={() => setHoveredStar(0)}
+                onClick={() => setRating(star)}
+                className="rounded-lg p-1 transition hover:scale-110"
+              >
+                <Star
+                  className={`size-8 transition ${
+                    star <= (hoveredStar || rating)
+                      ? 'fill-[#D85C2F] text-[#D85C2F]'
+                      : 'fill-[#2C2F33]/10 text-[#2C2F33]/20'
+                  }`}
+                />
+              </button>
+            ))}
+          </div>
+          {rating > 0 && (
+            <p className="mt-1 text-xs text-[#2C2F33]/50">
+              {rating === 1 ? 'Poor' : rating === 2 ? 'Fair' : rating === 3 ? 'Good' : rating === 4 ? 'Great' : 'Excellent'}
+            </p>
+          )}
+        </div>
+
+        <div className="mt-5">
+          <label htmlFor="review-comment" className="mb-1.5 block text-sm font-medium text-[#2C2F33]">
+            Comment (optional)
+          </label>
+          <textarea
+            id="review-comment"
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+            placeholder="Share details about your rental experience..."
+            maxLength={1000}
+            rows={4}
+            className="w-full resize-none rounded-xl border border-[#2C2F33]/16 bg-[#FFF7EF]/50 px-4 py-3 text-sm text-[#121417] placeholder:text-[#2C2F33]/36 focus:border-[#D85C2F]/50 focus:outline-none focus:ring-2 focus:ring-[#D85C2F]/20"
+          />
+        </div>
+
+        <div className="mt-6 flex gap-3">
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex-1 rounded-full border border-[#2C2F33]/16 bg-white py-3 text-sm font-semibold text-[#121417] transition hover:border-[#121417] hover:bg-[#121417] hover:text-white"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleSubmit}
+            disabled={rating === 0 || isSubmitting}
+            className="flex-1 rounded-full border border-[#D85C2F] bg-[#D85C2F] py-3 text-sm font-semibold text-white transition hover:border-[#121417] hover:bg-[#121417] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {isSubmitting ? 'Submitting...' : 'Submit Review'}
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -829,15 +993,20 @@ function TripCard({
   statusOverride,
   helper,
   onMessageOwner,
+  onReview,
+  isReviewed,
 }: {
   trip: TripRecord;
   primaryLabel: string;
   statusOverride?: BookingStatus;
   helper?: string;
   onMessageOwner?: () => void;
+  onReview?: () => void;
+  isReviewed?: boolean;
 }) {
   const badgeStatus = statusOverride || trip.booking.status;
   const tripHref = buildTripHref(trip);
+  const showReview = onReview && (badgeStatus === 'completed') && !isReviewed;
 
   return (
     <article className="trip-card-reveal overflow-hidden rounded-[2rem] border border-[#2C2F33]/12 bg-white shadow-[0_18px_46px_rgba(18,20,23,0.1)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_26px_56px_rgba(18,20,23,0.16)]">
@@ -851,6 +1020,12 @@ function TripCard({
         >
           {statusLabel(badgeStatus)}
         </span>
+        {isReviewed && (
+          <span className="absolute bottom-4 right-4 inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+            <Star className="size-3 fill-emerald-500 text-emerald-500" />
+            Reviewed
+          </span>
+        )}
       </div>
 
       <div className="space-y-4 px-5 py-5">
@@ -876,7 +1051,16 @@ function TripCard({
             {primaryLabel}
           </Link>
 
-          {onMessageOwner ? (
+          {showReview ? (
+            <button
+              type="button"
+              onClick={onReview}
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-[#D85C2F]/30 bg-[#FFF7EF] px-4 text-sm font-semibold text-[#D85C2F] transition duration-300 hover:-translate-y-0.5 hover:border-[#D85C2F] hover:bg-[#D85C2F] hover:text-white active:scale-[0.99]"
+            >
+              <Star className="size-4" />
+              Leave Review
+            </button>
+          ) : onMessageOwner ? (
             <button
               type="button"
               onClick={onMessageOwner}

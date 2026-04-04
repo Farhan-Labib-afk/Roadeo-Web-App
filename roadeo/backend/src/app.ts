@@ -12,6 +12,7 @@ import carsRouter from './routes/cars.js';
 import inventoryRouter from './routes/inventory.js';
 import bookingsRouter from './routes/bookings.js';
 import messagesRouter from './routes/messages.js';
+import reviewsRouter from './routes/reviews.js';
 
 const app = express();
 
@@ -44,6 +45,7 @@ app.use('/api', carsRouter);
 app.use('/api', inventoryRouter);
 app.use('/api', bookingsRouter);
 app.use('/api', messagesRouter);
+app.use('/api', reviewsRouter);
 
 // Global error handler — must be registered last
 app.use(errorHandler);

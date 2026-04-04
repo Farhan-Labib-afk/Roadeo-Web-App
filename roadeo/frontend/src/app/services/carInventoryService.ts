@@ -1,4 +1,4 @@
-import type { Car, CargoPreset } from '../types';
+import type { Car, CargoPreset, Review } from '../types';
 import {
   deriveCargoPresetsForCar,
   evaluateCargoFit,
@@ -76,6 +76,9 @@ export type InventoryDetail = {
   traits: InventoryTraits;
   cargoPresets: CargoPreset[];
   bookedDateRanges: InventoryBookedDateRange[];
+  reviews?: Review[];
+  carRatingAvg?: number;
+  carRatingCount?: number;
 };
 
 export type InventoryResult = {
@@ -430,8 +433,8 @@ export function deriveInventoryTraits(car: Car): InventoryTraits {
       : driverOption === 'with'
         ? 'With driver only'
         : 'Without driver only';
-  const rating = Number((4.6 + (seed % 4) * 0.1).toFixed(1));
-  const reviewCount = 28 + (seed % 170);
+  const rating = 0;
+  const reviewCount = 0;
   const carType = inferCarType(car);
   const zoneBadge =
     maxTravelZone === 'canada' ? 'Canada allowed' : maxTravelZone === 'province' ? 'Within province' : 'Within city';

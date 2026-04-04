@@ -74,6 +74,19 @@ export interface Message {
   createdAt: string;
 }
 
+export interface Review {
+  id: string;
+  bookingId: string;
+  reviewerId: string;
+  reviewerName: string;
+  reviewedUserId: string;
+  carId: string;
+  rating: number;
+  comment: string;
+  createdAt: string;
+  carTitle?: string;
+}
+
 export interface Conversation {
   id: string;
   participants: {

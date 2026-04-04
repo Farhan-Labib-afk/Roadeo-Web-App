@@ -73,14 +73,14 @@ describe('inventory.service', () => {
       expect(traits.reviewCount).toBe(42);
     });
 
-    it('falls back to hash-based ratings when owner data is null', () => {
+    it('falls back to zero rating when owner data is null', () => {
       const traits = deriveInventoryTraits(baseCar, {
         ratingAvg: null,
         ratingCount: null,
       });
 
-      expect(traits.rating).toBeGreaterThanOrEqual(4.6);
-      expect(traits.rating).toBeLessThanOrEqual(4.9);
+      expect(traits.rating).toBe(0);
+      expect(traits.reviewCount).toBe(0);
     });
 
     it('derives correct driver availability from driverOption', () => {
