@@ -11,6 +11,7 @@ import {
   Trash2,
   Upload,
   UserCircle2,
+  Wand2,
 } from 'lucide-react';
 import {
   DropdownMenu,
@@ -36,6 +37,8 @@ import {
 } from '../services/messagingService';
 import {
   createOwnerListing,
+  estimateCargoFromVehicle,
+  estimateFeaturesFromVehicle,
   fetchOwnerListingDetail,
   updateOwnerListing,
 } from '../services/listingService';
@@ -154,6 +157,8 @@ export function NewListing() {
   const [isProcessingImages, setIsProcessingImages] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isDragActive, setIsDragActive] = useState(false);
+  const [isEstimating, setIsEstimating] = useState(false);
+  const [isEstimatingFeatures, setIsEstimatingFeatures] = useState(false);
 
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [ownerConversations, setOwnerConversations] = useState<Conversation[]>([]);
@@ -1050,6 +1055,40 @@ export function NewListing() {
                       </button>
                     );
                   })}
+
+                  <button
+                    type="button"
+                    disabled={!formData.make.trim() || !formData.model.trim() || isEstimating}
+                    onClick={async () => {
+                      setIsEstimating(true);
+                      try {
+                        const result = await estimateCargoFromVehicle({
+                          make: formData.make.trim(),
+                          model: formData.model.trim(),
+                          year: formData.year,
+                          seats: formData.seats,
+                        });
+                        applyCargoPreset(result);
+                        if (result.source === 'fallback') {
+                          toast.warning(`Used generic estimates for ${result.vehicleLabel} (AI unavailable: ${result.fallbackReason})`);
+                        } else {
+                          toast.success(`AI-estimated for ${result.vehicleLabel} — adjust if needed`);
+                        }
+                      } catch {
+                        toast.error('Could not estimate cargo dimensions. Please enter them manually.');
+                      } finally {
+                        setIsEstimating(false);
+                      }
+                    }}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-dashed border-[#2C2F33]/20 bg-white px-4 text-xs font-semibold text-[#2C2F33]/72 transition duration-300 hover:border-[#D85C2F]/40 hover:bg-[#FFF7EF] hover:text-[#D85C2F] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-[#2C2F33]/20 disabled:hover:bg-white disabled:hover:text-[#2C2F33]/72"
+                  >
+                    {isEstimating ? (
+                      <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Wand2 className="h-3.5 w-3.5" />
+                    )}
+                    {isEstimating ? 'Estimating...' : 'Estimate from vehicle'}
+                  </button>
                 </div>
 
                 <div className="mt-4 grid gap-4 md:grid-cols-4">
@@ -1147,7 +1186,42 @@ export function NewListing() {
               </div>
 
               <div className="rounded-[2rem] border border-[#2C2F33]/12 bg-white/86 p-5 shadow-[0_20px_48px_rgba(18,20,23,0.1)] sm:p-6">
-                <h2 className="text-2xl font-semibold">Features</h2>
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="text-2xl font-semibold">Features</h2>
+                  <button
+                    type="button"
+                    disabled={!formData.make.trim() || !formData.model.trim() || isEstimatingFeatures}
+                    onClick={async () => {
+                      setIsEstimatingFeatures(true);
+                      try {
+                        const result = await estimateFeaturesFromVehicle({
+                          make: formData.make.trim(),
+                          model: formData.model.trim(),
+                          year: formData.year,
+                          seats: formData.seats,
+                        });
+                        setFormData((prev) => ({ ...prev, features: result.features }));
+                        if (result.source === 'fallback') {
+                          toast.warning(`Used generic features for ${result.vehicleLabel} (AI unavailable: ${result.fallbackReason})`);
+                        } else {
+                          toast.success(`AI-estimated features for ${result.vehicleLabel} — adjust as needed`);
+                        }
+                      } catch {
+                        toast.error('Could not estimate features. Please select them manually.');
+                      } finally {
+                        setIsEstimatingFeatures(false);
+                      }
+                    }}
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-dashed border-[#2C2F33]/20 bg-white px-3.5 text-xs font-semibold text-[#2C2F33]/72 transition duration-300 hover:border-[#D85C2F]/40 hover:bg-[#FFF7EF] hover:text-[#D85C2F] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-[#2C2F33]/20 disabled:hover:bg-white disabled:hover:text-[#2C2F33]/72"
+                  >
+                    {isEstimatingFeatures ? (
+                      <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Wand2 className="h-3.5 w-3.5" />
+                    )}
+                    {isEstimatingFeatures ? 'Estimating...' : 'Estimate from vehicle'}
+                  </button>
+                </div>
                 <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {FEATURE_OPTIONS.map((feature) => (
                     <label key={feature} className="flex min-h-11 items-center gap-2 rounded-xl border border-[#2C2F33]/12 bg-[#FFF7EF] px-3 py-2 text-sm text-[#121417]">
