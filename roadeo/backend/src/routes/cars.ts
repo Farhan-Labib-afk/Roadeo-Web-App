@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { validate, validateParams, validateQuery } from '../middleware/validate.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { getOwnerCars, getOwnerCarById, createCar, updateCar, deleteCar } from '../services/car.service.js';
+import { estimateCargoDimensions, estimateFeatures } from '../services/cargoEstimate.service.js';
 
 const router = Router();
 
@@ -63,6 +64,43 @@ const updateCarSchema = z.object({
   features: z.array(z.string()).optional(),
 }).refine((data) => Object.keys(data).length > 0, {
   message: 'At least one field must be provided to update',
+});
+
+const estimateCargoSchema = z.object({
+  make: z.string().min(1).max(50),
+  model: z.string().min(1).max(50),
+  year: z.number().int().min(1990).max(2030),
+  seats: z.number().int().min(1).max(12),
+}).strip();
+
+/**
+ * POST /api/cars/estimate-cargo
+ *
+ * Uses AI to estimate trunk/cargo dimensions for a given vehicle.
+ * Returns realistic specs based on the make, model, year, and seat count.
+ */
+router.post('/cars/estimate-cargo', authenticate, validate(estimateCargoSchema), async (req, res, next) => {
+  try {
+    const result = await estimateCargoDimensions(req.body);
+    res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/cars/estimate-features
+ *
+ * Uses AI to estimate which standard features a vehicle typically includes.
+ * Returns an array of feature names from the known feature set.
+ */
+router.post('/cars/estimate-features', authenticate, validate(estimateCargoSchema), async (req, res, next) => {
+  try {
+    const result = await estimateFeatures(req.body);
+    res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
 });
 
 /**

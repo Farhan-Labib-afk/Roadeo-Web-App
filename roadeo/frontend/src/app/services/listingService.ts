@@ -260,3 +260,42 @@ export async function deleteOwnerListing(carId: string): Promise<void> {
     method: "DELETE",
   });
 }
+
+export type CargoEstimate = {
+  cargoVolumeL: number;
+  trunkDepthCm: number;
+  trunkWidthCm: number;
+  trunkHeightCm: number;
+  seatsFoldFlat: boolean;
+  source: 'ai' | 'fallback';
+  fallbackReason?: string;
+  vehicleLabel: string;
+};
+
+export type FeaturesEstimate = {
+  features: string[];
+  source: 'ai' | 'fallback';
+  fallbackReason?: string;
+  vehicleLabel: string;
+};
+
+type VehicleEstimateInput = {
+  make: string;
+  model: string;
+  year: number;
+  seats: number;
+};
+
+export async function estimateCargoFromVehicle(input: VehicleEstimateInput): Promise<CargoEstimate> {
+  return requestJson<CargoEstimate>("/api/cars/estimate-cargo", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function estimateFeaturesFromVehicle(input: VehicleEstimateInput): Promise<FeaturesEstimate> {
+  return requestJson<FeaturesEstimate>("/api/cars/estimate-features", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
