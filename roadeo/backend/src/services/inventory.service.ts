@@ -11,6 +11,7 @@ import {
   type CargoPreset,
 } from './cargoFit.service.js';
 import { mapCarRecordToApiCar } from './car.mapper.js';
+import { getCarReviews } from './review.service.js';
 
 export type CarType = 'sedan' | 'suv' | 'luxury';
 type TravelZone = 'city' | 'province' | 'canada';
@@ -147,8 +148,8 @@ export function deriveInventoryTraits(car: {
 
   const rating = ownerData?.ratingAvg !== null && ownerData?.ratingAvg !== undefined
     ? Number(Number(ownerData.ratingAvg).toFixed(1))
-    : Number((4.6 + (seed % 4) * 0.1).toFixed(1));
-  const reviewCount = ownerData?.ratingCount ?? 28 + (seed % 170);
+    : 0;
+  const reviewCount = ownerData?.ratingCount ?? 0;
   const carType = inferCarType(car);
   const zoneBadge =
     maxTravelZone === 'canada'
@@ -405,16 +406,19 @@ export async function getInventoryDetail(carId: string) {
   }
 
   const { car, ownerName, ownerLocation, ownerRatingAvg, ownerRatingCount, ownerCreatedAt } = result[0];
-  const bookedDateRanges = await db.select({
-    startDate: bookings.startDate,
-    endDate: bookings.endDate,
-  })
-    .from(bookings)
-    .where(and(
-      eq(bookings.carId, carId),
-      eq(bookings.status, 'approved'),
-    ))
-    .orderBy(sql`${bookings.startDate} ASC`);
+  const [bookedDateRanges, carReviewData] = await Promise.all([
+    db.select({
+      startDate: bookings.startDate,
+      endDate: bookings.endDate,
+    })
+      .from(bookings)
+      .where(and(
+        eq(bookings.carId, carId),
+        eq(bookings.status, 'approved'),
+      ))
+      .orderBy(sql`${bookings.startDate} ASC`),
+    getCarReviews(carId),
+  ]);
 
   const { traits, cargoPresets } = enrichInventoryItem(car, {
     ratingAvg: ownerRatingAvg,
@@ -437,5 +441,8 @@ export async function getInventoryDetail(carId: string) {
       startDate: range.startDate.toISOString(),
       endDate: range.endDate.toISOString(),
     })),
+    reviews: carReviewData.reviews,
+    carRatingAvg: carReviewData.ratingAvg,
+    carRatingCount: carReviewData.ratingCount,
   };
 }

@@ -119,7 +119,23 @@ CREATE TABLE IF NOT EXISTS bookings (
   CONSTRAINT chk_bookings_price CHECK (total_price >= 0)
 );
 
--- 6. Conversations
+-- 6. Reviews
+CREATE TABLE IF NOT EXISTS reviews (
+  id TEXT PRIMARY KEY,
+  booking_id TEXT NOT NULL REFERENCES bookings(id),
+  reviewer_id TEXT NOT NULL REFERENCES users(id),
+  reviewed_user_id TEXT NOT NULL REFERENCES users(id),
+  car_id TEXT NOT NULL REFERENCES cars(id),
+  rating INT NOT NULL,
+  comment TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+  CONSTRAINT chk_reviews_rating CHECK (rating >= 1 AND rating <= 5),
+  CONSTRAINT chk_reviews_not_self CHECK (reviewer_id <> reviewed_user_id),
+  CONSTRAINT uq_reviews_booking_reviewer UNIQUE (booking_id, reviewer_id)
+);
+
+-- 8. Conversations
 CREATE TABLE IF NOT EXISTS conversations (
   id TEXT PRIMARY KEY,
   car_id TEXT REFERENCES cars(id),
@@ -131,7 +147,7 @@ CREATE TABLE IF NOT EXISTS conversations (
   CONSTRAINT uq_convo_participants UNIQUE (car_id, renter_id, rentee_id)
 );
 
--- 7. Messages
+-- 9. Messages
 CREATE TABLE IF NOT EXISTS messages (
   id TEXT PRIMARY KEY,
   conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
@@ -156,6 +172,9 @@ CREATE INDEX IF NOT EXISTS idx_cars_price ON cars(available, price_per_day);
 CREATE INDEX IF NOT EXISTS idx_bookings_owner ON bookings(owner_id, status, start_date);
 CREATE INDEX IF NOT EXISTS idx_bookings_rentee ON bookings(rentee_id, status, start_date);
 CREATE INDEX IF NOT EXISTS idx_bookings_car ON bookings(car_id);
+CREATE INDEX IF NOT EXISTS idx_reviews_car ON reviews(car_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_reviews_reviewed_user ON reviews(reviewed_user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_reviews_reviewer ON reviews(reviewer_id);
 CREATE INDEX IF NOT EXISTS idx_msgs_convo ON messages(conversation_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_msgs_unread ON messages(receiver_id, read, created_at);
 CREATE INDEX IF NOT EXISTS idx_convos_renter ON conversations(renter_id, updated_at DESC);

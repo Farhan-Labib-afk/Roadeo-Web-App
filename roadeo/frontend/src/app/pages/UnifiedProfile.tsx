@@ -15,6 +15,7 @@ import {
   Save,
   Shield,
   ShieldCheck,
+  Star,
   User as UserIcon,
   UserCircle2,
   X,
@@ -44,6 +45,7 @@ import {
   patchMePreferences,
   fetchOwnerStatus,
 } from '../services/profileService';
+import { fetchUserReviews } from '../services/reviewService';
 import type {
   UnifiedPreferences,
   UpdateProfilePayload,
@@ -196,9 +198,16 @@ export function UnifiedProfile() {
     enabled: !!user,
   });
 
+  const myReviewsQuery = useQuery({
+    queryKey: ['my_reviews', user?.id],
+    queryFn: () => fetchUserReviews(user!.id),
+    enabled: !!user,
+  });
+
   const profile = profileQuery.data;
   const prefs = prefsQuery.data;
   const ownerStatus = ownerStatusQuery.data;
+  const myReviews = myReviewsQuery.data;
 
   // Mutations
   const profileMutation = useMutation({
@@ -607,6 +616,53 @@ export function UnifiedProfile() {
                   </div>
                 </div>
               )}
+
+              {/* My Reviews Card */}
+              <div className="profile-item rounded-[1.6rem] border border-[#2C2F33]/10 bg-white/70 p-6 shadow-[0_8px_24px_rgba(18,20,23,0.05)] backdrop-blur sm:p-8">
+                <div className="mb-5 flex items-center justify-between">
+                  <h2 className="text-lg font-semibold">My Reviews</h2>
+                  {(myReviews?.ratingCount ?? 0) > 0 && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF7EF] px-3 py-1 text-sm font-medium">
+                      <Star className="size-4 fill-[#D85C2F] text-[#D85C2F]" />
+                      {myReviews!.ratingAvg.toFixed(1)}
+                      <span className="text-[#2C2F33]/50">({myReviews!.ratingCount})</span>
+                    </span>
+                  )}
+                </div>
+
+                {!myReviews || myReviews.reviews.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-[#2C2F33]/14 bg-[#FFF7EF]/40 px-5 py-6 text-center">
+                    <p className="text-sm text-[#2C2F33]/50">No reviews yet. Complete a trip to receive your first review!</p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {myReviews.reviews.slice(0, 5).map((review) => (
+                      <div key={review.id} className="rounded-xl border border-[#2C2F33]/10 bg-[#FFF7EF]/60 p-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-sm font-semibold text-[#121417]">{review.reviewerName}</p>
+                          <div className="flex items-center gap-0.5">
+                            {Array.from({ length: 5 }).map((_, i) => (
+                              <Star
+                                key={i}
+                                className={`size-3 ${i < review.rating ? 'fill-[#D85C2F] text-[#D85C2F]' : 'fill-[#2C2F33]/10 text-[#2C2F33]/10'}`}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                        {review.carTitle && (
+                          <p className="mt-0.5 text-xs text-[#2C2F33]/45">{review.carTitle}</p>
+                        )}
+                        <p className="mt-0.5 text-xs text-[#2C2F33]/40">
+                          {new Date(review.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                        </p>
+                        {review.comment && (
+                          <p className="mt-2 text-sm text-[#2C2F33]/72">{review.comment}</p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
