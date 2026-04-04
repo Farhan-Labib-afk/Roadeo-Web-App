@@ -68,6 +68,22 @@ router.get('/auth/me', authenticate, async (req, res, next) => {
 });
 
 /**
+ * GET /api/auth/session
+ *
+ * Lightweight session check — returns the authenticated user if the
+ * JWT is valid, or 401 if not. Used by the frontend to verify that
+ * the stored token is still good on app load / tab focus.
+ */
+router.get('/auth/session', authenticate, async (req, res, next) => {
+  try {
+    const user = await getCurrentUser(req.user!.userId);
+    res.status(200).json(user);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
  * POST /api/auth/logout
  *
  * Acknowledge a logout request. With stateless JWT there is no
