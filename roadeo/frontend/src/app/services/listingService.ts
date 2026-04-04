@@ -1,7 +1,8 @@
 import type { Car } from "../types";
 import { readAuthToken } from "./authStorage";
 
-const DEFAULT_API_BASE_URL = "http://localhost:4000";
+const DEFAULT_API_BASE_URL =
+  typeof window !== "undefined" ? window.location.origin : "http://localhost:4000";
 
 type ApiErrorEnvelope = {
   error?: {

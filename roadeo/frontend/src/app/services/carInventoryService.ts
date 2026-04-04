@@ -89,7 +89,8 @@ export type InventoryResult = {
   totalAvailable: number;
 };
 
-const DEFAULT_API_BASE_URL = 'http://localhost:4000';
+const DEFAULT_API_BASE_URL =
+  typeof window !== 'undefined' ? window.location.origin : 'http://localhost:4000';
 
 export const FALLBACK_IMAGES = [
   'https://images.unsplash.com/photo-1493238792000-8113da705763?auto=format&fit=crop&w=1200&q=80',

@@ -119,7 +119,7 @@ describe("carInventoryService inventory detail", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, requestInit] = fetchMock.mock.calls[0];
-    expect(String(url)).toBe("http://localhost:4000/api/inventory/car_detail_wrapped");
+    expect(String(url)).toBe(`${window.location.origin}/api/inventory/car_detail_wrapped`);
     expect(requestInit?.method).toBe("GET");
     expect(requestInit?.headers).toMatchObject({
       "Content-Type": "application/json",
