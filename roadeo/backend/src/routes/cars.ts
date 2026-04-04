@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { validate, validateParams } from '../middleware/validate.js';
+import { validate, validateParams, validateQuery } from '../middleware/validate.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
-import { getOwnerCars, getCarById, createCar, updateCar, deleteCar } from '../services/car.service.js';
+import { getOwnerCars, getOwnerCarById, createCar, updateCar, deleteCar } from '../services/car.service.js';
+import { estimateCargoDimensions, estimateFeatures } from '../services/cargoEstimate.service.js';
 
 const router = Router();
 
@@ -10,6 +11,13 @@ const router = Router();
 const carIdParamSchema = z.object({
   id: z.string().min(1, 'Car ID is required'),
 });
+
+const ownerCarsQuerySchema = z.object({
+  status: z.enum(['all', 'available', 'unavailable']).optional(),
+  search: z.string().trim().max(100).optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(50).optional(),
+}).passthrough();
 
 const createCarSchema = z.object({
   make: z.string().min(1, 'Make is required').max(50),
@@ -58,16 +66,58 @@ const updateCarSchema = z.object({
   message: 'At least one field must be provided to update',
 });
 
+const estimateCargoSchema = z.object({
+  make: z.string().min(1).max(50),
+  model: z.string().min(1).max(50),
+  year: z.number().int().min(1990).max(2030),
+  seats: z.number().int().min(1).max(12),
+}).strip();
+
+/**
+ * POST /api/cars/estimate-cargo
+ *
+ * Uses AI to estimate trunk/cargo dimensions for a given vehicle.
+ * Returns realistic specs based on the make, model, year, and seat count.
+ */
+router.post('/cars/estimate-cargo', authenticate, validate(estimateCargoSchema), async (req, res, next) => {
+  try {
+    const result = await estimateCargoDimensions(req.body);
+    res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/cars/estimate-features
+ *
+ * Uses AI to estimate which standard features a vehicle typically includes.
+ * Returns an array of feature names from the known feature set.
+ */
+router.post('/cars/estimate-features', authenticate, validate(estimateCargoSchema), async (req, res, next) => {
+  try {
+    const result = await estimateFeatures(req.body);
+    res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
 /**
  * GET /api/cars
  *
  * Get all cars owned by the authenticated user.
  * Used by the RenterListings page for managing own listings.
  */
-router.get('/cars', authenticate, async (req, res, next) => {
+router.get('/cars', authenticate, requireRole('renter'), validateQuery(ownerCarsQuerySchema), async (req, res, next) => {
   try {
-    const carList = await getOwnerCars(req.user!.userId);
-    res.status(200).json({ cars: carList });
+    const carList = await getOwnerCars(req.user!.userId, {
+      status: req.query.status as 'all' | 'available' | 'unavailable' | undefined,
+      search: req.query.search as string | undefined,
+      page: req.query.page as number | undefined,
+      limit: req.query.limit as number | undefined,
+    });
+    res.status(200).json(carList);
   } catch (err) {
     next(err);
   }
@@ -76,11 +126,12 @@ router.get('/cars', authenticate, async (req, res, next) => {
 /**
  * GET /api/cars/:id
  *
- * Get a single car listing with full details and owner info.
+ * Get a single car listing. Owner-scoped — only the listing owner can
+ * access this route. Public consumers should use /api/inventory/:id.
  */
-router.get('/cars/:id', authenticate, validateParams(carIdParamSchema), async (req, res, next) => {
+router.get('/cars/:id', authenticate, requireRole('renter'), validateParams(carIdParamSchema), async (req, res, next) => {
   try {
-    const car = await getCarById(req.params.id as string);
+    const car = await getOwnerCarById(req.params.id as string, req.user!.userId);
     res.status(200).json(car);
   } catch (err) {
     next(err);
@@ -92,9 +143,9 @@ router.get('/cars/:id', authenticate, validateParams(carIdParamSchema), async (r
  *
  * Create a new car listing. Only users with the 'renter' role can list cars.
  */
-router.post('/cars', authenticate, requireRole('renter', 'admin'), validate(createCarSchema), async (req, res, next) => {
+router.post('/cars', authenticate, requireRole('renter'), validate(createCarSchema), async (req, res, next) => {
   try {
-    const car = await createCar(req.user!.userId, req.body.ownerName || 'Owner', req.body);
+    const car = await createCar(req.user!.userId, req.body);
     res.status(201).json(car);
   } catch (err) {
     next(err);
@@ -106,7 +157,7 @@ router.post('/cars', authenticate, requireRole('renter', 'admin'), validate(crea
  *
  * Update an existing car listing. Only the owner can update their listing.
  */
-router.patch('/cars/:id', authenticate, requireRole('renter', 'admin'), validateParams(carIdParamSchema), validate(updateCarSchema), async (req, res, next) => {
+router.patch('/cars/:id', authenticate, requireRole('renter'), validateParams(carIdParamSchema), validate(updateCarSchema), async (req, res, next) => {
   try {
     const car = await updateCar(req.params.id as string, req.user!.userId, req.body);
     res.status(200).json(car);
@@ -120,7 +171,7 @@ router.patch('/cars/:id', authenticate, requireRole('renter', 'admin'), validate
  *
  * Delete a car listing. Only the owner can delete their listing.
  */
-router.delete('/cars/:id', authenticate, requireRole('renter', 'admin'), validateParams(carIdParamSchema), async (req, res, next) => {
+router.delete('/cars/:id', authenticate, requireRole('renter'), validateParams(carIdParamSchema), async (req, res, next) => {
   try {
     await deleteCar(req.params.id as string, req.user!.userId);
     res.status(200).json({ message: 'Listing deleted successfully' });

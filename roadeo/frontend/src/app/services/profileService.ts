@@ -1,5 +1,5 @@
-import type { Car, User } from "../types";
-import { getCars, STORAGE_KEYS } from "../utils/mockData";
+import type { User } from "../types";
+import { readAuthToken } from "./authStorage";
 
 export type UnifiedProfileMode = "rentee" | "owner";
 export type RenteeDriverPreference = "with" | "without";
@@ -47,229 +47,324 @@ export type OwnerStatus = {
 
 export type UpdateProfilePayload = Pick<UnifiedProfile, "name" | "email" | "phone" | "location">;
 
-const PROFILE_META_KEY = "roadeo_profile_meta";
-const PROFILE_PREFS_KEY = "roadeo_profile_preferences";
+const DEFAULT_API_BASE_URL = "http://localhost:4000";
 
-function wait(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    window.setTimeout(resolve, ms);
-  });
+type ApiErrorEnvelope = {
+  error?: {
+    code?: string;
+    message?: string;
+    details?: unknown;
+  };
+};
+
+type CurrentUserPayload = {
+  id?: unknown;
+  name?: unknown;
+  email?: unknown;
+  phone?: unknown;
+  role?: unknown;
+  createdAt?: unknown;
+  location?: unknown;
+  verification?: {
+    emailVerified?: unknown;
+    phoneVerified?: unknown;
+    idVerified?: unknown;
+  } | null;
+  profile?: {
+    location?: unknown;
+    emailVerified?: unknown;
+    phoneVerified?: unknown;
+    idVerified?: unknown;
+  } | null;
+};
+
+type PreferencesPayload = {
+  activeMode?: unknown;
+  notificationsEnabled?: unknown;
+  rentee?: {
+    defaultDriverMode?: unknown;
+    preferredTravelZone?: unknown;
+    typicalDailyDistanceBand?: unknown;
+  } | null;
+  owner?: {
+    ownerEnabled?: unknown;
+    defaultTravelZoneAllowed?: unknown;
+    defaultDailyKmIncluded?: unknown;
+    extraKmFeeDefault?: unknown;
+    withDriverOffering?: unknown;
+    defaultDriverRate?: unknown;
+  } | null;
+  renteeDefaultDriverMode?: unknown;
+  renteePreferredTravelZone?: unknown;
+  renteeTypicalDailyDistanceBand?: unknown;
+  ownerEnabled?: unknown;
+  ownerDefaultTravelZoneAllowed?: unknown;
+  ownerDefaultDailyKmIncluded?: unknown;
+  ownerExtraKmFeeDefault?: unknown;
+  ownerWithDriverOffering?: unknown;
+  ownerDefaultDriverRate?: unknown;
+};
+
+type OwnerStatusPayload = {
+  ownerEnabled?: unknown;
+  listingCount?: unknown;
+};
+
+export class ProfileServiceError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly details?: unknown;
+
+  constructor(message: string, status: number, code: string, details?: unknown) {
+    super(message);
+    this.name = "ProfileServiceError";
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
 }
 
-function readUsers(): User[] {
-  const raw = localStorage.getItem(STORAGE_KEYS.users);
-  return raw ? (JSON.parse(raw) as User[]) : [];
+function getApiBaseUrl(): string {
+  const envUrl = import.meta.env.VITE_API_URL as string | undefined;
+  return (envUrl && envUrl.trim() ? envUrl : DEFAULT_API_BASE_URL).replace(/\/$/, "");
 }
 
-function writeUsers(users: User[]): void {
-  localStorage.setItem(STORAGE_KEYS.users, JSON.stringify(users));
+function buildUrl(path: string): string {
+  return new URL(path, getApiBaseUrl()).toString();
 }
 
-function readProfileMeta(): Record<string, Pick<UnifiedProfile, "location" | "verification">> {
-  const raw = localStorage.getItem(PROFILE_META_KEY);
-  return raw
-    ? (JSON.parse(raw) as Record<string, Pick<UnifiedProfile, "location" | "verification">>)
-    : {};
+function readString(value: unknown, field: string): string {
+  if (typeof value === "string") return value;
+  throw new Error(`Invalid profile payload: expected string for ${field}`);
 }
 
-function writeProfileMeta(meta: Record<string, Pick<UnifiedProfile, "location" | "verification">>): void {
-  localStorage.setItem(PROFILE_META_KEY, JSON.stringify(meta));
+function readOptionalString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value : undefined;
 }
 
-function readProfilePreferences(): Record<string, UnifiedPreferences> {
-  const raw = localStorage.getItem(PROFILE_PREFS_KEY);
-  return raw ? (JSON.parse(raw) as Record<string, UnifiedPreferences>) : {};
+function readBoolean(value: unknown, fallback = false): boolean {
+  return typeof value === "boolean" ? value : fallback;
 }
 
-function writeProfilePreferences(preferences: Record<string, UnifiedPreferences>): void {
-  localStorage.setItem(PROFILE_PREFS_KEY, JSON.stringify(preferences));
+function readNumber(value: unknown, fallback = 0): number {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim()) {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+
+  return fallback;
 }
 
-function inferLocation(user?: User): string {
-  if (!user) return "Calgary, AB";
-  if (user.role === "renter") return "Calgary, AB";
-  return "Alberta, Canada";
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
 }
 
-function defaultProfileMeta(user?: User): Pick<UnifiedProfile, "location" | "verification"> {
+function parseResponse(text: string): unknown {
+  if (!text) return null;
+
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
+}
+
+function normalizeApiError(status: number, payload: unknown): ProfileServiceError {
+  const record = asRecord(payload) as ApiErrorEnvelope | null;
+  const code = record?.error?.code ?? "REQUEST_FAILED";
+  const message = record?.error?.message ?? `Request failed with status ${status}`;
+  return new ProfileServiceError(message, status, code, record?.error?.details);
+}
+
+function buildHeaders(): HeadersInit {
+  const token = readAuthToken();
   return {
-    location: inferLocation(user),
+    "Content-Type": "application/json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
+
+async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(buildUrl(path), {
+    ...init,
+    headers: {
+      ...buildHeaders(),
+      ...(init.headers ?? {}),
+    },
+  });
+
+  const payload = parseResponse(await response.text());
+  if (!response.ok) {
+    throw normalizeApiError(response.status, payload);
+  }
+
+  return payload as T;
+}
+
+function normalizeUnifiedProfile(value: unknown): UnifiedProfile {
+  const record = asRecord(value) as CurrentUserPayload | null;
+  if (!record) {
+    throw new Error("Invalid profile payload: expected object");
+  }
+
+  return {
+    id: readString(record.id, "profile.id"),
+    name: readString(record.name, "profile.name"),
+    email: readString(record.email, "profile.email"),
+    phone: readOptionalString(record.phone),
+    role: readString(record.role, "profile.role") as User["role"],
+    createdAt: readOptionalString(record.createdAt) ?? new Date(0).toISOString(),
+    location: readOptionalString(record.location) ?? readOptionalString(record.profile?.location) ?? "Calgary, AB",
     verification: {
-      emailVerified: true,
-      phoneVerified: Boolean(user?.phone),
-      idVerified: false,
+      emailVerified: readBoolean(record.verification?.emailVerified, readBoolean(record.profile?.emailVerified, true)),
+      phoneVerified: readBoolean(record.verification?.phoneVerified, readBoolean(record.profile?.phoneVerified)),
+      idVerified: readBoolean(record.verification?.idVerified, readBoolean(record.profile?.idVerified)),
     },
   };
 }
 
-function defaultPreferences(): UnifiedPreferences {
+function normalizePreferences(value: unknown): UnifiedPreferences {
+  const record = asRecord(value) as PreferencesPayload | null;
+  if (!record) {
+    throw new Error("Invalid preferences payload: expected object");
+  }
+
   return {
-    activeMode: "rentee",
-    notificationsEnabled: true,
+    activeMode: readString(record.activeMode, "preferences.activeMode") as UnifiedProfileMode,
+    notificationsEnabled: readBoolean(record.notificationsEnabled, true),
     rentee: {
-      defaultDriverMode: "without",
-      preferredTravelZone: "province",
-      typicalDailyDistanceBand: "100_250",
+      defaultDriverMode: readString(
+        record.rentee?.defaultDriverMode ?? record.renteeDefaultDriverMode,
+        "preferences.renteeDefaultDriverMode",
+      ) as RenteeDriverPreference,
+      preferredTravelZone: readString(
+        record.rentee?.preferredTravelZone ?? record.renteePreferredTravelZone,
+        "preferences.renteePreferredTravelZone",
+      ) as RenteeTravelZonePreference,
+      typicalDailyDistanceBand: readString(
+        record.rentee?.typicalDailyDistanceBand ?? record.renteeTypicalDailyDistanceBand,
+        "preferences.renteeTypicalDailyDistanceBand",
+      ) as RenteeDistanceBand,
     },
     owner: {
-      ownerEnabled: false,
-      defaultTravelZoneAllowed: "province",
-      defaultDailyKmIncluded: 200,
-      extraKmFeeDefault: "",
-      withDriverOffering: false,
-      defaultDriverRate: "",
+      ownerEnabled: readBoolean(record.owner?.ownerEnabled, readBoolean(record.ownerEnabled)),
+      defaultTravelZoneAllowed: readString(
+        record.owner?.defaultTravelZoneAllowed ?? record.ownerDefaultTravelZoneAllowed,
+        "preferences.ownerDefaultTravelZoneAllowed",
+      ) as OwnerTravelZoneDefault,
+      defaultDailyKmIncluded: readNumber(record.owner?.defaultDailyKmIncluded ?? record.ownerDefaultDailyKmIncluded, 200),
+      extraKmFeeDefault: readOptionalString(record.owner?.extraKmFeeDefault ?? record.ownerExtraKmFeeDefault) ?? "",
+      withDriverOffering: readBoolean(record.owner?.withDriverOffering, readBoolean(record.ownerWithDriverOffering)),
+      defaultDriverRate: readOptionalString(record.owner?.defaultDriverRate ?? record.ownerDefaultDriverRate) ?? "",
     },
   };
 }
 
-function toUnifiedProfile(user: User, meta: Pick<UnifiedProfile, "location" | "verification">): UnifiedProfile {
+function normalizeOwnerStatus(value: unknown): OwnerStatus {
+  const record = asRecord(value) as OwnerStatusPayload | null;
+  if (!record) {
+    throw new Error("Invalid owner status payload: expected object");
+  }
+
   return {
-    id: user.id,
-    name: user.name,
-    email: user.email,
-    phone: user.phone,
-    role: user.role,
-    createdAt: user.createdAt,
-    location: meta.location,
-    verification: meta.verification,
+    ownerEnabled: readBoolean(record.ownerEnabled),
+    listingCount: readNumber(record.listingCount),
   };
 }
 
-function getCarsByOwner(ownerId: string): Car[] {
-  return getCars().filter((car) => car.ownerId === ownerId);
+function buildPreferencesPatchPayload(updates: Partial<UnifiedPreferences>): Record<string, unknown> {
+  const payload: Record<string, unknown> = {};
+
+  if (updates.activeMode !== undefined) payload.activeMode = updates.activeMode;
+  if (updates.notificationsEnabled !== undefined) payload.notificationsEnabled = updates.notificationsEnabled;
+  const rentee: Record<string, unknown> = {};
+  if (updates.rentee?.defaultDriverMode !== undefined) {
+    rentee.defaultDriverMode = updates.rentee.defaultDriverMode;
+  }
+  if (updates.rentee?.preferredTravelZone !== undefined) {
+    rentee.preferredTravelZone = updates.rentee.preferredTravelZone;
+  }
+  if (updates.rentee?.typicalDailyDistanceBand !== undefined) {
+    rentee.typicalDailyDistanceBand = updates.rentee.typicalDailyDistanceBand;
+  }
+  if (Object.keys(rentee).length > 0) payload.rentee = rentee;
+
+  const owner: Record<string, unknown> = {};
+  if (updates.owner?.ownerEnabled !== undefined) owner.ownerEnabled = updates.owner.ownerEnabled;
+  if (updates.owner?.defaultTravelZoneAllowed !== undefined) {
+    owner.defaultTravelZoneAllowed = updates.owner.defaultTravelZoneAllowed;
+  }
+  if (updates.owner?.defaultDailyKmIncluded !== undefined) {
+    owner.defaultDailyKmIncluded = updates.owner.defaultDailyKmIncluded;
+  }
+  if (updates.owner?.extraKmFeeDefault !== undefined) {
+    owner.extraKmFeeDefault = updates.owner.extraKmFeeDefault;
+  }
+  if (updates.owner?.withDriverOffering !== undefined) {
+    owner.withDriverOffering = updates.owner.withDriverOffering;
+  }
+  if (updates.owner?.defaultDriverRate !== undefined) {
+    owner.defaultDriverRate = updates.owner.defaultDriverRate;
+  }
+  if (Object.keys(owner).length > 0) payload.owner = owner;
+
+  return payload;
 }
 
-/*
-  DB handoff note:
-  Replace this with GET /api/me
-*/
 export async function fetchMe(userId: string): Promise<UnifiedProfile> {
-  await wait(160);
+  void userId;
+  const payload = await requestJson<unknown>("/api/me", {
+    method: "GET",
+  });
 
-  const users = readUsers();
-  const user = users.find((item) => item.id === userId);
-  if (!user) throw new Error("User profile not found");
-
-  const profileMetaMap = readProfileMeta();
-  const existingMeta = profileMetaMap[user.id] ?? defaultProfileMeta(user);
-
-  if (!profileMetaMap[user.id]) {
-    profileMetaMap[user.id] = existingMeta;
-    writeProfileMeta(profileMetaMap);
-  }
-
-  return toUnifiedProfile(user, existingMeta);
+  return normalizeUnifiedProfile(payload);
 }
 
-/*
-  DB handoff note:
-  Replace this with PATCH /api/me
-*/
 export async function patchMe(userId: string, payload: UpdateProfilePayload): Promise<UnifiedProfile> {
-  await wait(180);
+  void userId;
+  const response = await requestJson<unknown>("/api/me", {
+    method: "PATCH",
+    body: JSON.stringify({
+      name: payload.name.trim(),
+      email: payload.email.trim().toLowerCase(),
+      phone: payload.phone?.trim() || undefined,
+      location: payload.location.trim(),
+    }),
+  });
 
-  const users = readUsers();
-  const userIndex = users.findIndex((item) => item.id === userId);
-  if (userIndex < 0) throw new Error("User profile not found");
-
-  const existing = users[userIndex];
-  const nextUser: User = {
-    ...existing,
-    name: payload.name.trim(),
-    email: payload.email.trim().toLowerCase(),
-    phone: payload.phone?.trim() || undefined,
-  };
-
-  users[userIndex] = nextUser;
-  writeUsers(users);
-
-  const activeRaw = localStorage.getItem(STORAGE_KEYS.user);
-  if (activeRaw) {
-    const activeUser = JSON.parse(activeRaw) as User;
-    if (activeUser.id === userId) {
-      localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(nextUser));
-    }
-  }
-
-  const profileMetaMap = readProfileMeta();
-  const existingMeta = profileMetaMap[userId] ?? defaultProfileMeta(nextUser);
-  const nextMeta = {
-    ...existingMeta,
-    location: payload.location.trim() || existingMeta.location,
-    verification: {
-      ...existingMeta.verification,
-      phoneVerified: Boolean(nextUser.phone),
-      emailVerified: true,
-    },
-  };
-
-  profileMetaMap[userId] = nextMeta;
-  writeProfileMeta(profileMetaMap);
-
-  return toUnifiedProfile(nextUser, nextMeta);
+  return normalizeUnifiedProfile(response);
 }
 
-/*
-  DB handoff note:
-  Replace this with GET /api/me/preferences
-*/
 export async function fetchMePreferences(userId: string): Promise<UnifiedPreferences> {
-  await wait(130);
+  void userId;
+  const payload = await requestJson<unknown>("/api/me/preferences", {
+    method: "GET",
+  });
 
-  const map = readProfilePreferences();
-  const existing = map[userId];
-  if (existing) return existing;
-
-  const defaults = defaultPreferences();
-  map[userId] = defaults;
-  writeProfilePreferences(map);
-  return defaults;
+  return normalizePreferences(payload);
 }
 
-/*
-  DB handoff note:
-  Replace this with PATCH /api/me/preferences
-*/
 export async function patchMePreferences(
-  userId: string,
+  _userId: string,
   updates: Partial<UnifiedPreferences>,
 ): Promise<UnifiedPreferences> {
-  await wait(170);
+  void _userId;
+  const response = await requestJson<unknown>("/api/me/preferences", {
+    method: "PATCH",
+    body: JSON.stringify(buildPreferencesPatchPayload(updates)),
+  });
 
-  const map = readProfilePreferences();
-  const current = map[userId] ?? defaultPreferences();
-
-  const next: UnifiedPreferences = {
-    ...current,
-    ...updates,
-    rentee: {
-      ...current.rentee,
-      ...(updates.rentee ?? {}),
-    },
-    owner: {
-      ...current.owner,
-      ...(updates.owner ?? {}),
-    },
-  };
-
-  map[userId] = next;
-  writeProfilePreferences(map);
-
-  return next;
+  return normalizePreferences(response);
 }
 
-/*
-  DB handoff note:
-  Replace this with GET /api/owner/status
-*/
 export async function fetchOwnerStatus(userId: string): Promise<OwnerStatus> {
-  await wait(120);
+  void userId;
+  const payload = await requestJson<unknown>("/api/me/owner-status", {
+    method: "GET",
+  });
 
-  const listingCount = getCarsByOwner(userId).length;
-  const prefs = await fetchMePreferences(userId);
-
-  return {
-    ownerEnabled: prefs.owner.ownerEnabled || listingCount > 0,
-    listingCount,
-  };
+  return normalizeOwnerStatus(payload);
 }

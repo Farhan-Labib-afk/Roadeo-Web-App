@@ -1,7 +1,7 @@
 import type { Booking, Car, Conversation, Message, UserRole } from "../types";
+import { readAuthToken } from "./authStorage";
 
 const DEFAULT_API_BASE_URL = "http://localhost:4000";
-const AUTH_TOKEN_STORAGE_KEYS = ["roadeo_auth_token", "roadeo_token"] as const;
 
 export type MessagingParticipantContext = {
   currentUserId: string;
@@ -141,18 +141,6 @@ export class MessagingServiceError extends Error {
 function getApiBaseUrl(): string {
   const envUrl = import.meta.env.VITE_API_URL as string | undefined;
   return (envUrl && envUrl.trim() ? envUrl : DEFAULT_API_BASE_URL).replace(/\/$/, "");
-}
-
-function readAuthToken(): string | null {
-  for (const key of AUTH_TOKEN_STORAGE_KEYS) {
-    const fromLocal = localStorage.getItem(key);
-    if (fromLocal) return fromLocal;
-
-    const fromSession = sessionStorage.getItem(key);
-    if (fromSession) return fromSession;
-  }
-
-  return null;
 }
 
 function buildUrl(
@@ -883,6 +871,30 @@ export function buildSendConversationMessagePayloadForConversation(
     receiverName,
     bookingId: extras.bookingId,
     carId: extras.carId ?? conversation.carId,
+  });
+}
+
+export function buildSendConversationMessagePayloadForParticipant(
+  conversationId: string,
+  context: MessagingParticipantContext,
+  otherParticipantId: string,
+  otherParticipantName: string,
+  content: string,
+  extras: {
+    bookingId?: string;
+    carId?: string;
+  } = {},
+): SendConversationMessagePayload {
+  return normalizeSendConversationMessagePayload({
+    conversationId,
+    content,
+    senderRole: context.activeRole,
+    senderId: context.currentUserId,
+    senderName: context.currentUserName?.trim() || "You",
+    receiverId: otherParticipantId,
+    receiverName: otherParticipantName,
+    bookingId: extras.bookingId,
+    carId: extras.carId,
   });
 }
 

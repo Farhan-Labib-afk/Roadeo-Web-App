@@ -12,7 +12,9 @@ import {
   MapPin,
   MessageCircle,
   RefreshCw,
+  Star,
   UserCircle2,
+  X,
 } from 'lucide-react';
 import { gsap } from 'gsap';
 import { useQuery } from '@tanstack/react-query';
@@ -25,18 +27,26 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu';
 import { useAuth } from '../context/authShared';
-import { fetchRenteeBookings, readLegacyStoredRenteeBookings } from '../services/bookingService';
+import { fetchRenteeBookings } from '../services/bookingService';
+import {
+  buildCreateConversationPayloadForBooking,
+  fetchConversations,
+  getOrCreateConversation,
+  MessagingServiceError,
+  type MessagingParticipantContext,
+} from '../services/messagingService';
 import { buildInboxPath } from '../services/messagingNavigation';
-import { getCars, getConversations, getOrCreateConversationId } from '../utils/mockData';
 import { getFallbackImage } from '../services/carInventoryService';
+import { readAuthToken } from '../services/authStorage';
+import { fetchBookingReviewStatus, submitReview } from '../services/reviewService';
 import type { Booking, BookingStatus, Car as CarType } from '../types';
+import { toast } from 'sonner';
 
 const NOISE_TEXTURE = `url("data:image/svg+xml,${encodeURIComponent(
   "<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/></filter><rect width='180' height='180' filter='url(%23n)'/></svg>"
 )}")`;
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
-
 type TripsTab = 'all' | 'pending' | 'upcoming' | 'past';
 
 type TripRecord = {
@@ -51,12 +61,6 @@ const EMPTY_TRIPS: TripRecord[] = [];
 
 function isTripsTab(value: string | null): value is TripsTab {
   return value === 'all' || value === 'pending' || value === 'upcoming' || value === 'past';
-}
-
-function wait(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    window.setTimeout(resolve, ms);
-  });
 }
 
 function toStartOfDay(value: Date): Date {
@@ -145,11 +149,9 @@ function buildTripHref(trip: TripRecord): string {
   return params.toString() ? `/rentee/car/${trip.booking.carId}?${params.toString()}` : `/rentee/car/${trip.booking.carId}`;
 }
 
-function buildTripRecords(bookings: Booking[], fallbackCars: CarType[]): TripRecord[] {
-  const carsById = new Map(fallbackCars.map((car) => [car.id, car]));
-
+function buildTripRecords(bookings: Booking[]): TripRecord[] {
   return bookings.map((booking, index) => {
-    const car = booking.car ?? carsById.get(booking.carId);
+    const car = booking.car;
     const gallery = car?.imageUrls?.length ? car.imageUrls : car?.imageUrl ? [car.imageUrl] : [];
 
     return {
@@ -163,50 +165,73 @@ function buildTripRecords(bookings: Booking[], fallbackCars: CarType[]): TripRec
 }
 
 async function fetchRenteeTrips(renteeId: string): Promise<TripRecord[]> {
-  await wait(260);
-  const fallbackCars = getCars();
-  const fallbackBookings = readLegacyStoredRenteeBookings(renteeId);
-
-  try {
-    const backendBookings = await fetchRenteeBookings();
-    return buildTripRecords(backendBookings, fallbackCars);
-  } catch {
-    // Ticket 9 auth migration is not complete yet, so keep a local fallback
-    // until the rentee-side auth/session flow is fully backend-backed.
-    return buildTripRecords(fallbackBookings, fallbackCars);
-  }
+  if (!renteeId) return [];
+  const backendBookings = await fetchRenteeBookings();
+  return buildTripRecords(backendBookings);
 }
 
 export function RenteeTrips() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { user, logout } = useAuth();
+  const { user, logout, isAuthReady } = useAuth();
+  const participantContext = useMemo<MessagingParticipantContext | null>(() => {
+    if (!user) {
+      return null;
+    }
+
+    return {
+      currentUserId: user.id,
+      currentUserName: user.name,
+      activeRole: 'rentee',
+    };
+  }, [user]);
 
   const [isScrolled, setIsScrolled] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [visiblePastCount, setVisiblePastCount] = useState(6);
+  const [reviewedBookings, setReviewedBookings] = useState<Set<string>>(new Set());
+  const [reviewModal, setReviewModal] = useState<TripRecord | null>(null);
 
   useEffect(() => {
+    if (!isAuthReady) return;
     if (!user) navigate('/login?mode=rent');
-  }, [navigate, user]);
+  }, [isAuthReady, navigate, user]);
 
   useEffect(() => {
-    if (!user) {
+    if (!participantContext) {
       Promise.resolve().then(() => setUnreadCount(0));
       return;
     }
 
-    const updateUnread = () => {
-      const conversations = getConversations(user.id, 'rentee');
-      const total = conversations.reduce((sum, conversation) => sum + conversation.unreadCount, 0);
-      setUnreadCount(total);
+    if (!readAuthToken()) {
+      Promise.resolve().then(() => setUnreadCount(0));
+      return;
+    }
+
+    let cancelled = false;
+    const updateUnread = async () => {
+      try {
+        const conversations = await fetchConversations({ participantContext });
+        if (cancelled) return;
+
+        const total = conversations.reduce((sum, conversation) => sum + conversation.unreadCount, 0);
+        setUnreadCount(total);
+      } catch {
+        // Keep the last successful unread count if background refresh fails.
+      }
     };
 
-    updateUnread();
-    const intervalId = window.setInterval(updateUnread, 5000);
-    return () => window.clearInterval(intervalId);
-  }, [user]);
+    void updateUnread();
+    const intervalId = window.setInterval(() => {
+      void updateUnread();
+    }, 5000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [participantContext]);
 
   useEffect(() => {
     const onScroll = () => setIsScrolled(window.scrollY > 24);
@@ -271,6 +296,43 @@ export function RenteeTrips() {
   const visiblePastTrips = pastTrips.slice(0, visiblePastCount);
   const canLoadMorePast = visiblePastCount < pastTrips.length;
 
+  // Check which completed bookings already have reviews
+  useEffect(() => {
+    const completedTrips = pastTrips.filter((t) => t.booking.status === 'completed');
+    if (completedTrips.length === 0) return;
+
+    let cancelled = false;
+    const check = async () => {
+      const checked = new Set<string>();
+      await Promise.all(
+        completedTrips.map(async (trip) => {
+          try {
+            const status = await fetchBookingReviewStatus(trip.booking.id);
+            if (status.reviewed) checked.add(trip.booking.id);
+          } catch {
+            // fail silently — button stays visible
+          }
+        })
+      );
+      if (!cancelled) setReviewedBookings(checked);
+    };
+    void check();
+    return () => { cancelled = true; };
+  }, [pastTrips]);
+
+  const handleReviewSubmit = async (bookingId: string, rating: number, comment: string) => {
+    try {
+      await submitReview(bookingId, rating, comment);
+      setReviewedBookings((prev) => new Set(prev).add(bookingId));
+      setReviewModal(null);
+      toast.success('Review submitted! Thanks for your feedback.');
+      void tripsQuery.refetch();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to submit review';
+      toast.error(message);
+    }
+  };
+
   useEffect(() => {
     if (tripsQuery.isLoading) return;
 
@@ -314,10 +376,44 @@ export function RenteeTrips() {
     navigate('/login?mode=rent');
   };
 
+  const renteeInboxHref = buildInboxPath('rentee');
+
   const handleMessageOwner = (trip: TripRecord) => {
-    if (!user) return;
-    const threadId = getOrCreateConversationId(trip.booking.ownerId, user.id, trip.booking.carId);
-    navigate(buildInboxPath('rentee', threadId, { carId: trip.booking.carId }));
+    if (!user) {
+      navigate('/login?mode=rent');
+      return;
+    }
+
+    if (!participantContext || !readAuthToken()) {
+      toast.error('Sign in again to message this owner.');
+      return;
+    }
+
+    void (async () => {
+      try {
+        const conversation = await getOrCreateConversation(
+          buildCreateConversationPayloadForBooking(trip.booking),
+        );
+        navigate(buildInboxPath('rentee', conversation.id, { carId: trip.booking.carId }));
+      } catch (error) {
+        if (error instanceof MessagingServiceError) {
+          if (error.status === 401) {
+            toast.error('Sign in again to message this owner.');
+            return;
+          }
+
+          if (error.status === 403) {
+            toast.error('You are not allowed to message this owner right now.');
+            return;
+          }
+
+          toast.error(error.message || 'Could not open this conversation right now.');
+          return;
+        }
+
+        toast.error('Could not open this conversation right now.');
+      }
+    })();
   };
 
   if (!user) return null;
@@ -359,7 +455,7 @@ export function RenteeTrips() {
               </Link>
 
               <Link
-                to="/rentee/inbox"
+                to={renteeInboxHref}
                 className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-current/25 bg-white/10 px-4 text-sm font-medium transition hover:scale-[1.03]"
                 aria-label="Messages"
               >
@@ -393,7 +489,7 @@ export function RenteeTrips() {
                   {unreadCount > 0 && (
                     <DropdownMenuItem
                       className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium text-[#121417] focus:bg-[#D85C2F]/14 focus:text-[#121417]"
-                      onSelect={() => navigate('/rentee/inbox')}
+                      onSelect={() => navigate(renteeInboxHref)}
                     >
                       {unreadCount} unread message{unreadCount > 1 ? 's' : ''}
                     </DropdownMenuItem>
@@ -466,7 +562,7 @@ export function RenteeTrips() {
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium text-[#121417] focus:bg-[#D85C2F]/14 focus:text-[#121417]"
-                    onSelect={() => navigate('/rentee/inbox')}
+                    onSelect={() => navigate(renteeInboxHref)}
                   >
                     Messages
                   </DropdownMenuItem>
@@ -599,6 +695,8 @@ export function RenteeTrips() {
                                 trip={trip}
                                 primaryLabel="Trip Details"
                                 statusOverride={trip.booking.status === 'approved' ? 'completed' : trip.booking.status}
+                                onReview={trip.booking.status === 'completed' ? () => setReviewModal(trip) : undefined}
+                                isReviewed={reviewedBookings.has(trip.booking.id)}
                               />
                             ))}
                           </div>
@@ -686,6 +784,8 @@ export function RenteeTrips() {
                         trip={trip}
                         primaryLabel="Trip Details"
                         statusOverride={trip.booking.status === 'approved' ? 'completed' : trip.booking.status}
+                        onReview={trip.booking.status === 'completed' ? () => setReviewModal(trip) : undefined}
+                        isReviewed={reviewedBookings.has(trip.booking.id)}
                       />
                     ))}
                   </div>
@@ -711,6 +811,124 @@ export function RenteeTrips() {
             </div>
           </div>
         </section>
+      </div>
+
+      {reviewModal && (
+        <ReviewModal
+          trip={reviewModal}
+          onClose={() => setReviewModal(null)}
+          onSubmit={(rating, comment) => handleReviewSubmit(reviewModal.booking.id, rating, comment)}
+        />
+      )}
+    </div>
+  );
+}
+
+function ReviewModal({
+  trip,
+  onClose,
+  onSubmit,
+}: {
+  trip: TripRecord;
+  onClose: () => void;
+  onSubmit: (rating: number, comment: string) => void;
+}) {
+  const [rating, setRating] = useState(0);
+  const [hoveredStar, setHoveredStar] = useState(0);
+  const [comment, setComment] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const handleSubmit = async () => {
+    if (rating === 0) {
+      toast.error('Please select a star rating.');
+      return;
+    }
+    setIsSubmitting(true);
+    onSubmit(rating, comment);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center px-4" onClick={onClose}>
+      <div className="absolute inset-0 bg-[#121417]/50 backdrop-blur-sm" />
+      <div
+        className="relative w-full max-w-md rounded-[2rem] border border-[#2C2F33]/12 bg-white p-6 shadow-[0_32px_72px_rgba(18,20,23,0.22)] sm:p-8"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={onClose}
+          className="absolute right-5 top-5 rounded-full p-1 text-[#2C2F33]/50 transition hover:text-[#121417]"
+        >
+          <X className="size-5" />
+        </button>
+
+        <h3 className="text-xl font-semibold text-[#121417]">Leave a Review</h3>
+        <p className="mt-1 text-sm text-[#2C2F33]/60">{trip.title}</p>
+        <p className="text-xs text-[#2C2F33]/40">
+          {formatDateRange(trip.booking.startDate, trip.booking.endDate)}
+        </p>
+
+        <div className="mt-6">
+          <p className="mb-2 text-sm font-medium text-[#2C2F33]">How was your experience?</p>
+          <div className="flex gap-1.5">
+            {[1, 2, 3, 4, 5].map((star) => (
+              <button
+                key={star}
+                type="button"
+                onMouseEnter={() => setHoveredStar(star)}
+                onMouseLeave={() => setHoveredStar(0)}
+                onClick={() => setRating(star)}
+                className="rounded-lg p-1 transition hover:scale-110"
+              >
+                <Star
+                  className={`size-8 transition ${
+                    star <= (hoveredStar || rating)
+                      ? 'fill-[#D85C2F] text-[#D85C2F]'
+                      : 'fill-[#2C2F33]/10 text-[#2C2F33]/20'
+                  }`}
+                />
+              </button>
+            ))}
+          </div>
+          {rating > 0 && (
+            <p className="mt-1 text-xs text-[#2C2F33]/50">
+              {rating === 1 ? 'Poor' : rating === 2 ? 'Fair' : rating === 3 ? 'Good' : rating === 4 ? 'Great' : 'Excellent'}
+            </p>
+          )}
+        </div>
+
+        <div className="mt-5">
+          <label htmlFor="review-comment" className="mb-1.5 block text-sm font-medium text-[#2C2F33]">
+            Comment (optional)
+          </label>
+          <textarea
+            id="review-comment"
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+            placeholder="Share details about your rental experience..."
+            maxLength={1000}
+            rows={4}
+            className="w-full resize-none rounded-xl border border-[#2C2F33]/16 bg-[#FFF7EF]/50 px-4 py-3 text-sm text-[#121417] placeholder:text-[#2C2F33]/36 focus:border-[#D85C2F]/50 focus:outline-none focus:ring-2 focus:ring-[#D85C2F]/20"
+          />
+        </div>
+
+        <div className="mt-6 flex gap-3">
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex-1 rounded-full border border-[#2C2F33]/16 bg-white py-3 text-sm font-semibold text-[#121417] transition hover:border-[#121417] hover:bg-[#121417] hover:text-white"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleSubmit}
+            disabled={rating === 0 || isSubmitting}
+            className="flex-1 rounded-full border border-[#D85C2F] bg-[#D85C2F] py-3 text-sm font-semibold text-white transition hover:border-[#121417] hover:bg-[#121417] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {isSubmitting ? 'Submitting...' : 'Submit Review'}
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -775,15 +993,20 @@ function TripCard({
   statusOverride,
   helper,
   onMessageOwner,
+  onReview,
+  isReviewed,
 }: {
   trip: TripRecord;
   primaryLabel: string;
   statusOverride?: BookingStatus;
   helper?: string;
   onMessageOwner?: () => void;
+  onReview?: () => void;
+  isReviewed?: boolean;
 }) {
   const badgeStatus = statusOverride || trip.booking.status;
   const tripHref = buildTripHref(trip);
+  const showReview = onReview && (badgeStatus === 'completed') && !isReviewed;
 
   return (
     <article className="trip-card-reveal overflow-hidden rounded-[2rem] border border-[#2C2F33]/12 bg-white shadow-[0_18px_46px_rgba(18,20,23,0.1)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_26px_56px_rgba(18,20,23,0.16)]">
@@ -797,6 +1020,12 @@ function TripCard({
         >
           {statusLabel(badgeStatus)}
         </span>
+        {isReviewed && (
+          <span className="absolute bottom-4 right-4 inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+            <Star className="size-3 fill-emerald-500 text-emerald-500" />
+            Reviewed
+          </span>
+        )}
       </div>
 
       <div className="space-y-4 px-5 py-5">
@@ -822,7 +1051,16 @@ function TripCard({
             {primaryLabel}
           </Link>
 
-          {onMessageOwner ? (
+          {showReview ? (
+            <button
+              type="button"
+              onClick={onReview}
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-[#D85C2F]/30 bg-[#FFF7EF] px-4 text-sm font-semibold text-[#D85C2F] transition duration-300 hover:-translate-y-0.5 hover:border-[#D85C2F] hover:bg-[#D85C2F] hover:text-white active:scale-[0.99]"
+            >
+              <Star className="size-4" />
+              Leave Review
+            </button>
+          ) : onMessageOwner ? (
             <button
               type="button"
               onClick={onMessageOwner}

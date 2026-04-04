@@ -10,10 +10,6 @@ function modeFromQuery(value: string | null): LoginMode {
   return value === "list" ? "list" : "rent";
 }
 
-function dashboardPathForMode(mode: LoginMode): string {
-  return mode === "list" ? "/renter/dashboard" : "/rentee/dashboard";
-}
-
 function sessionRoleForMode(mode: LoginMode): "renter" | "rentee" {
   return mode === "list" ? "renter" : "rentee";
 }
@@ -52,7 +48,6 @@ export function LoginPage() {
 
       if (result.success) {
         toast.success("Signed in successfully");
-        navigate(dashboardPathForMode(loginMode), { replace: true });
         return;
       }
 

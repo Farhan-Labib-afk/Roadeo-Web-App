@@ -40,8 +40,17 @@ import {
 } from '../components/ui/alert-dialog';
 import { useAuth } from '../context/authShared';
 import type { Booking, Car as CarType, Conversation } from '../types';
-import { deleteCar, getBookings, getCars, getConversations, initializeMockData, saveCar } from '../utils/mockData';
 import { toast } from 'sonner';
+import { fetchOwnerBookings } from '../services/bookingService';
+import {
+  fetchConversations,
+  type MessagingParticipantContext,
+} from '../services/messagingService';
+import {
+  deleteOwnerListing,
+  fetchOwnerListings,
+  updateOwnerListing,
+} from '../services/listingService';
 
 type ListingStatus = 'Published' | 'Paused' | 'Draft';
 type FilterStatus = 'all' | 'published' | 'paused' | 'draft';
@@ -107,8 +116,17 @@ function listingStatus(car: CarType): ListingStatus {
 export function RenterListings() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const { user, logout, isAuthReady } = useAuth();
   const userId = user?.id;
+  const participantContext = useMemo<MessagingParticipantContext | null>(() => {
+    if (!user) return null;
+
+    return {
+      currentUserId: user.id,
+      currentUserName: user.name,
+      activeRole: 'renter',
+    };
+  }, [user]);
 
   const [cars, setCars] = useState<CarType[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
@@ -120,26 +138,38 @@ export function RenterListings() {
   const [sortMode, setSortMode] = useState<SortMode>('latest');
 
   useEffect(() => {
+    if (!isAuthReady) return;
     if (!user) navigate('/login?mode=list');
-  }, [navigate, user]);
+  }, [isAuthReady, navigate, user]);
 
   const loadPageData = useCallback(
-    (withSkeleton = false) => {
-      if (!userId) return;
+    async (withSkeleton = false) => {
+      if (!userId || !participantContext) return;
       if (withSkeleton) setIsLoading(true);
 
-      initializeMockData();
-      setCars(getCars());
-      setBookings(getBookings());
-      setOwnerConversations(getConversations(userId, 'renter'));
+      try {
+        const [ownerCars, ownerBookings, conversations] = await Promise.all([
+          fetchOwnerListings(),
+          fetchOwnerBookings(),
+          fetchConversations({ participantContext }),
+        ]);
 
-      if (withSkeleton) {
-        window.setTimeout(() => setIsLoading(false), 340);
-      } else {
-        setIsLoading(false);
+        setCars(ownerCars);
+        setBookings(ownerBookings);
+        setOwnerConversations(conversations);
+      } catch {
+        setCars([]);
+        setBookings([]);
+        setOwnerConversations([]);
+      } finally {
+        if (withSkeleton) {
+          window.setTimeout(() => setIsLoading(false), 340);
+        } else {
+          setIsLoading(false);
+        }
       }
     },
-    [userId]
+    [participantContext, userId]
   );
 
   useEffect(() => {
@@ -149,18 +179,22 @@ export function RenterListings() {
   }, [loadPageData, userId]);
 
   useEffect(() => {
-    if (!userId) return;
+    if (!participantContext) return;
     const initialTimer = window.setTimeout(() => {
-      setOwnerConversations(getConversations(userId, 'renter'));
+      void fetchConversations({ participantContext })
+        .then(setOwnerConversations)
+        .catch(() => undefined);
     }, 0);
     const intervalId = window.setInterval(() => {
-      setOwnerConversations(getConversations(userId, 'renter'));
+      void fetchConversations({ participantContext })
+        .then(setOwnerConversations)
+        .catch(() => undefined);
     }, 5000);
     return () => {
       window.clearTimeout(initialTimer);
       window.clearInterval(intervalId);
     };
-  }, [userId]);
+  }, [participantContext]);
 
   useEffect(() => {
     const onScroll = () => setIsScrolled(window.scrollY > 28);
@@ -257,17 +291,24 @@ export function RenterListings() {
     return () => ctx.revert();
   }, [filteredListings.length, isLoading, search, sortMode, statusFilter]);
 
-  const handleToggleListing = (car: CarType) => {
-    const updated = { ...car, available: !car.available };
-    saveCar(updated);
-    setCars((previous) => previous.map((item) => (item.id === car.id ? updated : item)));
-    toast.success(updated.available ? 'Listing published' : 'Listing paused');
+  const handleToggleListing = async (car: CarType) => {
+    try {
+      const updated = await updateOwnerListing(car.id, { available: !car.available });
+      setCars((previous) => previous.map((item) => (item.id === car.id ? updated : item)));
+      toast.success(updated.available ? 'Listing published' : 'Listing paused');
+    } catch {
+      toast.error('Could not update listing availability right now.');
+    }
   };
 
-  const handleDelete = (carId: string) => {
-    deleteCar(carId);
-    setCars((previous) => previous.filter((item) => item.id !== carId));
-    toast.success('Listing deleted');
+  const handleDelete = async (carId: string) => {
+    try {
+      await deleteOwnerListing(carId);
+      setCars((previous) => previous.filter((item) => item.id !== carId));
+      toast.success('Listing deleted');
+    } catch {
+      toast.error('Could not delete this listing right now.');
+    }
   };
 
   const handleLogout = () => {

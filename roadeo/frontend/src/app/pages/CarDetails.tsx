@@ -30,8 +30,17 @@ import { useAuth } from '../context/authShared';
 import {
   BookingServiceError,
   createBookingRequest,
-  mirrorLegacyStoredBooking,
 } from '../services/bookingService';
+import {
+  buildCreateConversationPayloadForCarOwner,
+  buildSendConversationMessagePayloadForParticipant,
+  fetchConversationMessages,
+  fetchConversations,
+  getOrCreateConversation,
+  MessagingServiceError,
+  sendConversationMessage,
+  type MessagingParticipantContext,
+} from '../services/messagingService';
 import { buildInboxPath } from '../services/messagingNavigation';
 import type { CargoPreset } from '../types';
 import { CARGO_CONFIDENCE_TEXT, cargoPresetLabel, evaluateCargoFit } from '../utils/cargoFit';
@@ -45,14 +54,11 @@ import {
   zoneRank,
 } from '../services/carInventoryService';
 import {
-  getCarById,
-  getConversations,
-  getConversationMessages,
-  getOrCreateConversationId,
-  saveCar,
-  saveMessage,
-} from '../utils/mockData';
-import type { Booking, Car as CarType, Message } from '../types';
+  fetchOwnerListingDetail,
+  updateOwnerListing,
+} from '../services/listingService';
+import { readAuthToken } from '../services/authStorage';
+import type { Car as CarType } from '../types';
 
 const NOISE_TEXTURE = `url("data:image/svg+xml,${encodeURIComponent(
   "<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/></filter><rect width='180' height='180' filter='url(%23n)'/></svg>"
@@ -60,8 +66,6 @@ const NOISE_TEXTURE = `url("data:image/svg+xml,${encodeURIComponent(
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const FALLBACK_OWNER_AVATAR = 'RS';
-const BOOKING_AUTH_TOKEN_STORAGE_KEYS = ['roadeo_auth_token', 'roadeo_token'] as const;
-
 type TripContext = {
   city?: string;
   from?: string;
@@ -75,33 +79,6 @@ type TripContext = {
   totalKmEstimate?: number;
 };
 
-type ReviewSeed = {
-  id: string;
-  name: string;
-  message: string;
-  tripType: string;
-};
-
-const REVIEW_SEEDS: ReviewSeed[] = [
-  {
-    id: 'review_1',
-    name: 'Nadia R.',
-    message: 'Super smooth handoff and exactly as described. Great for a Calgary weekend route.',
-    tripType: 'Weekend trip',
-  },
-  {
-    id: 'review_2',
-    name: 'Evan M.',
-    message: 'Owner replied quickly, car was spotless, and pickup instructions were clear.',
-    tripType: 'Business ride',
-  },
-  {
-    id: 'review_3',
-    name: 'Leah T.',
-    message: 'Comfortable drive with no surprises. Would request this listing again.',
-    tripType: 'City drive',
-  },
-];
 
 function normalizeDriverMode(value: string | null): DriverMode {
   if (!value) return 'without';
@@ -257,47 +234,6 @@ function buildFallbackInventoryDetail(car: CarType): InventoryDetail {
   };
 }
 
-function readBookingAuthToken(): string | null {
-  for (const key of BOOKING_AUTH_TOKEN_STORAGE_KEYS) {
-    const localToken = localStorage.getItem(key);
-    if (localToken) return localToken;
-
-    const sessionToken = sessionStorage.getItem(key);
-    if (sessionToken) return sessionToken;
-  }
-
-  return null;
-}
-
-function buildLocalPendingBooking(
-  car: CarType,
-  user: NonNullable<ReturnType<typeof useAuth>['user']>,
-  input: {
-    startDate: string;
-    endDate: string;
-    totalPrice: number;
-    message?: string;
-  },
-): Booking {
-  const now = new Date().toISOString();
-
-  return {
-    id: `booking_${Date.now()}`,
-    carId: car.id,
-    renteeId: user.id,
-    renteeName: user.name,
-    renteeEmail: user.email,
-    ownerId: car.ownerId,
-    startDate: input.startDate,
-    endDate: input.endDate,
-    totalPrice: input.totalPrice,
-    status: 'pending',
-    message: input.message,
-    createdAt: now,
-    updatedAt: now,
-  };
-}
-
 export function CarDetails() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const calendarRef = useRef<HTMLDivElement | null>(null);
@@ -323,6 +259,17 @@ export function CarDetails() {
   const tripContext = useMemo(() => buildTripContext(searchParams), [searchParams]);
   const queryString = searchParams.toString();
   const isOwnerRoute = location.pathname.startsWith('/renter/');
+  const messagingParticipantContext = useMemo<MessagingParticipantContext | null>(() => {
+    if (!user) {
+      return null;
+    }
+
+    return {
+      currentUserId: user.id,
+      currentUserName: user.name,
+      activeRole: isOwnerRoute ? 'renter' : 'rentee',
+    };
+  }, [isOwnerRoute, user]);
   const renterBackHref = queryString ? `/rentee/search?${queryString}` : '/rentee/search';
   const backToSearchHref = isOwnerRoute ? '/renter/listings' : renterBackHref;
   const editTripHref = queryString ? `/rentee/trip-details?${queryString}` : '/rentee/trip-details';
@@ -330,6 +277,16 @@ export function CarDetails() {
   const loadCarDetail = useCallback(
     async (carId: string, signal?: AbortSignal): Promise<InventoryDetail | null> => {
       try {
+        if (isOwnerRoute) {
+          const ownerPreviewCar = await fetchOwnerListingDetail(carId);
+          if (signal?.aborted) return null;
+
+          const ownerDetail = buildFallbackInventoryDetail(ownerPreviewCar);
+          setInventoryDetail(ownerDetail);
+          setCar(ownerPreviewCar);
+          return ownerDetail;
+        }
+
         const detail = await fetchInventoryCarDetail(carId, { signal });
         if (signal?.aborted) return null;
         setInventoryDetail(detail);
@@ -337,15 +294,6 @@ export function CarDetails() {
         return detail;
       } catch {
         if (signal?.aborted) return null;
-
-        // Preserve owner preview until the authenticated owner-detail path is migrated.
-        if (isOwnerRoute) {
-          const ownerPreviewCar = getCarById(carId);
-          const fallbackDetail = ownerPreviewCar ? buildFallbackInventoryDetail(ownerPreviewCar) : null;
-          setInventoryDetail(fallbackDetail);
-          setCar(ownerPreviewCar || null);
-          return fallbackDetail;
-        }
 
         setInventoryDetail(null);
         setCar(null);
@@ -424,7 +372,10 @@ export function CarDetails() {
     () => inventoryDetail?.traits ?? (car ? deriveInventoryTraits(car) : null),
     [car, inventoryDetail],
   );
-  const bookedDateRanges = inventoryDetail?.bookedDateRanges ?? [];
+  const bookedDateRanges = useMemo(
+    () => inventoryDetail?.bookedDateRanges ?? [],
+    [inventoryDetail],
+  );
 
   const galleryImages = useMemo(() => {
     if (!car) return [getFallbackImage(0)];
@@ -549,17 +500,7 @@ export function CarDetails() {
   }, [car, fromDate, hardConflict, rentalDays, toDate, user]);
   const requestActionLabel = isSubmittingBooking ? 'Sending request...' : requestState.label;
 
-  const reviews = useMemo(() => {
-    if (!car || !traits) return [];
-    const seed = hash(car.id);
-    return REVIEW_SEEDS.map((review, index) => {
-      const rating = Number((4.7 + ((seed + index) % 3) * 0.1).toFixed(1));
-      return {
-        ...review,
-        rating,
-      };
-    });
-  }, [car, traits]);
+  const reviews = useMemo(() => inventoryDetail?.reviews ?? [], [inventoryDetail]);
 
   useEffect(() => {
     if (isLoading || !car) return;
@@ -614,7 +555,7 @@ export function CarDetails() {
     }
   };
 
-  const onMessageOwner = () => {
+  const onMessageOwner = async () => {
     if (!car) return;
     const safeOwnerName = car.ownerName?.trim() || 'Roadeo Owner';
 
@@ -628,29 +569,55 @@ export function CarDetails() {
       return;
     }
 
-    const threadId = getOrCreateConversationId(car.ownerId, user.id, car.id);
-    const hasMessages = getConversationMessages(threadId).length > 0;
-
-    if (!hasMessages) {
-      const introMessage: Message = {
-        id: `msg_${Date.now()}`,
-        conversationId: threadId,
-        senderId: user.id,
-        senderName: user.name,
-        senderRole: 'rentee',
-        receiverId: car.ownerId,
-        receiverName: safeOwnerName,
-        content: bookingNote.trim() || buildOpeningMessage(car, fromDate, toDate),
-        carId: car.id,
-        read: false,
-        createdAt: new Date().toISOString(),
-      };
-
-      saveMessage(introMessage);
+    if (!messagingParticipantContext || !readAuthToken()) {
+      toast.error('Sign in again to message this owner.');
+      return;
     }
 
-    navigate(buildInboxPath('rentee', threadId, { carId: car.id }));
-    toast.success(`Opening chat with ${ownerFirstName(safeOwnerName)}.`);
+    try {
+      const conversation = await getOrCreateConversation(
+        buildCreateConversationPayloadForCarOwner(car, user.id),
+      );
+      const threadResult = await fetchConversationMessages(conversation.id, {
+        limit: 1,
+        offset: 0,
+      });
+
+      if (threadResult.messages.length === 0) {
+        await sendConversationMessage(
+          buildSendConversationMessagePayloadForParticipant(
+            conversation.id,
+            messagingParticipantContext,
+            car.ownerId,
+            safeOwnerName,
+            bookingNote.trim() || buildOpeningMessage(car, fromDate, toDate),
+            {
+              carId: car.id,
+            },
+          ),
+        );
+      }
+
+      navigate(buildInboxPath('rentee', conversation.id, { carId: car.id }));
+      toast.success(`Opening chat with ${ownerFirstName(safeOwnerName)}.`);
+    } catch (error) {
+      if (error instanceof MessagingServiceError) {
+        if (error.status === 401) {
+          toast.error('Sign in again to message this owner.');
+          return;
+        }
+
+        if (error.status === 403) {
+          toast.error('You are not allowed to message this owner right now.');
+          return;
+        }
+
+        toast.error(error.message || 'Could not open this conversation right now.');
+        return;
+      }
+
+      toast.error('Could not open this conversation right now.');
+    }
   };
 
   const onRequestBooking = async () => {
@@ -678,26 +645,18 @@ export function CarDetails() {
     }
 
     const message = bookingNote.trim() || undefined;
-    const bookingAuthToken = readBookingAuthToken();
+    const bookingAuthToken = readAuthToken();
 
     setIsSubmittingBooking(true);
 
     try {
       if (!bookingAuthToken) {
-        const localBooking = buildLocalPendingBooking(car, user, {
-          startDate: fromDate,
-          endDate: toDate,
-          totalPrice: totalEstimate,
-          message,
-        });
-
-        mirrorLegacyStoredBooking(localBooking);
-        toast.success('Booking request saved locally. Waiting for owner approval.');
-        navigate('/rentee/trips?tab=pending');
+        toast.error('Your session has expired. Sign in again before requesting a booking.');
+        navigate('/login?mode=rent');
         return;
       }
 
-      const createdBooking = await createBookingRequest(
+      await createBookingRequest(
         {
           carId: car.id,
           startDate: fromDate,
@@ -710,7 +669,6 @@ export function CarDetails() {
       );
 
       await loadCarDetail(car.id);
-      mirrorLegacyStoredBooking(createdBooking);
       toast.success('Booking request sent. Waiting for owner approval.');
       navigate('/rentee/trips?tab=pending');
     } catch (error) {
@@ -816,7 +774,7 @@ export function CarDetails() {
       ? car.description
       : 'Owner-provided listing details will appear here.';
 
-  const onOpenOwnerInbox = () => {
+  const onOpenOwnerInbox = async () => {
     if (!car) return;
 
     if (!user) {
@@ -824,24 +782,48 @@ export function CarDetails() {
       return;
     }
 
-    const conversations = getConversations(user.id, 'renter');
-    const matchingConversation = conversations.find((conversation) => conversation.carId === car.id);
-
-    if (matchingConversation) {
-      navigate(buildInboxPath('renter', matchingConversation.id, { carId: car.id }));
+    if (!messagingParticipantContext || !readAuthToken()) {
+      toast.error('Sign in again to open owner messages.');
       return;
     }
 
-    navigate(ownerInboxHref);
+    try {
+      const conversations = await fetchConversations({
+        participantContext: messagingParticipantContext,
+      });
+      const matchingConversation = conversations.find(
+        (conversation) => conversation.carId === car.id,
+      );
+
+      if (matchingConversation) {
+        navigate(buildInboxPath('renter', matchingConversation.id, { carId: car.id }));
+        return;
+      }
+
+      navigate(ownerInboxHref);
+    } catch (error) {
+      if (error instanceof MessagingServiceError && error.status === 401) {
+        toast.error('Sign in again to open owner messages.');
+        return;
+      }
+
+      toast.error('Could not open owner messages right now.');
+    }
   };
 
-  const onToggleListingAvailability = () => {
+  const onToggleListingAvailability = async () => {
     if (!car) return;
 
-    const updatedCar = { ...car, available: !car.available };
-    saveCar(updatedCar);
-    setCar(updatedCar);
-    toast.success(updatedCar.available ? 'Listing published.' : 'Listing paused.');
+    try {
+      const updatedCar = await updateOwnerListing(car.id, { available: !car.available });
+      setCar(updatedCar);
+      setInventoryDetail((current) =>
+        current ? { ...current, car: updatedCar } : buildFallbackInventoryDetail(updatedCar)
+      );
+      toast.success(updatedCar.available ? 'Listing published.' : 'Listing paused.');
+    } catch {
+      toast.error('Could not update listing visibility right now.');
+    }
   };
 
   return (
@@ -1428,28 +1410,46 @@ export function CarDetails() {
             </article>
 
             <article className="details-reveal rounded-[2.3rem] border border-[#2C2F33]/12 bg-white p-6 shadow-[0_18px_46px_rgba(18,20,23,0.08)] sm:p-7">
-              <div className="mb-4 flex items-center justify-between gap-3">
+              <div className="mb-4 flex items-center gap-3">
                 <h2 className="text-2xl font-semibold">Reviews</h2>
-                <button type="button" className="text-sm font-semibold text-[#D85C2F] hover:text-[#121417]">
-                  View all
-                </button>
+                {(inventoryDetail?.carRatingCount ?? 0) > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF7EF] px-2.5 py-0.5 text-sm font-medium text-[#2C2F33]">
+                    <Star className="size-3.5 fill-[#D85C2F] text-[#D85C2F]" />
+                    {(inventoryDetail?.carRatingAvg ?? 0).toFixed(1)}
+                    <span className="text-[#2C2F33]/60">({inventoryDetail?.carRatingCount})</span>
+                  </span>
+                )}
               </div>
 
-              <div className="space-y-4">
-                {reviews.map((review) => (
-                  <div key={review.id} className="rounded-2xl border border-[#2C2F33]/12 bg-[#FFF7EF] p-4">
-                    <div className="mb-1 flex items-center justify-between gap-2">
-                      <p className="text-sm font-semibold text-[#121417]">{review.name}</p>
-                      <p className="inline-flex items-center gap-1 text-xs text-[#2C2F33]/72">
-                        <Star className="size-3 fill-[#D85C2F] text-[#D85C2F]" />
-                        {review.rating.toFixed(1)}
+              {reviews.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[#2C2F33]/16 bg-[#FFF7EF]/50 p-6 text-center">
+                  <p className="text-sm text-[#2C2F33]/60">No reviews yet for this listing.</p>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {reviews.map((review) => (
+                    <div key={review.id} className="rounded-2xl border border-[#2C2F33]/12 bg-[#FFF7EF] p-4">
+                      <div className="mb-1 flex items-center justify-between gap-2">
+                        <p className="text-sm font-semibold text-[#121417]">{review.reviewerName}</p>
+                        <div className="flex items-center gap-1">
+                          {Array.from({ length: 5 }).map((_, i) => (
+                            <Star
+                              key={i}
+                              className={`size-3 ${i < review.rating ? 'fill-[#D85C2F] text-[#D85C2F]' : 'fill-[#2C2F33]/12 text-[#2C2F33]/12'}`}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                      <p className="text-xs text-[#2C2F33]/50">
+                        {new Date(review.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
                       </p>
+                      {review.comment && (
+                        <p className="mt-2 text-sm text-[#2C2F33]/78">{review.comment}</p>
+                      )}
                     </div>
-                    <p className="text-xs uppercase tracking-[0.12em] text-[#2C2F33]/58">{review.tripType}</p>
-                    <p className="mt-2 text-sm text-[#2C2F33]/78">{review.message}</p>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </article>
           </div>
         </section>

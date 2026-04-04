@@ -93,7 +93,19 @@ export const bookings = pgTable('bookings', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
-// 6. Conversations
+// 6. Reviews
+export const reviews = pgTable('reviews', {
+  id: text('id').primaryKey(),
+  bookingId: text('booking_id').notNull().references(() => bookings.id),
+  reviewerId: text('reviewer_id').notNull().references(() => users.id),
+  reviewedUserId: text('reviewed_user_id').notNull().references(() => users.id),
+  carId: text('car_id').notNull().references(() => cars.id),
+  rating: integer('rating').notNull(),
+  comment: text('comment').notNull().default(''),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// 7. Conversations
 export const conversations = pgTable('conversations', {
   id: text('id').primaryKey(),
   carId: text('car_id').references(() => cars.id),
@@ -108,7 +120,7 @@ export const conversations = pgTable('conversations', {
     .where(sql`${table.carId} IS NULL`),
 }));
 
-// 7. Messages
+// 8. Messages
 export const messages = pgTable('messages', {
   id: text('id').primaryKey(),
   conversationId: text('conversation_id').notNull().references(() => conversations.id, { onDelete: 'cascade' }),

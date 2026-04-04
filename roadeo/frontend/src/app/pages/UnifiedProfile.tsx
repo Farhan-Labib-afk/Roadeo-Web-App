@@ -15,6 +15,7 @@ import {
   Save,
   Shield,
   ShieldCheck,
+  Star,
   User as UserIcon,
   UserCircle2,
   X,
@@ -30,8 +31,13 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu';
 import { useAuth } from '../context/authShared';
-import { getConversations } from '../utils/mockData';
 import { toast } from 'sonner';
+import {
+  fetchConversations,
+  type MessagingParticipantContext,
+} from '../services/messagingService';
+import { buildInboxPath } from '../services/messagingNavigation';
+import { readAuthToken } from '../services/authStorage';
 import {
   fetchMe,
   patchMe,
@@ -39,6 +45,7 @@ import {
   patchMePreferences,
   fetchOwnerStatus,
 } from '../services/profileService';
+import { fetchUserReviews } from '../services/reviewService';
 import type {
   UnifiedPreferences,
   UpdateProfilePayload,
@@ -79,12 +86,20 @@ function distanceBandLabel(value: RenteeDistanceBand): string {
   return value;
 }
 
+function getErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+
+  return fallback;
+}
+
 export function UnifiedProfile() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
-  const { user, logout } = useAuth();
+  const { user, logout, isAuthReady } = useAuth();
 
   const [isScrolled, setIsScrolled] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -100,14 +115,24 @@ export function UnifiedProfile() {
   // Figure out which role context we're in based on route
   const isRenterContext = location.pathname.startsWith('/renter');
   const dashboardPath = isRenterContext ? '/renter/dashboard' : '/rentee/dashboard';
-  const inboxPath = isRenterContext ? '/renter/messages' : '/rentee/inbox';
+  const inboxPath = buildInboxPath(isRenterContext ? 'renter' : 'rentee');
   const roleLabel = isRenterContext ? 'Renter' : 'Rentee';
   const switchRole = isRenterContext ? 'rentee' : 'renter';
   const switchPath = isRenterContext ? '/rentee/dashboard' : '/renter/dashboard';
+  const participantContext = useMemo<MessagingParticipantContext | null>(() => {
+    if (!user) return null;
+
+    return {
+      currentUserId: user.id,
+      currentUserName: user.name,
+      activeRole: isRenterContext ? 'renter' : 'rentee',
+    };
+  }, [isRenterContext, user]);
 
   useEffect(() => {
+    if (!isAuthReady) return;
     if (!user) navigate('/login');
-  }, [navigate, user]);
+  }, [isAuthReady, navigate, user]);
 
   // Scroll tracking
   useEffect(() => {
@@ -119,20 +144,40 @@ export function UnifiedProfile() {
 
   // Unread messages count
   useEffect(() => {
-    if (!user) {
+    if (!participantContext) {
       Promise.resolve().then(() => setUnreadCount(0));
       return;
     }
-    const updateUnread = () => {
-      const role = isRenterContext ? 'renter' : 'rentee';
-      const conversations = getConversations(user.id, role);
-      const total = conversations.reduce((sum, c) => sum + c.unreadCount, 0);
-      setUnreadCount(total);
+
+    if (!readAuthToken()) {
+      Promise.resolve().then(() => setUnreadCount(0));
+      return;
+    }
+
+    let cancelled = false;
+    const updateUnread = async () => {
+      try {
+        const conversations = await fetchConversations({ participantContext });
+        if (cancelled) return;
+
+        setUnreadCount(
+          conversations.reduce((sum, conversation) => sum + conversation.unreadCount, 0)
+        );
+      } catch {
+        // Keep the last successful unread count if background refresh fails.
+      }
     };
-    updateUnread();
-    const intervalId = window.setInterval(updateUnread, 5000);
-    return () => window.clearInterval(intervalId);
-  }, [user, isRenterContext]);
+
+    void updateUnread();
+    const intervalId = window.setInterval(() => {
+      void updateUnread();
+    }, 5000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [participantContext]);
 
   // Queries
   const profileQuery = useQuery({
@@ -153,9 +198,16 @@ export function UnifiedProfile() {
     enabled: !!user,
   });
 
+  const myReviewsQuery = useQuery({
+    queryKey: ['my_reviews', user?.id],
+    queryFn: () => fetchUserReviews(user!.id),
+    enabled: !!user,
+  });
+
   const profile = profileQuery.data;
   const prefs = prefsQuery.data;
   const ownerStatus = ownerStatusQuery.data;
+  const myReviews = myReviewsQuery.data;
 
   // Mutations
   const profileMutation = useMutation({
@@ -165,8 +217,8 @@ export function UnifiedProfile() {
       setIsEditing(false);
       toast.success('Profile updated');
     },
-    onError: () => {
-      toast.error('Failed to update profile');
+    onError: (error) => {
+      toast.error(getErrorMessage(error, 'Failed to update profile'));
     },
   });
 
@@ -174,10 +226,11 @@ export function UnifiedProfile() {
     mutationFn: (updates: Partial<UnifiedPreferences>) => patchMePreferences(user!.id, updates),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['profile_prefs', user?.id] });
+      queryClient.invalidateQueries({ queryKey: ['owner_status', user?.id] });
       toast.success('Preferences saved');
     },
-    onError: () => {
-      toast.error('Failed to save preferences');
+    onError: (error) => {
+      toast.error(getErrorMessage(error, 'Failed to save preferences'));
     },
   });
 
@@ -563,6 +616,53 @@ export function UnifiedProfile() {
                   </div>
                 </div>
               )}
+
+              {/* My Reviews Card */}
+              <div className="profile-item rounded-[1.6rem] border border-[#2C2F33]/10 bg-white/70 p-6 shadow-[0_8px_24px_rgba(18,20,23,0.05)] backdrop-blur sm:p-8">
+                <div className="mb-5 flex items-center justify-between">
+                  <h2 className="text-lg font-semibold">My Reviews</h2>
+                  {(myReviews?.ratingCount ?? 0) > 0 && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF7EF] px-3 py-1 text-sm font-medium">
+                      <Star className="size-4 fill-[#D85C2F] text-[#D85C2F]" />
+                      {myReviews!.ratingAvg.toFixed(1)}
+                      <span className="text-[#2C2F33]/50">({myReviews!.ratingCount})</span>
+                    </span>
+                  )}
+                </div>
+
+                {!myReviews || myReviews.reviews.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-[#2C2F33]/14 bg-[#FFF7EF]/40 px-5 py-6 text-center">
+                    <p className="text-sm text-[#2C2F33]/50">No reviews yet. Complete a trip to receive your first review!</p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {myReviews.reviews.slice(0, 5).map((review) => (
+                      <div key={review.id} className="rounded-xl border border-[#2C2F33]/10 bg-[#FFF7EF]/60 p-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-sm font-semibold text-[#121417]">{review.reviewerName}</p>
+                          <div className="flex items-center gap-0.5">
+                            {Array.from({ length: 5 }).map((_, i) => (
+                              <Star
+                                key={i}
+                                className={`size-3 ${i < review.rating ? 'fill-[#D85C2F] text-[#D85C2F]' : 'fill-[#2C2F33]/10 text-[#2C2F33]/10'}`}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                        {review.carTitle && (
+                          <p className="mt-0.5 text-xs text-[#2C2F33]/45">{review.carTitle}</p>
+                        )}
+                        <p className="mt-0.5 text-xs text-[#2C2F33]/40">
+                          {new Date(review.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                        </p>
+                        {review.comment && (
+                          <p className="mt-2 text-sm text-[#2C2F33]/72">{review.comment}</p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 

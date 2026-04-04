@@ -5,16 +5,52 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "../../context/AuthContext";
 import { LoginPage } from "./LoginPage";
 
-const { toastSuccess, toastError } = vi.hoisted(() => ({
-  toastSuccess: vi.fn(),
-  toastError: vi.fn(),
-}));
+const {
+  MockAuthServiceError,
+  fetchCurrentUserMock,
+  loginWithBackendMock,
+  registerWithBackendMock,
+  logoutFromBackendStorageMock,
+  toastSuccess,
+  toastError,
+} = vi.hoisted(() => {
+  class MockAuthServiceError extends Error {
+    status: number;
+    code: string;
+
+    constructor(message: string, status: number, code: string) {
+      super(message);
+      this.name = "AuthServiceError";
+      this.status = status;
+      this.code = code;
+    }
+  }
+
+  return {
+    MockAuthServiceError,
+    fetchCurrentUserMock: vi.fn(),
+    loginWithBackendMock: vi.fn(),
+    registerWithBackendMock: vi.fn(),
+    logoutFromBackendStorageMock: vi.fn(),
+    toastSuccess: vi.fn(),
+    toastError: vi.fn(),
+  };
+});
 
 vi.mock("sonner", () => ({
   toast: {
     success: toastSuccess,
     error: toastError,
   },
+}));
+
+vi.mock("../../services/authService", () => ({
+  AuthServiceError: MockAuthServiceError,
+  fetchCurrentUser: fetchCurrentUserMock,
+  loginWithBackend: loginWithBackendMock,
+  registerWithBackend: registerWithBackendMock,
+  logoutFromBackendStorage: logoutFromBackendStorageMock,
+  logoutFromBackend: vi.fn().mockResolvedValue(undefined),
 }));
 
 function renderLoginPage(initialEntry = "/login?mode=rent") {
@@ -36,9 +72,18 @@ function renderLoginPage(initialEntry = "/login?mode=rent") {
 
 describe("LoginPage", () => {
   beforeEach(() => {
+    fetchCurrentUserMock.mockReset();
+    loginWithBackendMock.mockReset();
+    registerWithBackendMock.mockReset();
+    logoutFromBackendStorageMock.mockReset();
     toastSuccess.mockClear();
     toastError.mockClear();
     localStorage.clear();
+    sessionStorage.clear();
+
+    fetchCurrentUserMock.mockRejectedValue(
+      new MockAuthServiceError("Missing authentication token", 401, "TOKEN_MISSING"),
+    );
   });
 
   it("renders the rent sign-in screen by default", () => {
@@ -62,37 +107,63 @@ describe("LoginPage", () => {
     ).toBeInTheDocument();
   });
 
-  it("allows empty credentials for the rentee flow", async () => {
+  it("signs in through the backend auth service for the rentee flow", async () => {
     const user = userEvent.setup();
     renderLoginPage("/login?mode=rent");
 
+    loginWithBackendMock.mockResolvedValue({
+      id: "rentee_login_test",
+      email: "rentee@example.com",
+      name: "Rentee Login",
+      role: "rentee",
+      createdAt: "2026-03-22T10:00:00Z",
+    });
+
+    await user.type(screen.getByLabelText("Email"), "rentee@example.com");
+    await user.type(screen.getByLabelText("Password"), "password123");
     await user.click(screen.getByRole("button", { name: "Sign In" }));
 
     expect(await screen.findByText("Rentee Dashboard")).toBeInTheDocument();
-
-    const storedUser = JSON.parse(localStorage.getItem("roadeo_user") ?? "{}") as {
-      role?: string;
-    };
-
-    expect(storedUser.role).toBe("rentee");
+    expect(loginWithBackendMock).toHaveBeenCalledWith("rentee@example.com", "password123");
     expect(toastSuccess).toHaveBeenCalledWith("Signed in successfully");
     expect(toastError).not.toHaveBeenCalled();
   });
 
-  it("allows empty credentials for the renter flow", async () => {
+  it("redirects according to the backend-authenticated role instead of the requested mode", async () => {
     const user = userEvent.setup();
     renderLoginPage("/login?mode=list");
 
+    loginWithBackendMock.mockResolvedValue({
+      id: "rentee_login_test",
+      email: "rentee@example.com",
+      name: "Rentee Login",
+      role: "rentee",
+      createdAt: "2026-03-22T10:00:00Z",
+    });
+
+    await user.type(screen.getByLabelText("Email"), "rentee@example.com");
+    await user.type(screen.getByLabelText("Password"), "password123");
     await user.click(screen.getByRole("button", { name: "Sign In" }));
 
-    expect(await screen.findByText("Renter Dashboard")).toBeInTheDocument();
-
-    const storedUser = JSON.parse(localStorage.getItem("roadeo_user") ?? "{}") as {
-      role?: string;
-    };
-
-    expect(storedUser.role).toBe("renter");
+    expect(await screen.findByText("Rentee Dashboard")).toBeInTheDocument();
+    expect(loginWithBackendMock).toHaveBeenCalledWith("rentee@example.com", "password123");
     expect(toastSuccess).toHaveBeenCalledWith("Signed in successfully");
     expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("renders backend auth failures in the existing inline error area", async () => {
+    const user = userEvent.setup();
+    renderLoginPage("/login?mode=rent");
+
+    loginWithBackendMock.mockRejectedValue(
+      new MockAuthServiceError("Invalid email or password", 401, "INVALID_CREDENTIALS"),
+    );
+
+    await user.type(screen.getByLabelText("Email"), "rentee@example.com");
+    await user.type(screen.getByLabelText("Password"), "wrong-password");
+    await user.click(screen.getByRole("button", { name: "Sign In" }));
+
+    expect(await screen.findByText("Invalid email or password")).toBeInTheDocument();
+    expect(toastError).toHaveBeenCalledWith("Invalid email or password");
   });
 });

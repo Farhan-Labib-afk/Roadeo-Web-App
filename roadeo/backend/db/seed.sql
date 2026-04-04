@@ -1,6 +1,6 @@
 -- Roadeo Seed Data
 -- All passwords: password123 (bcrypt 12 rounds)
--- IDs match frontend mockData.ts for seamless migration
+-- IDs match the former frontend seed dataset for continuity across backend cutover
 
 BEGIN;
 
@@ -59,7 +59,7 @@ INSERT INTO user_preferences (user_id, active_mode, owner_enabled) VALUES
 ON CONFLICT (user_id) DO NOTHING;
 
 -- ============================================================
--- Cars (16 Alberta seed cars matching frontend mockData.ts)
+-- Cars (16 Alberta seed cars carried forward from the former frontend seed dataset)
 -- ============================================================
 INSERT INTO cars (id, owner_id, owner_name_snapshot, make, model, year, image_url, image_urls, price_per_day, location, city, transmission, fuel_type, seats, cargo_volume_l, trunk_depth_cm, trunk_width_cm, trunk_height_cm, seats_fold_flat, description, available, features, created_at) VALUES
   ('car_1', 'user_1', 'Sarah Johnson', 'Toyota', 'Camry', 2022,
@@ -220,6 +220,37 @@ INSERT INTO bookings (id, car_id, rentee_id, owner_id, rentee_name_snapshot, ren
     'Ski trip with friends.', '2026-01-10T08:00:00Z')
 ON CONFLICT (id) DO NOTHING;
 
+-- ============================================================
+-- Reviews (for completed bookings)
+-- ============================================================
+-- booking_3: user_2 (Alex) rented car_7 from mock_owner_5 (Noah) — completed
+-- Alex reviews Noah (the car owner)
+INSERT INTO reviews (id, booking_id, reviewer_id, reviewed_user_id, car_id, rating, comment, created_at) VALUES
+  ('review_1', 'booking_3', 'user_2', 'mock_owner_5', 'car_7',
+    5, 'Great experience renting the Outback! Noah was super responsive and the car was spotless. Perfect for our moving day.',
+    '2026-02-06T10:00:00Z'),
+  -- Noah reviews Alex (the rentee)
+  ('review_2', 'booking_3', 'mock_owner_5', 'user_2', 'car_7',
+    4, 'Alex returned the car on time and in good condition. Would rent to again.',
+    '2026-02-06T14:00:00Z'),
+  -- booking_6: user_2 (Alex) rented car_10 from mock_owner_8 (Olivia) — completed
+  -- Alex reviews Olivia
+  ('review_3', 'booking_6', 'user_2', 'mock_owner_8', 'car_10',
+    5, 'The Telluride was perfect for our ski trip! Olivia even left extra blankets in the back. Highly recommend.',
+    '2026-01-21T09:00:00Z'),
+  -- Olivia reviews Alex
+  ('review_4', 'booking_6', 'mock_owner_8', 'user_2', 'car_10',
+    5, 'Alex was a fantastic renter. Car came back clean and fully fueled. Five stars!',
+    '2026-01-21T12:00:00Z')
+ON CONFLICT (id) DO NOTHING;
+
+-- Update user_profiles rating aggregates to match review data
+-- user_2 (Alex): reviewed by mock_owner_5 (4) and mock_owner_8 (5) → avg 4.50, count 2
+-- mock_owner_5 (Noah): reviewed by user_2 (5) → avg 5.00, count 1
+-- mock_owner_8 (Olivia): reviewed by user_2 (5) → avg 5.00, count 1
+UPDATE user_profiles SET rating_avg = 4.50, rating_count = 2 WHERE user_id = 'user_2';
+UPDATE user_profiles SET rating_avg = 5.00, rating_count = 1 WHERE user_id = 'mock_owner_5';
+UPDATE user_profiles SET rating_avg = 5.00, rating_count = 1 WHERE user_id = 'mock_owner_8';
 -- ============================================================
 -- Conversations
 -- ============================================================

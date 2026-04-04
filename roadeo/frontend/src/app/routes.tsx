@@ -16,41 +16,47 @@ import { InboxPage } from './pages/Inbox';
 import { UnifiedProfile } from './pages/UnifiedProfile';
 import { Root } from './Root';
 import { routerBasenameFromBaseUrl } from './routerBase';
+import { RenterGuard, RenteeGuard, AuthGuard, GuestRoute } from './components/ProtectedRoute';
 
 export const router = createBrowserRouter([
   {
     path: '/',
     Component: Root,
     children: [
+      // Public routes
       { index: true, Component: Landing },
       { path: 'owner', Component: OwnerLanding },
-      { path: 'login', Component: Login },
-      { path: 'register', Component: Register },
-      
-      // Renter routes
-      { path: 'renter/dashboard', Component: RenterDashboard },
-      { path: 'renter/listings', Component: RenterListings },
-      { path: 'renter/listings/new', Component: NewListing },
-      { path: 'owner/listings/new', Component: NewListing },
-      { path: 'renter/listings/edit/:id', Component: NewListing },
-      { path: 'renter/car/:id', Component: CarDetails },
-      { path: 'renter/bookings', Component: RenterBookings },
-      { path: 'renter/messages', Component: InboxPage },
-      { path: 'renter/messages/:threadId', Component: InboxPage },
-      { path: 'renter/profile', Component: UnifiedProfile },
-      
+
+      // Guest-only routes (redirect to dashboard if already logged in)
+      { path: 'login', element: <GuestRoute><Login /></GuestRoute> },
+      { path: 'register', element: <GuestRoute><Register /></GuestRoute> },
+
+      // Renter (car owner) routes
+      { path: 'renter/dashboard', element: <RenterGuard><RenterDashboard /></RenterGuard> },
+      { path: 'renter/listings', element: <RenterGuard><RenterListings /></RenterGuard> },
+      { path: 'renter/listings/new', element: <RenterGuard><NewListing /></RenterGuard> },
+      { path: 'owner/listings/new', element: <RenterGuard><NewListing /></RenterGuard> },
+      { path: 'renter/listings/edit/:id', element: <RenterGuard><NewListing /></RenterGuard> },
+      { path: 'renter/car/:id', element: <RenterGuard><CarDetails /></RenterGuard> },
+      { path: 'renter/bookings', element: <RenterGuard><RenterBookings /></RenterGuard> },
+      { path: 'renter/messages', element: <RenterGuard><InboxPage /></RenterGuard> },
+      { path: 'renter/messages/:threadId', element: <RenterGuard><InboxPage /></RenterGuard> },
+      { path: 'renter/profile', element: <RenterGuard><UnifiedProfile /></RenterGuard> },
+
       // Rentee routes
-      { path: 'rentee/dashboard', Component: RenteeDashboard },
-      { path: 'rentee/trip-details', Component: TripDetailsFilters },
-      { path: 'rentee/search', Component: CarSearch },
-      { path: 'rentee/car/:id', Component: CarDetails },
-      { path: 'rentee/trips', Component: RenteeTrips },
-      { path: 'rentee/messages', Component: InboxPage },
-      { path: 'rentee/messages/:threadId', Component: InboxPage },
-      { path: 'rentee/inbox', Component: InboxPage },
-      { path: 'rentee/profile', Component: UnifiedProfile },
-      { path: 'profile', Component: UnifiedProfile },
-      
+      { path: 'rentee/dashboard', element: <RenteeGuard><RenteeDashboard /></RenteeGuard> },
+      { path: 'rentee/trip-details', element: <RenteeGuard><TripDetailsFilters /></RenteeGuard> },
+      { path: 'rentee/search', element: <RenteeGuard><CarSearch /></RenteeGuard> },
+      { path: 'rentee/car/:id', element: <RenteeGuard><CarDetails /></RenteeGuard> },
+      { path: 'rentee/trips', element: <RenteeGuard><RenteeTrips /></RenteeGuard> },
+      { path: 'rentee/messages', element: <RenteeGuard><InboxPage /></RenteeGuard> },
+      { path: 'rentee/messages/:threadId', element: <RenteeGuard><InboxPage /></RenteeGuard> },
+      { path: 'rentee/inbox', element: <RenteeGuard><InboxPage /></RenteeGuard> },
+      { path: 'rentee/profile', element: <RenteeGuard><UnifiedProfile /></RenteeGuard> },
+
+      // Role-agnostic authenticated routes
+      { path: 'profile', element: <AuthGuard><UnifiedProfile /></AuthGuard> },
+
       // Catch-all
       { path: '*', element: <Navigate to="/" replace /> },
     ],

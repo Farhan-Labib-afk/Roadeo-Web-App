@@ -30,7 +30,7 @@ const loginSchema = z.object({
 router.post('/auth/register', authLimiter, validate(registerSchema), async (req, res, next) => {
   try {
     const result = await registerUser(req.body);
-    res.status(201).json(result);
+    res.status(201).json({ data: result });
   } catch (err) {
     next(err);
   }
@@ -46,7 +46,7 @@ router.post('/auth/login', authLimiter, validate(loginSchema), async (req, res, 
   try {
     const { email, password } = req.body;
     const result = await loginUser(email, password);
-    res.status(200).json(result);
+    res.status(200).json({ data: result });
   } catch (err) {
     next(err);
   }
@@ -65,6 +65,34 @@ router.get('/auth/me', authenticate, async (req, res, next) => {
   } catch (err) {
     next(err);
   }
+});
+
+/**
+ * GET /api/auth/session
+ *
+ * Lightweight session check — returns the authenticated user if the
+ * JWT is valid, or 401 if not. Used by the frontend to verify that
+ * the stored token is still good on app load / tab focus.
+ */
+router.get('/auth/session', authenticate, async (req, res, next) => {
+  try {
+    const user = await getCurrentUser(req.user!.userId);
+    res.status(200).json(user);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/auth/logout
+ *
+ * Acknowledge a logout request. With stateless JWT there is no
+ * server-side session to destroy, but this endpoint lets the
+ * frontend call a real API on logout and gives us a hook to add
+ * token-blocklist logic later if needed.
+ */
+router.post('/auth/logout', authenticate, (_req, res) => {
+  res.status(200).json({ message: 'Logged out successfully' });
 });
 
 export default router;
