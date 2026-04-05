@@ -28,6 +28,7 @@ services:
       JWT_SECRET: ${JWT_SECRET:-dev-secret-change-in-production-min-32-chars}
       NODE_ENV: ${NODE_ENV:-development}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:4173}
+      LLM_API_KEY: ${LLM_API_KEY:-}
     depends_on:
       postgres:
         condition: service_healthy

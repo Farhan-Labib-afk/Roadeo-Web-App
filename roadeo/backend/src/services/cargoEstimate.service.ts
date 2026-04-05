@@ -74,7 +74,8 @@ Use real manufacturer specs or close approximations. All numbers must be integer
       ],
     });
 
-    const text = response.content[0].type === 'text' ? response.content[0].text.trim() : '';
+    const raw = response.content[0].type === 'text' ? response.content[0].text.trim() : '';
+    const text = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/,'');
     const parsed = JSON.parse(text);
 
     const specs: CargoSpecs = {
@@ -128,7 +129,8 @@ Only include features from the list above that this vehicle typically has. Be ac
       ],
     });
 
-    const text = response.content[0].type === 'text' ? response.content[0].text.trim() : '';
+    const raw = response.content[0].type === 'text' ? response.content[0].text.trim() : '';
+    const text = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
     const parsed = JSON.parse(text);
 
     if (!Array.isArray(parsed.features)) {
