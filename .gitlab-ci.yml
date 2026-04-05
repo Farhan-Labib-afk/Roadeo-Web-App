@@ -56,7 +56,7 @@ cache:
 .backend_job: &backend_job
   before_script:
     - cd "$BACKEND_DIR"
-    - npm ci --cache "$BACKEND_NPM_CONFIG_CACHE" --prefer-offline
+    - npm install --cache "$BACKEND_NPM_CONFIG_CACHE" --prefer-offline
 
 backend:typecheck:
   stage: verify
