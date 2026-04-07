@@ -626,6 +626,7 @@ export function RenterDashboard() {
                 <Link to="/renter/listings" className="text-sm font-medium transition-colors hover:text-[#D85C2F]">Listings</Link>
                 <Link to="/renter/bookings" className="text-sm font-medium transition-colors hover:text-[#D85C2F]">Bookings</Link>
                 <Link to="/renter/messages" className="text-sm font-medium transition-colors hover:text-[#D85C2F]">Messages</Link>
+                <Link to="/renter/earnings">Earnings</Link>
               </div>
 
               <div className="flex items-center gap-2 sm:gap-3">
