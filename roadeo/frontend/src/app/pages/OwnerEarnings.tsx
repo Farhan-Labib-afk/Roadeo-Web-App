@@ -154,7 +154,7 @@ export function OwnerEarnings() {
   // Fetch data
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    setTimeout(() => { if (!cancelled) setLoading(true); }, 0);
 
     fetchOwnerEarnings()
       .then((data) => {
