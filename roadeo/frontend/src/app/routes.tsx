@@ -17,6 +17,7 @@ import { UnifiedProfile } from './pages/UnifiedProfile';
 import { Root } from './Root';
 import { routerBasenameFromBaseUrl } from './routerBase';
 import { RenterGuard, RenteeGuard, AuthGuard, GuestRoute } from './components/ProtectedRoute';
+import { OwnerEarnings } from './pages/OwnerEarnings';
 
 export const router = createBrowserRouter([
   {
@@ -53,7 +54,7 @@ export const router = createBrowserRouter([
       { path: 'rentee/messages/:threadId', element: <RenteeGuard><InboxPage /></RenteeGuard> },
       { path: 'rentee/inbox', element: <RenteeGuard><InboxPage /></RenteeGuard> },
       { path: 'rentee/profile', element: <RenteeGuard><UnifiedProfile /></RenteeGuard> },
-
+      { path: 'renter/earnings', element: <RenterGuard><OwnerEarnings /></RenterGuard> },
       // Role-agnostic authenticated routes
       { path: 'profile', element: <AuthGuard><UnifiedProfile /></AuthGuard> },
 
