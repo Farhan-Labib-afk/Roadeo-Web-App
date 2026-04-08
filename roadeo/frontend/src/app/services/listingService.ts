@@ -355,6 +355,14 @@ export async function updateOwnerListing(
   return normalizeCar(response);
 }
 
+type EstimateResponse = {
+  cargoVolumeL?: number;
+  trunkDepthCm?: number;
+  trunkWidthCm?: number;
+  trunkHeightCm?: number;
+  features?: string[];
+};
+
 /**
  * Estimate cargo using AI
  */
@@ -363,11 +371,16 @@ export async function estimateCargoFromVehicle(input: {
   model: string;
   year: number;
   seats: number;
-}): Promise<unknown> {
-  return requestJson("/api/cars/estimate-cargo", {
-    method: "POST",
-    body: JSON.stringify(input),
-  });
+}): Promise<EstimateResponse> {
+  const response = await requestJson<EstimateResponse>(
+    "/api/cars/estimate-cargo",
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    }
+  );
+
+  return response;
 }
 
 /**
@@ -378,9 +391,14 @@ export async function estimateFeaturesFromVehicle(input: {
   model: string;
   year: number;
   seats: number;
-}): Promise<unknown> {
-  return requestJson("/api/cars/estimate-features", {
-    method: "POST",
-    body: JSON.stringify(input),
-  });
+}): Promise<EstimateResponse> {
+  const response = await requestJson<EstimateResponse>(
+    "/api/cars/estimate-features",
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    }
+  );
+
+  return response;
 }
