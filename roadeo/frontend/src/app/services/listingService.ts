@@ -223,7 +223,7 @@ export async function fetchOwnerListings(): Promise<Car[]> {
 }
 
 export async function fetchOwnerListingDetail(carId: string): Promise<Car> {
-  const payload = await requestJson<unknown>(`/api/cars/${carId}`);
+  const payload = await requestJson<unknown>(`/api/cars/${carId}`,  { method: "GET" });
   return normalizeCar(payload);
 }
 
