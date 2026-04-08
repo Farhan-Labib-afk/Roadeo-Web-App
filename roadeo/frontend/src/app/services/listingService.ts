@@ -268,7 +268,7 @@ function buildListingRequestBody(payload: Partial<ListingPayload>): Record<strin
   if (payload.imageUrl !== undefined) body.imageUrl = payload.imageUrl.trim();
 
   if (payload.imageUrls !== undefined) {
-    body.imageUrls = payload.imageUrls.map((img) => img.trim()).filter(Boolean);
+    body.imageUrls = payload.imageUrls.map((image) => image.trim()).filter(Boolean);
   }
 
   if (payload.pricePerDay !== undefined) body.pricePerDay = payload.pricePerDay.trim();
@@ -347,7 +347,7 @@ export async function updateOwnerListing(
 ): Promise<Car> {
   const body = buildListingRequestBody(payload);
 
-  const response = await requestJson<unknown>("/api/cars", {
+  const response = await requestJson<unknown>(`/api/cars/${carId}`, {
     method: "PATCH",
     body: JSON.stringify(body),
   });
