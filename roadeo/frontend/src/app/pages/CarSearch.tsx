@@ -488,17 +488,31 @@ export function CarSearch() {
     placeholderData: (previous) => previous,
   });
 
-  const compatibleCars = inventoryQuery.data?.compatible || [];
-  const incompatibleCars = inventoryQuery.data?.incompatible || [];
+  const compatibleCars = useMemo(
+    () => inventoryQuery.data?.compatible ?? [],
+    [inventoryQuery.data?.compatible],
+  );
+  const incompatibleCars = useMemo(
+    () => inventoryQuery.data?.incompatible ?? [],
+    [inventoryQuery.data?.incompatible],
+  );
   const hiddenByZoneCount = inventoryQuery.data?.hiddenByZoneCount || 0;
   const hiddenByCargoCount = inventoryQuery.data?.hiddenByCargoCount || 0;
   const visibleCars = compatibleCars.slice(0, visibleCount);
-  const mapCars = showIncompatible ? [...compatibleCars, ...incompatibleCars] : compatibleCars;
+  const mapCars = useMemo(
+    () => (showIncompatible ? [...compatibleCars, ...incompatibleCars] : compatibleCars),
+    [compatibleCars, incompatibleCars, showIncompatible],
+  );
   const hasMore = visibleCount < compatibleCars.length;
   const countVisible = showIncompatible ? compatibleCars.length + incompatibleCars.length : compatibleCars.length;
   const detailsQuery = queryString;
   const renteeInboxHref = buildInboxPath('rentee');
-  const selectedMapCar = mapCars.find((item) => item.id === selectedMapCarId) ?? mapCars[0] ?? null;
+  const effectiveSelectedMapCarId =
+    selectedMapCarId && mapCars.some((item) => item.id === selectedMapCarId)
+      ? selectedMapCarId
+      : mapCars[0]?.id ?? null;
+  const selectedMapCar =
+    mapCars.find((item) => item.id === effectiveSelectedMapCarId) ?? mapCars[0] ?? null;
   const mapPoints = useMemo(
     () => mapCars.map((item, index) => ({ item, point: deriveMapPoint(item, index) })),
     [mapCars],
@@ -547,17 +561,6 @@ export function CarSearch() {
 
     return () => ctx.revert();
   }, [inventoryQuery.isLoading, queryString, showIncompatible, compatibleCars.length, incompatibleCars.length]);
-
-  useEffect(() => {
-    if (!mapCars.length) {
-      setSelectedMapCarId(null);
-      return;
-    }
-
-    setSelectedMapCarId((current) =>
-      current && mapCars.some((item) => item.id === current) ? current : mapCars[0].id,
-    );
-  }, [mapCars]);
 
   useEffect(() => {
     const syncView = () => {
@@ -1119,7 +1122,7 @@ export function CarSearch() {
                               minCargoVolumeL={appliedFilters.minCargoVolumeL}
                               requiresSeatsFoldFlat={appliedFilters.requiresSeatsFoldFlat}
                               detailsQuery={detailsQuery}
-                              isHighlighted={selectedMapCarId === item.id}
+                              isHighlighted={effectiveSelectedMapCarId === item.id}
                               onPreview={() => setSelectedMapCarId(item.id)}
                             />
                           ))}
@@ -1143,7 +1146,7 @@ export function CarSearch() {
                       <div className={resultsView === 'split' ? 'xl:sticky xl:top-28 xl:self-start' : ''}>
                         <SearchResultsMap
                           items={mapPoints}
-                          selectedCarId={selectedMapCarId}
+                          selectedCarId={effectiveSelectedMapCarId}
                           onSelect={setSelectedMapCarId}
                           locationTitle={locationTitle}
                           selectedCar={selectedMapCar}
