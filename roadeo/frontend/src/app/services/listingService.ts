@@ -182,7 +182,7 @@ function normalizeCar(value: unknown): Car {
   return {
     id: readString(record.id, "id"),
     ownerId: readString(record.ownerId, "ownerId"),
-    ownerName: readString(record.ownerName, "ownerName"),
+    ownerName: readOptionalString(record.ownerName) ?? "Unknown",
     make: readString(record.make, "make"),
     model: readString(record.model, "model"),
     year: readNumber(record.year, "year"),
