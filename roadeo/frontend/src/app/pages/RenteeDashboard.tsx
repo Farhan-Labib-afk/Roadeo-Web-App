@@ -611,12 +611,6 @@ export function RenteeDashboard() {
                   >
                     About
                   </DropdownMenuItem>
-                  <DropdownMenuItem
-                    className="cursor-pointer rounded-xl border border-[#D85C2F]/35 bg-[#D85C2F]/16 px-3 py-2 text-sm font-semibold text-[#D85C2F] focus:bg-[#D85C2F]/24 focus:text-[#A94624]"
-                    onSelect={() => navigate('/renter/dashboard')}
-                  >
-                    Switch to Renter
-                  </DropdownMenuItem>
                   <DropdownMenuSeparator className="my-2 bg-[#]/12" />
                   <DropdownMenuItem
                     className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium text-[#D85C2F] focus:bg-[#D85C2F]/14 focus:text-[#D85C2F]"
