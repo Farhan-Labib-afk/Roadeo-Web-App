@@ -363,7 +363,7 @@ export async function estimateCargoFromVehicle(input: {
   model: string;
   year: number;
   seats: number;
-}) {
+}): Promise<unknown> {
   return requestJson("/api/cars/estimate-cargo", {
     method: "POST",
     body: JSON.stringify(input),
@@ -378,7 +378,7 @@ export async function estimateFeaturesFromVehicle(input: {
   model: string;
   year: number;
   seats: number;
-}) {
+}): Promise<unknown> {
   return requestJson("/api/cars/estimate-features", {
     method: "POST",
     body: JSON.stringify(input),
