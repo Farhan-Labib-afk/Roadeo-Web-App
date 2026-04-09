@@ -35,7 +35,7 @@ const createBookingSchema = z.object({
 });
 
 const updateStatusSchema = z.object({
-  status: z.enum(['approved', 'rejected', 'cancelled']),
+  status: z.enum(['approved', 'rejected', 'cancelled', 'completed']),
   message: z.string().trim().max(500).optional(),
 }).superRefine((data, ctx) => {
   if (data.status === 'rejected' && !data.message) {

@@ -28,7 +28,7 @@ export type CreateBookingPayload = {
   message?: string;
 };
 
-export type MutableBookingStatus = Exclude<BookingStatus, "pending" | "completed">;
+export type MutableBookingStatus = Exclude<BookingStatus, "pending">;
 
 export type UpdateBookingStatusPayload = {
   status: MutableBookingStatus;
@@ -491,6 +491,13 @@ export async function cancelBookingRequest(
   options: BookingRequestOptions = {},
 ): Promise<Booking> {
   return updateBookingStatusRequest(bookingId, { status: "cancelled", message }, options);
+}
+
+export async function completeBookingRequest(
+  bookingId: string,
+  options: BookingRequestOptions = {},
+): Promise<Booking> {
+  return updateBookingStatusRequest(bookingId, { status: "completed" }, options);
 }
 
 export async function fetchBookedDates(

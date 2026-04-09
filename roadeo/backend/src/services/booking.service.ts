@@ -5,7 +5,7 @@ import { AppError } from '../middleware/errorHandler.js';
 import type { BookingStatus } from '../types/index.js';
 import { mapCarRecordToApiCar } from './car.mapper.js';
 
-type MutableBookingStatus = Exclude<BookingStatus, 'pending' | 'completed'>;
+type MutableBookingStatus = Exclude<BookingStatus, 'pending'>;
 
 /**
  * Valid booking status transitions, enforced server-side.
@@ -17,6 +17,7 @@ const VALID_TRANSITIONS: Record<string, { to: MutableBookingStatus; by: 'owner' 
     { to: 'cancelled', by: 'rentee' },
   ],
   approved: [
+    { to: 'completed', by: 'owner' },
     { to: 'cancelled', by: 'either' },
   ],
 };
