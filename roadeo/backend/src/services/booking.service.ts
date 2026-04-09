@@ -4,6 +4,7 @@ import { bookings, cars, users } from '../db/schema.js';
 import { AppError } from '../middleware/errorHandler.js';
 import type { BookingStatus } from '../types/index.js';
 import { mapCarRecordToApiCar } from './car.mapper.js';
+import { userProfiles } from '../db/schema.js';
 
 type MutableBookingStatus = Exclude<BookingStatus, 'pending' | 'completed'>;
 
@@ -202,7 +203,17 @@ export async function createBooking(data: {
   }
 
   const days = Math.ceil((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24));
-  const totalPrice = (days * parseFloat(car.pricePerDay)).toFixed(2);
+  const basePrice = days * parseFloat(car.pricePerDay);
+  // [STUDENT FEATURE] Apply 20% discount for verified UofC students
+  const profileResult = await db.select({ studentVerified: userProfiles.studentVerified })
+    .from(userProfiles)
+    .where(eq(userProfiles.userId, data.renteeId))
+    .limit(1);
+
+  const STUDENT_DISCOUNT = 0.20;
+  const isStudent = profileResult[0]?.studentVerified ?? false;
+  const totalPrice = (isStudent ? basePrice * (1 - STUDENT_DISCOUNT) : basePrice).toFixed(2);
+
   const bookingId = `booking_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const rentee = renteeResult[0];
 

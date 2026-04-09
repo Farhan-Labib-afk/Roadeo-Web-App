@@ -28,6 +28,10 @@ CREATE TABLE IF NOT EXISTS user_profiles (
   rating_avg NUMERIC(3,2) NOT NULL DEFAULT 0.00,
   rating_count INT NOT NULL DEFAULT 0,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  -- [STUDENT FEATURE] Stores verified UofC student email and verification status
+  student_email TEXT,
+  student_verified BOOLEAN NOT NULL DEFAULT FALSE,
+  student_verified_at TIMESTAMPTZ,
 
   CONSTRAINT chk_profile_rating CHECK (rating_avg >= 0 AND rating_avg <= 5),
   CONSTRAINT chk_profile_rating_count CHECK (rating_count >= 0)
@@ -163,6 +167,17 @@ CREATE TABLE IF NOT EXISTS messages (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 
   CONSTRAINT chk_msgs_role CHECK (sender_role IN ('renter', 'rentee'))
+);
+
+-- [STUDENT FEATURE] One-time email verification tokens for UofC student discount
+CREATE TABLE IF NOT EXISTS student_verification_tokens (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  student_email TEXT NOT NULL,
+  token TEXT NOT NULL UNIQUE,
+  expires_at TIMESTAMPTZ NOT NULL,
+  used_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- Indexes for query performance

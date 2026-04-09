@@ -7,6 +7,7 @@ import {
   Check,
   ChevronDown,
   Edit3,
+  GraduationCap,
   Inbox,
   LogOut,
   Mail,
@@ -105,6 +106,8 @@ export function UnifiedProfile() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [activeTab, setActiveTab] = useState<ProfileTab>('personal');
   const [isEditing, setIsEditing] = useState(false);
+  const [studentEmailInput, setStudentEmailInput] = useState(''); // [STUDENT FEATURE] State for student verification email input and loading
+  const [studentVerifyLoading, setStudentVerifyLoading] = useState(false);
 
   // Form state for editing
   const [editName, setEditName] = useState('');
@@ -488,6 +491,74 @@ export function UnifiedProfile() {
                 {tab === 'personal' ? 'Personal Info' : tab === 'preferences' ? 'Preferences' : 'Security'}
               </button>
             ))}
+          </div>
+          {/* [STUDENT FEATURE] Student Discount Card — shows verified badge or email input form */}
+          <div className="profile-item rounded-[1.6rem] border border-[#2C2F33]/10 bg-white/70 p-6 shadow-[0_8px_24px_rgba(18,20,23,0.05)] backdrop-blur sm:p-8">
+            <div className="mb-4 flex items-center gap-3">
+              <div className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#D85C2F]/10 text-[#D85C2F]">
+                <GraduationCap className="size-5" />
+              </div>
+              <div>
+                <h2 className="text-lg font-semibold">Student Discount</h2>
+                <p className="text-xs text-[#2C2F33]/60">20% off all bookings for verified UofC students</p>
+              </div>
+            </div>
+
+            {profile?.verification.studentVerified ? (
+              <div className="flex items-center gap-2 rounded-xl border border-green-200 bg-green-50 px-4 py-3">
+                <Check className="size-4 text-green-600" />
+                <div>
+                  <p className="text-sm font-medium text-green-700">Student status verified</p>
+                  <p className="text-xs text-green-600/70">{profile?.verification.studentEmail}</p>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-sm text-[#2C2F33]/60">
+                  Enter your <span className="font-medium text-[#121417]">@ucalgary.ca</span> email to receive a verification link.
+                </p>
+                <div className="flex gap-2">
+                  <input
+                    type="email"
+                    value={studentEmailInput}
+                    onChange={(e) => setStudentEmailInput(e.target.value)}
+                    placeholder="yourname@ucalgary.ca"
+                    className="flex-1 rounded-full border border-[#2C2F33]/16 bg-[#F4EFE8]/60 px-4 py-2 text-sm outline-none transition focus:border-[#D85C2F]/50"
+                  />
+                  <button
+                    type="button"
+                    disabled={studentVerifyLoading || !studentEmailInput.endsWith('@ucalgary.ca')}
+                    onClick={async () => {
+                      setStudentVerifyLoading(true);
+                      try {
+                        const token = readAuthToken();
+                        const apiBase = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? 'http://localhost:4000';
+                        const res = await fetch(`${apiBase}/api/student/verify-request`, {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                          body: JSON.stringify({ studentEmail: studentEmailInput }),
+                        });
+                        if (!res.ok) {
+                          const err = await res.json();
+                          toast.error(err?.error?.message ?? 'Failed to send verification email');
+                        } else {
+                          toast.success('Verification email sent — check your UofC inbox!');
+                          setStudentEmailInput('');
+                        }
+                      } catch (err) {
+                        console.error('Student verify error:', err);
+                        toast.error('Something went wrong. Please try again.');
+                      } finally {
+                        setStudentVerifyLoading(false);
+                      }
+                    }}
+                    className="rounded-full border border-[#D85C2F] bg-[#D85C2F] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#C04D24] disabled:opacity-40"
+                  >
+                    {studentVerifyLoading ? 'Sending...' : 'Verify'}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Loading state */}

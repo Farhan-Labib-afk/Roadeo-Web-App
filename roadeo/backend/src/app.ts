@@ -13,6 +13,7 @@ import inventoryRouter from './routes/inventory.js';
 import bookingsRouter from './routes/bookings.js';
 import messagesRouter from './routes/messages.js';
 import reviewsRouter from './routes/reviews.js';
+import studentRouter from './routes/student.js';
 
 const app = express();
 
@@ -46,6 +47,7 @@ app.use('/api', inventoryRouter);
 app.use('/api', bookingsRouter);
 app.use('/api', messagesRouter);
 app.use('/api', reviewsRouter);
+app.use('/api/student', studentRouter); // [STUDENT FEATURE] Handles POST /verify-request and GET /verify-confirm
 
 // Global error handler — must be registered last
 app.use(errorHandler);

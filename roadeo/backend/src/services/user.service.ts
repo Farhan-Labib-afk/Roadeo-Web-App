@@ -15,6 +15,8 @@ type UnifiedProfile = {
     emailVerified: boolean;
     phoneVerified: boolean;
     idVerified: boolean;
+    studentVerified: boolean; // [STUDENT FEATURE] UofC student verification status
+    studentEmail: string | null;
   };
 };
 
@@ -50,6 +52,8 @@ function mapUnifiedProfile(
     emailVerified: boolean;
     phoneVerified: boolean;
     idVerified: boolean;
+    studentVerified: boolean; // [STUDENT FEATURE] Included so frontend can show verified badge and apply discount UI
+    studentEmail: string | null;
   },
 ): UnifiedProfile {
   return {
@@ -64,6 +68,8 @@ function mapUnifiedProfile(
       emailVerified: profile.emailVerified,
       phoneVerified: profile.phoneVerified,
       idVerified: profile.idVerified,
+      studentVerified: profile.studentVerified,
+      studentEmail: profile.studentEmail,
     },
   };
 }
