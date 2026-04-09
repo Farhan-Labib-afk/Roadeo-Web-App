@@ -42,6 +42,13 @@ export type ListingPayload = {
   available?: boolean;
 };
 
+export type ArchivedCar = Car & {
+  archived: boolean;
+  deletedAt: string;
+  archiveExpiresAt: string;
+  archiveDaysRemaining: number;
+};
+
 export class ListingServiceError extends Error {
   readonly status: number;
   readonly code: string;
@@ -159,6 +166,23 @@ function normalizeCar(value: unknown): Car {
       ? record.features.filter((item): item is string => typeof item === "string")
       : [],
     createdAt,
+  };
+}
+
+function normalizeArchivedCar(value: unknown): ArchivedCar {
+  const record = asRecord(value);
+  if (!record) {
+    throw new Error("Invalid archived listing payload: expected object");
+  }
+
+  const car = normalizeCar(record);
+
+  return {
+    ...car,
+    archived: typeof record.archived === "boolean" ? record.archived : true,
+    deletedAt: readString(record.deletedAt, "car.deletedAt"),
+    archiveExpiresAt: readString(record.archiveExpiresAt, "car.archiveExpiresAt"),
+    archiveDaysRemaining: readNumber(record.archiveDaysRemaining, "car.archiveDaysRemaining"),
   };
 }
 
@@ -306,6 +330,21 @@ export async function fetchOwnerListings(): Promise<Car[]> {
   return cars.map(normalizeCar);
 }
 
+export async function fetchArchivedOwnerListings(): Promise<ArchivedCar[]> {
+  const payload = await requestJson<OwnerCarsEnvelope>("/api/cars/archived", {
+    method: "GET",
+  });
+
+  const record = asRecord(payload) as OwnerCarsEnvelope | null;
+  const cars = record?.cars ?? payload;
+
+  if (!Array.isArray(cars)) {
+    throw new Error("Invalid archived owner listings payload: expected array");
+  }
+
+  return cars.map(normalizeArchivedCar);
+}
+
 export async function fetchOwnerListingDetail(carId: string): Promise<Car> {
   const payload = await requestJson<unknown>(`/api/cars/${carId}`, {
     method: "GET",
@@ -329,6 +368,14 @@ export async function updateOwnerListing(carId: string, payload: Partial<Listing
   const response = await requestJson<unknown>(`/api/cars/${carId}`, {
     method: "PATCH",
     body: JSON.stringify(body),
+  });
+
+  return normalizeCar(response);
+}
+
+export async function restoreOwnerListing(carId: string): Promise<Car> {
+  const response = await requestJson<unknown>(`/api/cars/${carId}/restore`, {
+    method: "PATCH",
   });
 
   return normalizeCar(response);

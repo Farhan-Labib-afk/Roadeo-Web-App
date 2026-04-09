@@ -8,6 +8,8 @@ import { mapCarRecordToApiCar } from './car.mapper.js';
 
 const MIN_CAR_IMAGES = 3;
 const MAX_CAR_IMAGES = 6;
+const ARCHIVE_RETENTION_DAYS = 90;
+const ARCHIVE_RETENTION_MS = ARCHIVE_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
 function normalizeImageUrls(imageUrls: string[] | undefined): string[] {
   if (!Array.isArray(imageUrls)) {
@@ -120,6 +122,56 @@ function resolveOptionalImages(data: {
   };
 }
 
+function archiveCutoffDate(now = new Date()): Date {
+  return new Date(now.getTime() - ARCHIVE_RETENTION_MS);
+}
+
+function archiveExpiresAt(deletedAt: Date): Date {
+  return new Date(deletedAt.getTime() + ARCHIVE_RETENTION_MS);
+}
+
+function archiveDaysRemaining(deletedAt: Date, now = new Date()): number {
+  const expiresAt = archiveExpiresAt(deletedAt).getTime();
+  const remainingMs = expiresAt - now.getTime();
+  if (remainingMs <= 0) return 0;
+  return Math.ceil(remainingMs / (24 * 60 * 60 * 1000));
+}
+
+async function purgeExpiredArchivedCars(ownerId?: string) {
+  const cutoff = archiveCutoffDate();
+
+  const conditions = [
+    sql`${cars.deletedAt} IS NOT NULL`,
+    sql`${cars.deletedAt} < ${cutoff}`,
+  ];
+
+  if (ownerId) {
+    conditions.push(eq(cars.ownerId, ownerId));
+  }
+
+  await db.delete(cars).where(and(...conditions));
+}
+
+function mapArchivedCarRecordToApiCar(car: typeof cars.$inferSelect) {
+  const deletedAt = car.deletedAt;
+  const base = mapCarRecordToApiCar(car);
+
+  if (!deletedAt) {
+    return {
+      ...base,
+      archived: false,
+    };
+  }
+
+  return {
+    ...base,
+    archived: true,
+    deletedAt: deletedAt.toISOString(),
+    archiveExpiresAt: archiveExpiresAt(deletedAt).toISOString(),
+    archiveDaysRemaining: archiveDaysRemaining(deletedAt),
+  };
+}
+
 /**
  * Get all cars owned by a specific user (for the owner's listing management page).
  * Excludes soft-deleted cars.
@@ -130,6 +182,8 @@ export async function getOwnerCars(ownerId: string, filters: {
   page?: number;
   limit?: number;
 } = {}) {
+  await purgeExpiredArchivedCars(ownerId);
+
   const conditions = [
     eq(cars.ownerId, ownerId),
     sql`${cars.deletedAt} IS NULL`,
@@ -185,11 +239,73 @@ export async function getOwnerCars(ownerId: string, filters: {
 }
 
 /**
+ * Get archived cars owned by a specific user.
+ * Only returns soft-deleted cars that are still within the 90-day archive window.
+ */
+export async function getArchivedOwnerCars(ownerId: string, filters: {
+  search?: string;
+  page?: number;
+  limit?: number;
+} = {}) {
+  await purgeExpiredArchivedCars(ownerId);
+
+  const conditions = [
+    eq(cars.ownerId, ownerId),
+    sql`${cars.deletedAt} IS NOT NULL`,
+    sql`${cars.deletedAt} >= ${archiveCutoffDate()}`,
+  ];
+
+  const trimmedSearch = filters.search?.trim();
+  if (trimmedSearch) {
+    const pattern = `%${trimmedSearch.toLowerCase()}%`;
+    conditions.push(sql`
+      LOWER(${cars.make}) LIKE ${pattern}
+      OR LOWER(${cars.model}) LIKE ${pattern}
+      OR LOWER(${cars.location}) LIKE ${pattern}
+      OR LOWER(${cars.city}) LIKE ${pattern}
+      OR CAST(${cars.year} AS TEXT) LIKE ${pattern}
+    `);
+  }
+
+  const limit = Math.min(filters.limit ?? 20, 50);
+  const page = Math.max(filters.page ?? 1, 1);
+  const offset = (page - 1) * limit;
+  const whereClause = and(...conditions);
+
+  const [rows, countResult] = await Promise.all([
+    db.select()
+      .from(cars)
+      .where(whereClause)
+      .orderBy(sql`${cars.deletedAt} DESC`)
+      .limit(limit)
+      .offset(offset),
+    db.select({ count: sql<number>`count(*)::int` })
+      .from(cars)
+      .where(whereClause),
+  ]);
+
+  const total = countResult[0]?.count ?? 0;
+
+  return {
+    cars: rows.map((car) => mapArchivedCarRecordToApiCar(car)),
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages: total > 0 ? Math.ceil(total / limit) : 0,
+      hasMore: offset + limit < total,
+    },
+  };
+}
+
+/**
  * Get a single car by ID, scoped to the authenticated owner.
  * Returns 404 if the car does not belong to the requesting owner or
  * has been soft-deleted. Used by the owner CRUD detail route.
  */
 export async function getOwnerCarById(carId: string, ownerId: string) {
+  await purgeExpiredArchivedCars(ownerId);
+
   const result = await db.select()
     .from(cars)
     .where(and(
@@ -207,10 +323,12 @@ export async function getOwnerCarById(carId: string, ownerId: string) {
 }
 
 /**
- * Get a single car by ID with owner information.
+ * Get a single public car by ID with owner information.
  * Used internally (e.g. by inventory detail).
  */
 export async function getCarById(carId: string) {
+  await purgeExpiredArchivedCars();
+
   const result = await db.select({
     car: cars,
     ownerName: users.name,
@@ -250,6 +368,8 @@ export async function getCarById(carId: string) {
  * as not found for public inventory consumers.
  */
 export async function getInventoryCarById(carId: string) {
+  await purgeExpiredArchivedCars();
+
   const result = await db.select({
     car: cars,
     ownerName: users.name,
@@ -326,6 +446,8 @@ export async function createCar(ownerId: string, data: {
   description: string;
   features?: string[];
 }) {
+  await purgeExpiredArchivedCars(ownerId);
+
   const ownerResult = await db.select({ name: users.name })
     .from(users)
     .where(eq(users.id, ownerId))
@@ -409,6 +531,8 @@ export async function updateCar(carId: string, ownerId: string, data: {
   available?: boolean;
   features?: string[];
 }) {
+  await purgeExpiredArchivedCars(ownerId);
+
   const existing = await db.select()
     .from(cars)
     .where(eq(cars.id, carId))
@@ -500,41 +624,117 @@ export async function updateCar(carId: string, ownerId: string, data: {
 }
 
 /**
+ * Restore an archived car listing if it is still within the 90-day archive window.
+ */
+export async function restoreCar(carId: string, ownerId: string) {
+  await purgeExpiredArchivedCars(ownerId);
+
+  const existing = await db.select({
+    id: cars.id,
+    ownerId: cars.ownerId,
+    deletedAt: cars.deletedAt,
+  })
+    .from(cars)
+    .where(eq(cars.id, carId))
+    .limit(1);
+
+  if (existing.length === 0) {
+    throw new AppError(404, 'NOT_FOUND', 'Archived listing not found');
+  }
+
+  const car = existing[0];
+
+  if (car.ownerId !== ownerId) {
+    throw new AppError(403, 'NOT_OWNER', 'You can only restore your own listings');
+  }
+
+  if (car.deletedAt === null) {
+    throw new AppError(409, 'CONFLICT', 'Listing is not archived');
+  }
+
+  if (car.deletedAt.getTime() < archiveCutoffDate().getTime()) {
+    throw new AppError(410, 'ARCHIVE_EXPIRED', 'This archived listing is no longer available for restoration');
+  }
+
+  const result = await db.update(cars)
+    .set({
+      deletedAt: null,
+      available: true,
+      updatedAt: new Date(),
+    })
+    .where(eq(cars.id, carId))
+    .returning();
+
+  if (result.length === 0) {
+    throw new AppError(404, 'NOT_FOUND', 'Archived listing not found');
+  }
+
+  return mapCarRecordToApiCar(result[0]);
+}
+
+/**
  * Soft-delete a car listing. Sets deleted_at instead of removing the row,
  * preserving booking and message history. Blocks deletion when active
  * (pending or approved) bookings exist.
  */
 export async function deleteCar(carId: string, ownerId: string) {
+  await purgeExpiredArchivedCars(ownerId);
+
   const existing = await db.select({ ownerId: cars.ownerId, deletedAt: cars.deletedAt })
     .from(cars)
     .where(eq(cars.id, carId))
     .limit(1);
 
-  if (existing.length === 0 || existing[0].deletedAt !== null) {
+  if (existing.length === 0) {
     throw new AppError(404, 'NOT_FOUND', 'Car listing not found');
+  }
+
+  if (existing[0].deletedAt !== null) {
+    throw new AppError(409, 'CONFLICT', 'Listing is already archived');
   }
 
   if (existing[0].ownerId !== ownerId) {
     throw new AppError(403, 'NOT_OWNER', 'You can only delete your own listings');
   }
 
-  const activeBookings = await db.select({ id: bookings.id })
+  const now = new Date();
+
+  const blockingBookings = await db.select({
+    id: bookings.id,
+    status: bookings.status,
+    endDate: bookings.endDate,
+  })
     .from(bookings)
     .where(and(
       eq(bookings.carId, carId),
-      sql`${bookings.status} IN ('pending', 'approved')`,
+      sql`(
+        ${bookings.status} = 'pending'
+        OR (${bookings.status} = 'approved' AND ${bookings.endDate} >= ${now})
+      )`,
     ))
     .limit(1);
 
-  if (activeBookings.length > 0) {
-    throw new AppError(409, 'CONFLICT', 'Cannot delete a listing with active bookings. Cancel or complete all pending and approved bookings first.');
+  if (blockingBookings.length > 0) {
+    throw new AppError(
+      409,
+      'CONFLICT',
+      'Cannot archive a listing with pending requests or ongoing/upcoming approved bookings.'
+    );
   }
 
   await db.update(cars)
-    .set({ deletedAt: new Date(), available: false, updatedAt: new Date() })
+    .set({
+      deletedAt: new Date(),
+      available: false,
+      updatedAt: new Date(),
+    })
     .where(eq(cars.id, carId));
 
-  return { deleted: true };
+  return {
+    deleted: true,
+    archived: true,
+    retentionDays: ARCHIVE_RETENTION_DAYS,
+  };
 }
 
 /**
@@ -554,6 +754,8 @@ export async function searchCars(filters: {
   limit?: number;
   offset?: number;
 }) {
+  await purgeExpiredArchivedCars();
+
   const conditions = [];
 
   conditions.push(sql`${cars.deletedAt} IS NULL`);
