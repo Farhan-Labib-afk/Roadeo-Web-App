@@ -90,7 +90,6 @@ beforeEach(() => {
 describe('car.service createCar', () => {
   it('derives ownerNameSnapshot from the authenticated owner record', async () => {
     selectResults = [
-      [],
       [{ name: 'Backend Owner' }],
     ];
 
@@ -171,7 +170,6 @@ describe('car.service createCar', () => {
 
   it('rejects create when fewer than 3 unique images are provided', async () => {
     selectResults = [
-      [],
       [{ name: 'Backend Owner' }],
     ];
 
@@ -201,7 +199,6 @@ describe('car.service createCar', () => {
 
   it('rejects create when more than 6 unique images are provided', async () => {
     selectResults = [
-      [],
       [{ name: 'Backend Owner' }],
     ];
 
@@ -236,7 +233,6 @@ describe('car.service createCar', () => {
 
   it('rejects create when imageUrl does not match the first imageUrls entry', async () => {
     selectResults = [
-      [],
       [{ name: 'Backend Owner' }],
     ];
 
@@ -267,7 +263,6 @@ describe('car.service createCar', () => {
 
   it('deduplicates and trims imageUrls during create while preserving the first unique image as cover', async () => {
     selectResults = [
-      [],
       [{ name: 'Backend Owner' }],
     ];
 
@@ -343,7 +338,6 @@ describe('car.service createCar', () => {
 describe('car.service getOwnerCarById', () => {
   it('returns the car when the owner matches', async () => {
     selectResults = [
-      [],
       [
         {
           id: 'car_1',
@@ -390,7 +384,6 @@ describe('car.service getOwnerCarById', () => {
   it('rejects when the car does not exist', async () => {
     selectResults = [
       [],
-      [],
     ];
 
     await expect(
@@ -418,7 +411,6 @@ describe('car.service updateCar', () => {
 
   it('rejects updates from non-owners', async () => {
     selectResults = [
-      [],
       [
         {
           ownerId: 'user_owner_1',
@@ -434,7 +426,6 @@ describe('car.service updateCar', () => {
 
   it('applies updates for the rightful owner on a live listing', async () => {
     selectResults = [
-      [],
       [
         {
           ownerId: 'user_owner_1',
@@ -494,7 +485,6 @@ describe('car.service updateCar', () => {
 
   it('updates images when a valid 3-image set is provided', async () => {
     selectResults = [
-      [],
       [
         {
           ownerId: 'user_owner_1',
@@ -580,7 +570,6 @@ describe('car.service updateCar', () => {
 
   it('rejects image updates when fewer than 3 unique images are provided', async () => {
     selectResults = [
-      [],
       [
         {
           ownerId: 'user_owner_1',
@@ -618,7 +607,6 @@ describe('car.service updateCar', () => {
 
   it('rejects image updates when more than 6 unique images are provided', async () => {
     selectResults = [
-      [],
       [
         {
           ownerId: 'user_owner_1',
@@ -661,7 +649,6 @@ describe('car.service updateCar', () => {
 
   it('rejects image updates when imageUrl does not match the first imageUrls entry', async () => {
     selectResults = [
-      [],
       [
         {
           ownerId: 'user_owner_1',
@@ -700,7 +687,6 @@ describe('car.service updateCar', () => {
 
   it('rejects image updates when only imageUrl is provided without imageUrls', async () => {
     selectResults = [
-      [],
       [
         {
           ownerId: 'user_owner_1',
@@ -734,7 +720,6 @@ describe('car.service updateCar', () => {
 
   it('rejects image updates when only imageUrls are provided without imageUrl', async () => {
     selectResults = [
-      [],
       [
         {
           ownerId: 'user_owner_1',
@@ -776,7 +761,6 @@ describe('car.service archive system', () => {
     const deletedAt = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
 
     selectResults = [
-      [],
       [
         {
           id: 'car_archived_1',
@@ -830,7 +814,6 @@ describe('car.service archive system', () => {
 
   it('archives a listing instead of hard deleting it', async () => {
     selectResults = [
-      [],
       [
         {
           ownerId: 'user_owner_1',
@@ -860,7 +843,6 @@ describe('car.service archive system', () => {
 
   it('rejects deleting a listing with active bookings', async () => {
     selectResults = [
-      [],
       [
         {
           ownerId: 'user_owner_1',
@@ -879,7 +861,6 @@ describe('car.service archive system', () => {
 
   it('rejects deleting an already archived listing', async () => {
     selectResults = [
-      [],
       [
         {
           ownerId: 'user_owner_1',
@@ -897,7 +878,6 @@ describe('car.service archive system', () => {
     const deletedAt = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000);
 
     selectResults = [
-      [],
       [
         {
           id: 'car_1',
@@ -964,7 +944,6 @@ describe('car.service archive system', () => {
     const deletedAt = new Date(Date.now() - 95 * 24 * 60 * 60 * 1000);
 
     selectResults = [
-      [],
       [
         {
           id: 'car_1',
@@ -981,7 +960,6 @@ describe('car.service archive system', () => {
 
   it('rejects restoring a non-archived listing', async () => {
     selectResults = [
-      [],
       [
         {
           id: 'car_1',
