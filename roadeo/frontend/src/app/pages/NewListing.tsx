@@ -145,6 +145,16 @@ async function fileToCompressedDataUrl(file: File): Promise<string> {
   return compressImageDataUrl(sourceDataUrl);
 }
 
+function normalizeListingImages(images: string[]): string[] {
+  return Array.from(
+    new Set(
+      images
+        .map((image) => image.trim())
+        .filter((image) => Boolean(image)),
+    ),
+  ).slice(0, MAX_IMAGES);
+}
+
 export function NewListing() {
   const { user, logout, isAuthReady } = useAuth();
   const navigate = useNavigate();
@@ -262,7 +272,7 @@ export function NewListing() {
           .map((url) => url?.trim())
           .filter((url): url is string => Boolean(url));
 
-        const uniqueImages = Array.from(new Set(sourceImages)).slice(0, MAX_IMAGES);
+        const uniqueImages = normalizeListingImages(sourceImages);
 
         const inferredCargo = inferCargoSpecsFromCar(existingCar);
         const normalizedCargo = sanitizeCargoSpecs(
@@ -332,7 +342,12 @@ export function NewListing() {
     }).length;
   }, [ownerBookings]);
 
-  const isImageCountValid = formData.images.length >= MIN_IMAGES && formData.images.length <= MAX_IMAGES;
+  const normalizedImages = useMemo(
+    () => normalizeListingImages(formData.images),
+    [formData.images],
+  );
+
+  const isImageCountValid = normalizedImages.length >= MIN_IMAGES && normalizedImages.length <= MAX_IMAGES;
 
   const isBaseFormValid =
     formData.make.trim().length > 0 &&
@@ -417,7 +432,7 @@ export function NewListing() {
       toast.error('Some files were skipped because they are not images.');
     }
 
-    const remainingSlots = MAX_IMAGES - formData.images.length;
+    const remainingSlots = MAX_IMAGES - normalizedImages.length;
     if (remainingSlots <= 0) {
       toast.error(`You can upload up to ${MAX_IMAGES} images.`);
       return;
@@ -446,7 +461,7 @@ export function NewListing() {
 
       setFormData((prev) => ({
         ...prev,
-        images: [...prev.images, ...processedImages],
+        images: normalizeListingImages([...prev.images, ...processedImages]),
       }));
 
       toast.success(`${processedImages.length} image${processedImages.length > 1 ? 's' : ''} added.`);
@@ -476,12 +491,12 @@ export function NewListing() {
       return;
     }
 
-    if (formData.images.length < MIN_IMAGES) {
+    if (normalizedImages.length < MIN_IMAGES) {
       toast.error(`Please upload at least ${MIN_IMAGES} images before saving.`);
       return;
     }
 
-    if (formData.images.length > MAX_IMAGES) {
+    if (normalizedImages.length > MAX_IMAGES) {
       toast.error(`You can upload at most ${MAX_IMAGES} images.`);
       return;
     }
@@ -489,14 +504,6 @@ export function NewListing() {
     setIsSaving(true);
 
     try {
-      const normalizedImages = Array.from(
-        new Set(
-          formData.images
-            .map((image) => image.trim())
-            .filter((image) => Boolean(image))
-        )
-      ).slice(0, MAX_IMAGES);
-
       if (normalizedImages.length < MIN_IMAGES) {
         toast.error(`Please upload at least ${MIN_IMAGES} valid images before saving.`);
         return;
@@ -523,34 +530,7 @@ export function NewListing() {
         } as Pick<CarType, 'make' | 'model' | 'seats'>)
       );
 
-      if (isEditMode && id) {
-        await updateOwnerListing(id, {
-          make: formData.make.trim(),
-          model: formData.model.trim(),
-          year: formData.year,
-          imageUrl: normalizedImages[0],
-          imageUrls: normalizedImages,
-          pricePerDay: normalizedPrice.toFixed(2),
-          location: formData.location.trim(),
-          city: formData.city.trim(),
-          transmission: formData.transmission,
-          fuelType: formData.fuelType,
-          seats: formData.seats,
-          driverOption: formData.driverOption,
-          cargoVolumeL: normalizedCargo.cargoVolumeL,
-          trunkDepthCm: normalizedCargo.trunkDepthCm,
-          trunkWidthCm: normalizedCargo.trunkWidthCm,
-          trunkHeightCm: normalizedCargo.trunkHeightCm,
-          seatsFoldFlat: normalizedCargo.seatsFoldFlat,
-          description: formData.description.trim(),
-          features: formData.features,
-        });
-        toast.success('Car listing updated successfully!');
-        navigate('/renter/listings');
-        return;
-      }
-
-      await createOwnerListing({
+      const listingPayload = {
         make: formData.make.trim(),
         model: formData.model.trim(),
         year: formData.year,
@@ -569,8 +549,19 @@ export function NewListing() {
         trunkHeightCm: normalizedCargo.trunkHeightCm,
         seatsFoldFlat: normalizedCargo.seatsFoldFlat,
         description: formData.description.trim(),
-        available: true,
         features: formData.features,
+      };
+
+      if (isEditMode && id) {
+        await updateOwnerListing(id, listingPayload);
+        toast.success('Car listing updated successfully!');
+        navigate('/renter/listings');
+        return;
+      }
+
+      await createOwnerListing({
+        ...listingPayload,
+        available: true,
       });
       toast.success('Car listing created successfully!');
       navigate('/renter/listings');
@@ -814,7 +805,7 @@ export function NewListing() {
                 <div className="mb-4 flex items-center justify-between gap-3">
                   <h2 className="text-2xl font-semibold">Photos</h2>
                   <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${isImageCountValid ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-[#D85C2F]/34 bg-[#D85C2F]/12 text-[#D85C2F]'}`}>
-                    {formData.images.length}/{MAX_IMAGES} images | minimum {MIN_IMAGES}
+                    {normalizedImages.length}/{MAX_IMAGES} images | minimum {MIN_IMAGES}
                   </span>
                 </div>
 
@@ -851,7 +842,7 @@ export function NewListing() {
                     <p className="mt-2 text-sm text-[#2C2F33]/70">Drag and drop or choose photos from your device. First photo becomes the cover image.</p>
                     <button
                       type="button"
-                      disabled={isProcessingImages || formData.images.length >= MAX_IMAGES}
+                      disabled={isProcessingImages || normalizedImages.length >= MAX_IMAGES}
                       onClick={() => fileInputRef.current?.click()}
                       className="mt-4 inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-[#2C2F33]/14 bg-white px-5 text-sm font-semibold text-[#121417] transition-colors hover:border-[#121417] hover:bg-[#121417] hover:text-white disabled:cursor-not-allowed disabled:opacity-55"
                     >

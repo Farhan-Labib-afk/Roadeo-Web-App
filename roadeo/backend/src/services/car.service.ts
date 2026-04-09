@@ -6,6 +6,120 @@ import { inferCargoSpecsFromCar, sanitizeCargoSpecs } from './cargoFit.service.j
 import { enrichInventoryItem } from './inventory.service.js';
 import { mapCarRecordToApiCar } from './car.mapper.js';
 
+const MIN_CAR_IMAGES = 3;
+const MAX_CAR_IMAGES = 6;
+
+function normalizeImageUrls(imageUrls: string[] | undefined): string[] {
+  if (!Array.isArray(imageUrls)) {
+    return [];
+  }
+
+  return Array.from(
+    new Set(
+      imageUrls
+        .map((url) => url.trim())
+        .filter((url) => url.length > 0),
+    ),
+  );
+}
+
+function resolveRequiredImages(data: {
+  imageUrl?: string;
+  imageUrls?: string[];
+}): { imageUrl: string; imageUrls: string[] } {
+  const normalizedImageUrls = normalizeImageUrls(data.imageUrls);
+  const normalizedCover = data.imageUrl?.trim();
+
+  if (!normalizedCover) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Cover image is required');
+  }
+
+  if (normalizedImageUrls.length < MIN_CAR_IMAGES) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      `Please provide at least ${MIN_CAR_IMAGES} unique car photos`,
+    );
+  }
+
+  if (normalizedImageUrls.length > MAX_CAR_IMAGES) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      `Please provide no more than ${MAX_CAR_IMAGES} unique car photos`,
+    );
+  }
+
+  if (normalizedImageUrls[0] !== normalizedCover) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      'imageUrl must match the first entry in imageUrls',
+    );
+  }
+
+  return {
+    imageUrl: normalizedImageUrls[0],
+    imageUrls: normalizedImageUrls,
+  };
+}
+
+function resolveOptionalImages(data: {
+  imageUrl?: string;
+  imageUrls?: string[];
+}): { imageUrl?: string; imageUrls?: string[] } {
+  const hasImageUrl = data.imageUrl !== undefined;
+  const hasImageUrls = data.imageUrls !== undefined;
+
+  if (!hasImageUrl && !hasImageUrls) {
+    return {};
+  }
+
+  if (!hasImageUrl || !hasImageUrls) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      'imageUrl and imageUrls must be updated together',
+    );
+  }
+
+  const normalizedImageUrls = normalizeImageUrls(data.imageUrls);
+  const normalizedCover = data.imageUrl?.trim();
+
+  if (!normalizedCover) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Cover image is required');
+  }
+
+  if (normalizedImageUrls.length < MIN_CAR_IMAGES) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      `Please provide at least ${MIN_CAR_IMAGES} unique car photos`,
+    );
+  }
+
+  if (normalizedImageUrls.length > MAX_CAR_IMAGES) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      `Please provide no more than ${MAX_CAR_IMAGES} unique car photos`,
+    );
+  }
+
+  if (normalizedImageUrls[0] !== normalizedCover) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      'imageUrl must match the first entry in imageUrls',
+    );
+  }
+
+  return {
+    imageUrl: normalizedImageUrls[0],
+    imageUrls: normalizedImageUrls,
+  };
+}
+
 /**
  * Get all cars owned by a specific user (for the owner's listing management page).
  * Excludes soft-deleted cars.
@@ -46,7 +160,7 @@ export async function getOwnerCars(ownerId: string, filters: {
 
   const [rows, countResult] = await Promise.all([
     db.select()
-    .from(cars)
+      .from(cars)
       .where(whereClause)
       .orderBy(sql`${cars.createdAt} DESC`)
       .limit(limit)
@@ -221,6 +335,11 @@ export async function createCar(ownerId: string, data: {
     throw new AppError(404, 'NOT_FOUND', 'Owner account not found');
   }
 
+  const normalizedImages = resolveRequiredImages({
+    imageUrl: data.imageUrl,
+    imageUrls: data.imageUrls,
+  });
+
   const carId = `car_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const sanitizedCargo = sanitizeCargoSpecs(
     {
@@ -244,8 +363,8 @@ export async function createCar(ownerId: string, data: {
     make: data.make,
     model: data.model,
     year: data.year,
-    imageUrl: data.imageUrl,
-    imageUrls: data.imageUrls || [],
+    imageUrl: normalizedImages.imageUrl,
+    imageUrls: normalizedImages.imageUrls,
     pricePerDay: data.pricePerDay,
     location: data.location,
     city: data.city,
@@ -290,7 +409,6 @@ export async function updateCar(carId: string, ownerId: string, data: {
   available?: boolean;
   features?: string[];
 }) {
-  // Verify ownership and that the listing is not soft-deleted
   const existing = await db.select()
     .from(cars)
     .where(eq(cars.id, carId))
@@ -309,8 +427,20 @@ export async function updateCar(carId: string, ownerId: string, data: {
   if (data.make !== undefined) updates.make = data.make;
   if (data.model !== undefined) updates.model = data.model;
   if (data.year !== undefined) updates.year = data.year;
-  if (data.imageUrl !== undefined) updates.imageUrl = data.imageUrl;
-  if (data.imageUrls !== undefined) updates.imageUrls = data.imageUrls;
+
+  const normalizedImages = resolveOptionalImages({
+    imageUrl: data.imageUrl,
+    imageUrls: data.imageUrls,
+  });
+
+  if (normalizedImages.imageUrl !== undefined) {
+    updates.imageUrl = normalizedImages.imageUrl;
+  }
+
+  if (normalizedImages.imageUrls !== undefined) {
+    updates.imageUrls = normalizedImages.imageUrls;
+  }
+
   if (data.pricePerDay !== undefined) updates.pricePerDay = data.pricePerDay;
   if (data.location !== undefined) updates.location = data.location;
   if (data.city !== undefined) updates.city = data.city;
@@ -388,12 +518,11 @@ export async function deleteCar(carId: string, ownerId: string) {
     throw new AppError(403, 'NOT_OWNER', 'You can only delete your own listings');
   }
 
-  // Block deletion if there are active bookings
   const activeBookings = await db.select({ id: bookings.id })
     .from(bookings)
     .where(and(
       eq(bookings.carId, carId),
-      sql`${bookings.status} IN ('pending', 'approved')`
+      sql`${bookings.status} IN ('pending', 'approved')`,
     ))
     .limit(1);
 
@@ -410,10 +539,6 @@ export async function deleteCar(carId: string, ownerId: string) {
 
 /**
  * Search cars with filters. Used by the inventory/search endpoints.
- *
- * Supports filtering by: city, price range, transmission, fuel type,
- * seats, availability, driver option, and cargo volume.
- * Results are sorted by the specified field or by creation date (newest first).
  */
 export async function searchCars(filters: {
   city?: string;
@@ -431,10 +556,8 @@ export async function searchCars(filters: {
 }) {
   const conditions = [];
 
-  // Never show soft-deleted cars in search results
   conditions.push(sql`${cars.deletedAt} IS NULL`);
 
-  // Only show available cars by default (unless explicitly requesting all)
   if (filters.available !== false) {
     conditions.push(eq(cars.available, true));
   }
@@ -471,7 +594,6 @@ export async function searchCars(filters: {
     conditions.push(sql`${cars.cargoVolumeL} >= ${filters.minCargoVolumeL}`);
   }
 
-  // Build the sort clause
   let orderClause;
   switch (filters.sort) {
     case 'price_asc':
@@ -492,8 +614,6 @@ export async function searchCars(filters: {
 
   const limit = Math.min(filters.limit || 20, 50);
   const offset = filters.offset || 0;
-
-  // Query with owner info joined
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
   const results = await db.select({
@@ -510,7 +630,6 @@ export async function searchCars(filters: {
     .limit(limit)
     .offset(offset);
 
-  // Get total count for pagination
   const countResult = await db.select({ count: sql<number>`count(*)::int` })
     .from(cars)
     .where(whereClause);

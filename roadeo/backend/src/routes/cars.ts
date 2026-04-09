@@ -7,6 +7,19 @@ import { estimateCargoDimensions, estimateFeatures } from '../services/cargoEsti
 
 const router = Router();
 
+const MIN_CAR_IMAGES = 3;
+const MAX_CAR_IMAGES = 6;
+
+function normalizeImageUrls(imageUrls: string[]): string[] {
+  return Array.from(
+    new Set(
+      imageUrls
+        .map((url) => url.trim())
+        .filter((url) => url.length > 0),
+    ),
+  );
+}
+
 // Validation schemas
 const carIdParamSchema = z.object({
   id: z.string().min(1, 'Car ID is required'),
@@ -23,8 +36,8 @@ const createCarSchema = z.object({
   make: z.string().min(1, 'Make is required').max(50),
   model: z.string().min(1, 'Model is required').max(50),
   year: z.number().int().min(1990).max(2030),
-  imageUrl: z.string().url('Image URL must be a valid URL'),
-  imageUrls: z.array(z.string().url()).optional(),
+  imageUrl: z.string().trim().url('Image URL must be a valid URL'),
+  imageUrls: z.array(z.string().trim().url('Each image URL must be a valid URL')),
   pricePerDay: z.string().regex(/^\d+(\.\d{1,2})?$/, 'Price must be a valid decimal number'),
   location: z.string().min(1, 'Location is required').max(200),
   city: z.string().min(1, 'City is required').max(100),
@@ -39,14 +52,40 @@ const createCarSchema = z.object({
   seatsFoldFlat: z.boolean().optional(),
   description: z.string().min(10, 'Description must be at least 10 characters').max(1000),
   features: z.array(z.string()).optional(),
+}).superRefine((data, ctx) => {
+  const normalized = normalizeImageUrls(data.imageUrls);
+
+  if (normalized.length < MIN_CAR_IMAGES) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['imageUrls'],
+      message: `Please provide at least ${MIN_CAR_IMAGES} unique image URLs`,
+    });
+  }
+
+  if (normalized.length > MAX_CAR_IMAGES) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['imageUrls'],
+      message: `Please provide no more than ${MAX_CAR_IMAGES} unique image URLs`,
+    });
+  }
+
+  if (normalized.length > 0 && normalized[0] !== data.imageUrl.trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['imageUrl'],
+      message: 'imageUrl must match the first entry in imageUrls',
+    });
+  }
 });
 
 const updateCarSchema = z.object({
   make: z.string().min(1).max(50).optional(),
   model: z.string().min(1).max(50).optional(),
   year: z.number().int().min(1990).max(2030).optional(),
-  imageUrl: z.string().url().optional(),
-  imageUrls: z.array(z.string().url()).optional(),
+  imageUrl: z.string().trim().url('Image URL must be a valid URL').optional(),
+  imageUrls: z.array(z.string().trim().url('Each image URL must be a valid URL')).optional(),
   pricePerDay: z.string().regex(/^\d+(\.\d{1,2})?$/).optional(),
   location: z.string().min(1).max(200).optional(),
   city: z.string().min(1).max(100).optional(),
@@ -62,6 +101,48 @@ const updateCarSchema = z.object({
   description: z.string().min(10).max(1000).optional(),
   available: z.boolean().optional(),
   features: z.array(z.string()).optional(),
+}).superRefine((data, ctx) => {
+  const hasImageUrl = data.imageUrl !== undefined;
+  const hasImageUrls = data.imageUrls !== undefined;
+
+  if (hasImageUrl !== hasImageUrls) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: hasImageUrl ? ['imageUrls'] : ['imageUrl'],
+      message: 'imageUrl and imageUrls must be updated together',
+    });
+    return;
+  }
+
+  if (!hasImageUrls) {
+    return;
+  }
+
+  const normalized = normalizeImageUrls(data.imageUrls!);
+
+  if (normalized.length < MIN_CAR_IMAGES) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['imageUrls'],
+      message: `Please provide at least ${MIN_CAR_IMAGES} unique image URLs`,
+    });
+  }
+
+  if (normalized.length > MAX_CAR_IMAGES) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['imageUrls'],
+      message: `Please provide no more than ${MAX_CAR_IMAGES} unique image URLs`,
+    });
+  }
+
+  if (data.imageUrl && normalized.length > 0 && normalized[0] !== data.imageUrl.trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['imageUrl'],
+      message: 'imageUrl must match the first entry in imageUrls',
+    });
+  }
 }).refine((data) => Object.keys(data).length > 0, {
   message: 'At least one field must be provided to update',
 });
