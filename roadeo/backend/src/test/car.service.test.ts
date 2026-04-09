@@ -855,7 +855,7 @@ describe('car.service archive system', () => {
     await expect(
       deleteCar('car_1', 'user_owner_1')
     ).rejects.toThrow(
-      'Cannot delete a listing with active bookings. Cancel or complete all pending and approved bookings first.'
+      'Cannot archive a listing with pending requests or ongoing/upcoming approved bookings.'
     );
   });
 

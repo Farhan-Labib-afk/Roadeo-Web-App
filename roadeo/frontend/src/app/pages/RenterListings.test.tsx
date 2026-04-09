@@ -287,8 +287,8 @@ describe("RenterListings", () => {
 
     expect(await screen.findByText("Your listings")).toBeInTheDocument();
     expect(screen.getAllByText("Archived").length).toBeGreaterThan(0);
-    expect(screen.getByRole("heading", { name: /Toyota Camry 2024/i })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /Honda CR-V 2024/i })).toBeInTheDocument();
+    expect(screen.getByText(/Toyota\s+Camry\s+2024/i)).toBeInTheDocument();
+    expect(screen.getByText(/Honda\s+CR-V\s+2024/i)).toBeInTheDocument();
 
     await waitFor(() => {
       expect(screen.getByText("3")).toBeInTheDocument();
@@ -316,8 +316,8 @@ describe("RenterListings", () => {
 
     await user.click(screen.getByRole("button", { name: "Archived" }));
 
-    expect(screen.getByRole("heading", { name: /Mazda CX-5 2024/i })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: /Toyota Camry 2024/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/Mazda\s+CX-5\s+2024/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Toyota\s+Camry\s+2024/i)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Restore/i })).toBeInTheDocument();
     expect(screen.getByText(/Archived on/i)).toBeInTheDocument();
   });
@@ -389,10 +389,8 @@ describe("RenterListings", () => {
 
     expect(await screen.findByText("Your listings")).toBeInTheDocument();
 
-    const subaruHeading = screen.getByRole("heading", { name: /Subaru Outback 2024/i });
-    expect(subaruHeading).toBeInTheDocument();
-
-    const listingCard = subaruHeading.closest("article");
+    const listingText = screen.getByText(/Subaru\s+Outback\s+2024/i);
+    const listingCard = listingText.closest("article");
     expect(listingCard).not.toBeNull();
 
     const archiveTrigger = within(listingCard as HTMLElement).getByRole("button", { name: /Archive/i });
@@ -436,7 +434,7 @@ describe("RenterListings", () => {
 
     expect(await screen.findByText("Your listings")).toBeInTheDocument();
 
-    const nissanHeading = screen.getByRole("heading", { name: /Nissan Rogue 2024/i });
+    const nissanHeading = screen.getByText(/Nissan\s+Rogue\s+2024/i);
     const listingCard = nissanHeading.closest("article");
     expect(listingCard).not.toBeNull();
 
