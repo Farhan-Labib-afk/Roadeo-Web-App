@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, SyntheticEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
+import { fetchMe } from '../services/profileService';
+import { useQuery } from '@tanstack/react-query';
 import type { DateRange } from 'react-day-picker';
 import {
   AlertTriangle,
@@ -419,8 +421,24 @@ export function CarDetails() {
     [bookedDateRanges],
   );
 
+  // [STUDENT FEATURE] Fetch user profile to check student verification status
   const rentalDays = useMemo(() => dayDifference(fromDate, toDate), [fromDate, toDate]);
-  const basePrice = useMemo(() => (car ? car.pricePerDay * rentalDays : 0), [car, rentalDays]);
+  const { data: myProfile } = useQuery({
+    queryKey: ['profile', user?.id],
+    queryFn: () => fetchMe(user?.id ?? ''),
+    enabled: !!user,
+  });
+  const isStudent = myProfile?.verification.studentVerified ?? false;
+  console.log('myProfile:', myProfile, 'isStudent:', isStudent);
+  const STUDENT_DISCOUNT = 0.20; // 20% discount
+  const originalPrice = useMemo(
+    () => (car ? car.pricePerDay * rentalDays : 0),
+    [car, rentalDays]
+  );
+  const basePrice = useMemo(
+    () => (isStudent ? originalPrice * (1 - STUDENT_DISCOUNT) : originalPrice),
+    [originalPrice, isStudent]
+  );
 
   const driverFee = useMemo(() => {
     if (!traits || tripContext.driverMode !== 'with' || !traits.driverAvailable || rentalDays <= 0) return 0;
@@ -1173,7 +1191,11 @@ export function CarDetails() {
                 <p className="mt-2 text-sm text-[#2C2F33]/72">Transparent estimate before checkout.</p>
 
                 <div className="mt-5 space-y-3 text-sm">
-                  <BreakdownRow label={`Base (${rentalDays || 0} days x $${car.pricePerDay})`} value={`$${basePrice.toFixed(2)}`} />
+                  {/* [STUDENT FEATURE] Show discount line item only for verified students */}
+                  <BreakdownRow label={`Base (${rentalDays || 0} days x $${car.pricePerDay})`} value={`$${originalPrice.toFixed(2)}`} />
+                  {isStudent && ( 
+                    <BreakdownRow label="Student discount (20%)" value={`-$${(originalPrice * STUDENT_DISCOUNT).toFixed(2)}`} />
+                  )}
                   <BreakdownRow
                     label="Driver fee"
                     value={driverFee > 0 ? `$${driverFee.toFixed(2)}` : '$0.00'}

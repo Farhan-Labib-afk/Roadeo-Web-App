@@ -34,10 +34,11 @@ async function run() {
   }
 
   try {
-    // If --force, drop all tables in reverse dependency order
+    // If --force, drop all tables in reverse dependency order -- [STUDENT FEATURE] Must drop before users due to FK
     if (forceFlag) {
       console.log('  --force flag detected. Dropping existing tables...');
       await client.query(`
+        DROP TABLE IF EXISTS student_verification_tokens CASCADE; 
         DROP TABLE IF EXISTS messages CASCADE;
         DROP TABLE IF EXISTS conversations CASCADE;
         DROP TABLE IF EXISTS reviews CASCADE;

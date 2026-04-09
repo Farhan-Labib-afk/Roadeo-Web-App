@@ -37,6 +37,8 @@ export type UnifiedProfile = {
     emailVerified: boolean;
     phoneVerified: boolean;
     idVerified: boolean;
+    studentVerified: boolean; // [STUDENT FEATURE] UofC student verification status and email
+    studentEmail: string | null;
   };
 };
 
@@ -65,16 +67,22 @@ type CurrentUserPayload = {
   role?: unknown;
   createdAt?: unknown;
   location?: unknown;
+  studentVerified?: unknown; // [STUDENT FEATURE] Nested under verification in API response
+  studentEmail?: unknown;
   verification?: {
     emailVerified?: unknown;
     phoneVerified?: unknown;
     idVerified?: unknown;
+    studentVerified?: unknown;
+    studentEmail?: unknown;
   } | null;
   profile?: {
     location?: unknown;
     emailVerified?: unknown;
     phoneVerified?: unknown;
     idVerified?: unknown;
+    studentVerified?: unknown;
+    studentEmail?: unknown;
   } | null;
 };
 
@@ -222,6 +230,8 @@ function normalizeUnifiedProfile(value: unknown): UnifiedProfile {
       emailVerified: readBoolean(record.verification?.emailVerified, readBoolean(record.profile?.emailVerified, true)),
       phoneVerified: readBoolean(record.verification?.phoneVerified, readBoolean(record.profile?.phoneVerified)),
       idVerified: readBoolean(record.verification?.idVerified, readBoolean(record.profile?.idVerified)),
+      studentVerified: readBoolean(record.verification?.studentVerified, readBoolean(record.studentVerified, readBoolean(record.profile?.studentVerified, false))), // [STUDENT FEATURE] Read from verification object, falling back to top-level and profile fields
+      studentEmail: readOptionalString(record.verification?.studentEmail as string) ?? readOptionalString(record.studentEmail) ?? readOptionalString(record.profile?.studentEmail) ?? null,
     },
   };
 }
