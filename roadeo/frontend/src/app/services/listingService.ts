@@ -1,16 +1,12 @@
-// Import Car type and auth token helper
 import type { Car } from "../types";
 import { readAuthToken } from "./authStorage";
 
-/**
- * Base API URL
- */
 const DEFAULT_API_BASE_URL =
   typeof window !== "undefined" ? window.location.origin : "http://localhost:4000";
 
-/**
- * API error structure
- */
+const MIN_LISTING_IMAGES = 3;
+const MAX_LISTING_IMAGES = 6;
+
 type ApiErrorEnvelope = {
   error?: {
     code?: string;
@@ -19,32 +15,10 @@ type ApiErrorEnvelope = {
   };
 };
 
-/**
- * Owner cars response
- */
 type OwnerCarsEnvelope = {
   cars?: unknown;
 };
 
-/**
- * Estimate response (FIXED)
- */
-type EstimateResponse = {
-  cargoVolumeL: number;
-  trunkDepthCm: number;
-  trunkWidthCm: number;
-  trunkHeightCm: number;
-  seatsFoldFlat: boolean;
-  features: string[];
-
-  source?: string;
-  vehicleLabel?: string;
-  fallbackReason?: string;
-};
-
-/**
- * Listing payload
- */
 export type ListingPayload = {
   make: string;
   model: string;
@@ -68,9 +42,13 @@ export type ListingPayload = {
   available?: boolean;
 };
 
-/**
- * Custom API error
- */
+export type ArchivedCar = Car & {
+  archived: boolean;
+  deletedAt: string;
+  archiveExpiresAt: string;
+  archiveDaysRemaining: number;
+};
+
 export class ListingServiceError extends Error {
   readonly status: number;
   readonly code: string;
@@ -85,9 +63,6 @@ export class ListingServiceError extends Error {
   }
 }
 
-/**
- * Helpers
- */
 function getApiBaseUrl(): string {
   const envUrl = import.meta.env.VITE_API_URL as string | undefined;
   return (envUrl && envUrl.trim() ? envUrl : DEFAULT_API_BASE_URL).replace(/\/$/, "");
@@ -114,10 +89,11 @@ function readString(value: unknown, field: string): string {
 
 function readNumber(value: unknown, field: string): number {
   if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string") {
+  if (typeof value === "string" && value.trim()) {
     const parsed = Number(value);
     if (Number.isFinite(parsed)) return parsed;
   }
+
   throw new Error(`Invalid listing payload: expected number for ${field}`);
 }
 
@@ -128,8 +104,9 @@ function readBoolean(value: unknown, field: string): boolean {
 
 function parseResponse(text: string): unknown {
   if (!text) return null;
+
   try {
-    return JSON.parse(text);
+    return JSON.parse(text) as unknown;
   } catch {
     return text;
   }
@@ -142,6 +119,73 @@ function normalizeApiError(status: number, payload: unknown): ListingServiceErro
   return new ListingServiceError(message, status, code, record?.error?.details);
 }
 
+function normalizeCar(value: unknown): Car {
+  const record = asRecord(value);
+  if (!record) {
+    throw new Error("Invalid listing payload: expected object");
+  }
+
+  const owner = asRecord(record.owner);
+  const ownerName =
+    readOptionalString(record.ownerName) ??
+    readOptionalString(record.ownerNameSnapshot) ??
+    readOptionalString(owner?.name);
+  const createdAt = readOptionalString(record.createdAt);
+  const imageUrl = readOptionalString(record.imageUrl);
+
+  if (!ownerName || !createdAt || !imageUrl) {
+    throw new Error("Invalid listing payload: missing required car fields");
+  }
+
+  return {
+    id: readString(record.id, "car.id"),
+    ownerId: readString(record.ownerId, "car.ownerId"),
+    ownerName,
+    make: readString(record.make, "car.make"),
+    model: readString(record.model, "car.model"),
+    year: readNumber(record.year, "car.year"),
+    imageUrl,
+    imageUrls: Array.isArray(record.imageUrls)
+      ? record.imageUrls.filter((item): item is string => typeof item === "string")
+      : undefined,
+    pricePerDay: readNumber(record.pricePerDay, "car.pricePerDay"),
+    location: readString(record.location, "car.location"),
+    city: readString(record.city, "car.city"),
+    transmission: readString(record.transmission, "car.transmission") as Car["transmission"],
+    fuelType: readString(record.fuelType, "car.fuelType") as Car["fuelType"],
+    seats: readNumber(record.seats, "car.seats"),
+    driverOption: readOptionalString(record.driverOption) as Car["driverOption"],
+    cargoVolumeL: readNumber(record.cargoVolumeL, "car.cargoVolumeL"),
+    trunkDepthCm: readNumber(record.trunkDepthCm, "car.trunkDepthCm"),
+    trunkWidthCm: readNumber(record.trunkWidthCm, "car.trunkWidthCm"),
+    trunkHeightCm: readNumber(record.trunkHeightCm, "car.trunkHeightCm"),
+    seatsFoldFlat: readBoolean(record.seatsFoldFlat, "car.seatsFoldFlat"),
+    description: readString(record.description, "car.description"),
+    available: readBoolean(record.available, "car.available"),
+    features: Array.isArray(record.features)
+      ? record.features.filter((item): item is string => typeof item === "string")
+      : [],
+    createdAt,
+  };
+}
+
+function normalizeArchivedCar(value: unknown): ArchivedCar {
+  const record = asRecord(value);
+  if (!record) {
+    throw new Error("Invalid archived listing payload: expected object");
+  }
+
+  const car = normalizeCar(record);
+
+  return {
+    ...car,
+    archived: typeof record.archived === "boolean" ? record.archived : true,
+    deletedAt: readString(record.deletedAt, "car.deletedAt"),
+    archiveExpiresAt: readString(record.archiveExpiresAt, "car.archiveExpiresAt"),
+    archiveDaysRemaining: readNumber(record.archiveDaysRemaining, "car.archiveDaysRemaining"),
+  };
+}
+
 function buildHeaders(token?: string): HeadersInit {
   const resolvedToken = token ?? readAuthToken();
   return {
@@ -150,11 +194,7 @@ function buildHeaders(token?: string): HeadersInit {
   };
 }
 
-async function requestJson<T>(
-  path: string,
-  init: RequestInit = {},
-  token?: string
-): Promise<T> {
+async function requestJson<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
   const response = await fetch(buildUrl(path), {
     ...init,
     headers: {
@@ -164,7 +204,6 @@ async function requestJson<T>(
   });
 
   const payload = parseResponse(await response.text());
-
   if (!response.ok) {
     throw normalizeApiError(response.status, payload);
   }
@@ -172,145 +211,217 @@ async function requestJson<T>(
   return payload as T;
 }
 
-/**
- * Normalize Car
- */
-function normalizeCar(value: unknown): Car {
-  const record = asRecord(value);
-  if (!record) throw new Error("Invalid listing payload");
+function normalizeImageUrls(imageUrls: string[] | undefined): string[] {
+  if (!Array.isArray(imageUrls)) {
+    return [];
+  }
+
+  return Array.from(
+    new Set(
+      imageUrls
+        .map((image) => image.trim())
+        .filter(Boolean),
+    ),
+  ).slice(0, MAX_LISTING_IMAGES);
+}
+
+function normalizeListingImages(payload: Partial<ListingPayload>): {
+  imageUrl?: string;
+  imageUrls?: string[];
+} {
+  const hasImageUrl = payload.imageUrl !== undefined;
+  const hasImageUrls = payload.imageUrls !== undefined;
+
+  if (!hasImageUrl && !hasImageUrls) {
+    return {};
+  }
+
+  if (!hasImageUrl || !hasImageUrls) {
+    throw new ListingServiceError(
+      "imageUrl and imageUrls must be provided together.",
+      400,
+      "VALIDATION_ERROR",
+    );
+  }
+
+  const normalizedCover = payload.imageUrl?.trim();
+  const normalizedImageUrls = normalizeImageUrls(payload.imageUrls);
+
+  if (!normalizedCover) {
+    throw new ListingServiceError(
+      "A cover image is required.",
+      400,
+      "VALIDATION_ERROR",
+    );
+  }
+
+  if (normalizedImageUrls.length < MIN_LISTING_IMAGES) {
+    throw new ListingServiceError(
+      `Please provide at least ${MIN_LISTING_IMAGES} images.`,
+      400,
+      "VALIDATION_ERROR",
+    );
+  }
+
+  if (normalizedImageUrls.length > MAX_LISTING_IMAGES) {
+    throw new ListingServiceError(
+      `Please provide no more than ${MAX_LISTING_IMAGES} images.`,
+      400,
+      "VALIDATION_ERROR",
+    );
+  }
+
+  if (normalizedImageUrls[0] !== normalizedCover) {
+    throw new ListingServiceError(
+      "The cover image must match the first image in imageUrls.",
+      400,
+      "VALIDATION_ERROR",
+    );
+  }
 
   return {
-    id: readString(record.id, "id"),
-    ownerId: readString(record.ownerId, "ownerId"),
-    ownerName: readOptionalString(record.ownerName) ?? "Unknown",
-    make: readString(record.make, "make"),
-    model: readString(record.model, "model"),
-    year: readNumber(record.year, "year"),
-    imageUrl: readString(record.imageUrl, "imageUrl"),
-    imageUrls: Array.isArray(record.imageUrls) ? record.imageUrls as string[] : [],
-    pricePerDay: readNumber(record.pricePerDay, "pricePerDay"),
-    location: readString(record.location, "location"),
-    city: readString(record.city, "city"),
-    transmission: record.transmission as Car["transmission"],
-    fuelType: record.fuelType as Car["fuelType"],
-    seats: readNumber(record.seats, "seats"),
-    driverOption: readOptionalString(record.driverOption) as Car["driverOption"] | undefined,
-    cargoVolumeL: readNumber(record.cargoVolumeL, "cargoVolumeL"),
-    trunkDepthCm: readNumber(record.trunkDepthCm, "trunkDepthCm"),
-    trunkWidthCm: readNumber(record.trunkWidthCm, "trunkWidthCm"),
-    trunkHeightCm: readNumber(record.trunkHeightCm, "trunkHeightCm"),
-    seatsFoldFlat: readBoolean(record.seatsFoldFlat, "seatsFoldFlat"),
-    description: readString(record.description, "description"),
-    available: readBoolean(record.available, "available"),
-    features: Array.isArray(record.features) ? record.features as string[] : [],
-    createdAt: readString(record.createdAt, "createdAt"),
+    imageUrl: normalizedImageUrls[0],
+    imageUrls: normalizedImageUrls,
   };
 }
 
-/**
- * Listings APIs
- */
+function buildListingRequestBody(payload: Partial<ListingPayload>): Record<string, unknown> {
+  const body: Record<string, unknown> = {};
+
+  if (payload.make !== undefined) body.make = payload.make.trim();
+  if (payload.model !== undefined) body.model = payload.model.trim();
+  if (payload.year !== undefined) body.year = payload.year;
+
+  const normalizedImages = normalizeListingImages(payload);
+  if (normalizedImages.imageUrl !== undefined) body.imageUrl = normalizedImages.imageUrl;
+  if (normalizedImages.imageUrls !== undefined) body.imageUrls = normalizedImages.imageUrls;
+
+  if (payload.pricePerDay !== undefined) body.pricePerDay = payload.pricePerDay.trim();
+  if (payload.location !== undefined) body.location = payload.location.trim();
+  if (payload.city !== undefined) body.city = payload.city.trim();
+  if (payload.transmission !== undefined) body.transmission = payload.transmission;
+  if (payload.fuelType !== undefined) body.fuelType = payload.fuelType;
+  if (payload.seats !== undefined) body.seats = payload.seats;
+  if (payload.driverOption !== undefined) body.driverOption = payload.driverOption;
+  if (payload.cargoVolumeL !== undefined) body.cargoVolumeL = payload.cargoVolumeL;
+  if (payload.trunkDepthCm !== undefined) body.trunkDepthCm = payload.trunkDepthCm;
+  if (payload.trunkWidthCm !== undefined) body.trunkWidthCm = payload.trunkWidthCm;
+  if (payload.trunkHeightCm !== undefined) body.trunkHeightCm = payload.trunkHeightCm;
+  if (payload.seatsFoldFlat !== undefined) body.seatsFoldFlat = payload.seatsFoldFlat;
+  if (payload.description !== undefined) body.description = payload.description.trim();
+  if (payload.features !== undefined) body.features = payload.features;
+  if (payload.available !== undefined) body.available = payload.available;
+
+  return body;
+}
+
 export async function fetchOwnerListings(): Promise<Car[]> {
-  const payload = await requestJson<OwnerCarsEnvelope | unknown[]>("/api/cars", {
+  const payload = await requestJson<OwnerCarsEnvelope>("/api/cars", {
     method: "GET",
   });
 
-  const cars = (payload as OwnerCarsEnvelope).cars ?? payload;
+  const record = asRecord(payload) as OwnerCarsEnvelope | null;
+  const cars = record?.cars ?? payload;
 
-  if (!Array.isArray(cars)) throw new Error("Invalid listings");
+  if (!Array.isArray(cars)) {
+    throw new Error("Invalid owner listings payload: expected array");
+  }
 
   return cars.map(normalizeCar);
 }
 
+export async function fetchArchivedOwnerListings(): Promise<ArchivedCar[]> {
+  const payload = await requestJson<OwnerCarsEnvelope>("/api/cars/archived", {
+    method: "GET",
+  });
+
+  const record = asRecord(payload) as OwnerCarsEnvelope | null;
+  const cars = record?.cars ?? payload;
+
+  if (!Array.isArray(cars)) {
+    throw new Error("Invalid archived owner listings payload: expected array");
+  }
+
+  return cars.map(normalizeArchivedCar);
+}
+
 export async function fetchOwnerListingDetail(carId: string): Promise<Car> {
-  const payload = await requestJson<unknown>(`/api/cars/${carId}`,  { method: "GET" });
+  const payload = await requestJson<unknown>(`/api/cars/${carId}`, {
+    method: "GET",
+  });
+
   return normalizeCar(payload);
 }
 
 export async function createOwnerListing(payload: ListingPayload): Promise<Car> {
+  const body = buildListingRequestBody(payload);
   const response = await requestJson<unknown>("/api/cars", {
     method: "POST",
-    body: JSON.stringify(payload),
+    body: JSON.stringify(body),
   });
+
   return normalizeCar(response);
 }
 
-export async function updateOwnerListing(
-  carId: string,
-  payload: Partial<ListingPayload>
-): Promise<Car> {
+export async function updateOwnerListing(carId: string, payload: Partial<ListingPayload>): Promise<Car> {
+  const body = buildListingRequestBody(payload);
   const response = await requestJson<unknown>(`/api/cars/${carId}`, {
     method: "PATCH",
-    body: JSON.stringify(payload),
+    body: JSON.stringify(body),
   });
+
   return normalizeCar(response);
 }
 
-/**
- * DELETE (FIXED)
- */
+export async function restoreOwnerListing(carId: string): Promise<Car> {
+  const response = await requestJson<unknown>(`/api/cars/${carId}/restore`, {
+    method: "PATCH",
+  });
+
+  return normalizeCar(response);
+}
+
 export async function deleteOwnerListing(carId: string): Promise<void> {
   await requestJson<unknown>(`/api/cars/${carId}`, {
     method: "DELETE",
   });
 }
 
-/**
- * Estimate Cargo (FIXED)
- */
-export async function estimateCargoFromVehicle(input: {
+export type CargoEstimate = {
+  cargoVolumeL: number;
+  trunkDepthCm: number;
+  trunkWidthCm: number;
+  trunkHeightCm: number;
+  seatsFoldFlat: boolean;
+  source: "ai" | "fallback";
+  fallbackReason?: string;
+  vehicleLabel: string;
+};
+
+export type FeaturesEstimate = {
+  features: string[];
+  source: "ai" | "fallback";
+  fallbackReason?: string;
+  vehicleLabel: string;
+};
+
+type VehicleEstimateInput = {
   make: string;
   model: string;
   year: number;
   seats: number;
-}): Promise<EstimateResponse> {
-  const res = await requestJson<Partial<EstimateResponse>>(
-    "/api/cars/estimate-cargo",
-    {
-      method: "POST",
-      body: JSON.stringify(input),
-    }
-  );
+};
 
-  return {
-    cargoVolumeL: res.cargoVolumeL ?? 0,
-    trunkDepthCm: res.trunkDepthCm ?? 0,
-    trunkWidthCm: res.trunkWidthCm ?? 0,
-    trunkHeightCm: res.trunkHeightCm ?? 0,
-    seatsFoldFlat: res.seatsFoldFlat ?? false,
-    features: res.features ?? [],
-    source: res.source,
-    vehicleLabel: res.vehicleLabel,
-    fallbackReason: res.fallbackReason,
-  };
+export async function estimateCargoFromVehicle(input: VehicleEstimateInput): Promise<CargoEstimate> {
+  return requestJson<CargoEstimate>("/api/cars/estimate-cargo", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
 }
 
-/**
- * Estimate Features
- */
-export async function estimateFeaturesFromVehicle(input: {
-  make: string;
-  model: string;
-  year: number;
-  seats: number;
-}): Promise<EstimateResponse> {
-  const res = await requestJson<Partial<EstimateResponse>>(
-    "/api/cars/estimate-features",
-    {
-      method: "POST",
-      body: JSON.stringify(input),
-    }
-  );
-
-  return {
-    cargoVolumeL: res.cargoVolumeL ?? 0,
-    trunkDepthCm: res.trunkDepthCm ?? 0,
-    trunkWidthCm: res.trunkWidthCm ?? 0,
-    trunkHeightCm: res.trunkHeightCm ?? 0,
-    seatsFoldFlat: res.seatsFoldFlat ?? false,
-    features: res.features ?? [],
-    source: res.source,
-    vehicleLabel: res.vehicleLabel,
-    fallbackReason: res.fallbackReason,
-  };
+export async function estimateFeaturesFromVehicle(input: VehicleEstimateInput): Promise<FeaturesEstimate> {
+  return requestJson<FeaturesEstimate>("/api/cars/estimate-features", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
 }

@@ -6,6 +6,172 @@ import { inferCargoSpecsFromCar, sanitizeCargoSpecs } from './cargoFit.service.j
 import { enrichInventoryItem } from './inventory.service.js';
 import { mapCarRecordToApiCar } from './car.mapper.js';
 
+const MIN_CAR_IMAGES = 3;
+const MAX_CAR_IMAGES = 6;
+const ARCHIVE_RETENTION_DAYS = 90;
+const ARCHIVE_RETENTION_MS = ARCHIVE_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+
+function normalizeImageUrls(imageUrls: string[] | undefined): string[] {
+  if (!Array.isArray(imageUrls)) {
+    return [];
+  }
+
+  return Array.from(
+    new Set(
+      imageUrls
+        .map((url) => url.trim())
+        .filter((url) => url.length > 0),
+    ),
+  );
+}
+
+function resolveRequiredImages(data: {
+  imageUrl?: string;
+  imageUrls?: string[];
+}): { imageUrl: string; imageUrls: string[] } {
+  const normalizedImageUrls = normalizeImageUrls(data.imageUrls);
+  const normalizedCover = data.imageUrl?.trim();
+
+  if (!normalizedCover) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Cover image is required');
+  }
+
+  if (normalizedImageUrls.length < MIN_CAR_IMAGES) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      `Please provide at least ${MIN_CAR_IMAGES} unique car photos`,
+    );
+  }
+
+  if (normalizedImageUrls.length > MAX_CAR_IMAGES) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      `Please provide no more than ${MAX_CAR_IMAGES} unique car photos`,
+    );
+  }
+
+  if (normalizedImageUrls[0] !== normalizedCover) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      'imageUrl must match the first entry in imageUrls',
+    );
+  }
+
+  return {
+    imageUrl: normalizedImageUrls[0],
+    imageUrls: normalizedImageUrls,
+  };
+}
+
+function resolveOptionalImages(data: {
+  imageUrl?: string;
+  imageUrls?: string[];
+}): { imageUrl?: string; imageUrls?: string[] } {
+  const hasImageUrl = data.imageUrl !== undefined;
+  const hasImageUrls = data.imageUrls !== undefined;
+
+  if (!hasImageUrl && !hasImageUrls) {
+    return {};
+  }
+
+  if (!hasImageUrl || !hasImageUrls) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      'imageUrl and imageUrls must be updated together',
+    );
+  }
+
+  const normalizedImageUrls = normalizeImageUrls(data.imageUrls);
+  const normalizedCover = data.imageUrl?.trim();
+
+  if (!normalizedCover) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Cover image is required');
+  }
+
+  if (normalizedImageUrls.length < MIN_CAR_IMAGES) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      `Please provide at least ${MIN_CAR_IMAGES} unique car photos`,
+    );
+  }
+
+  if (normalizedImageUrls.length > MAX_CAR_IMAGES) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      `Please provide no more than ${MAX_CAR_IMAGES} unique car photos`,
+    );
+  }
+
+  if (normalizedImageUrls[0] !== normalizedCover) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      'imageUrl must match the first entry in imageUrls',
+    );
+  }
+
+  return {
+    imageUrl: normalizedImageUrls[0],
+    imageUrls: normalizedImageUrls,
+  };
+}
+
+function archiveCutoffDate(now = new Date()): Date {
+  return new Date(now.getTime() - ARCHIVE_RETENTION_MS);
+}
+
+function archiveExpiresAt(deletedAt: Date): Date {
+  return new Date(deletedAt.getTime() + ARCHIVE_RETENTION_MS);
+}
+
+function archiveDaysRemaining(deletedAt: Date, now = new Date()): number {
+  const expiresAt = archiveExpiresAt(deletedAt).getTime();
+  const remainingMs = expiresAt - now.getTime();
+  if (remainingMs <= 0) return 0;
+  return Math.ceil(remainingMs / (24 * 60 * 60 * 1000));
+}
+
+async function purgeExpiredArchivedCars(ownerId?: string) {
+  const cutoff = archiveCutoffDate();
+
+  const conditions = [
+    sql`${cars.deletedAt} IS NOT NULL`,
+    sql`${cars.deletedAt} < ${cutoff}`,
+  ];
+
+  if (ownerId) {
+    conditions.push(eq(cars.ownerId, ownerId));
+  }
+
+  await db.delete(cars).where(and(...conditions));
+}
+
+function mapArchivedCarRecordToApiCar(car: typeof cars.$inferSelect) {
+  const deletedAt = car.deletedAt;
+  const base = mapCarRecordToApiCar(car);
+
+  if (!deletedAt) {
+    return {
+      ...base,
+      archived: false,
+    };
+  }
+
+  return {
+    ...base,
+    archived: true,
+    deletedAt: deletedAt.toISOString(),
+    archiveExpiresAt: archiveExpiresAt(deletedAt).toISOString(),
+    archiveDaysRemaining: archiveDaysRemaining(deletedAt),
+  };
+}
+
 /**
  * Get all cars owned by a specific user (for the owner's listing management page).
  * Excludes soft-deleted cars.
@@ -16,6 +182,8 @@ export async function getOwnerCars(ownerId: string, filters: {
   page?: number;
   limit?: number;
 } = {}) {
+  await purgeExpiredArchivedCars(ownerId);
+
   const conditions = [
     eq(cars.ownerId, ownerId),
     sql`${cars.deletedAt} IS NULL`,
@@ -46,7 +214,7 @@ export async function getOwnerCars(ownerId: string, filters: {
 
   const [rows, countResult] = await Promise.all([
     db.select()
-    .from(cars)
+      .from(cars)
       .where(whereClause)
       .orderBy(sql`${cars.createdAt} DESC`)
       .limit(limit)
@@ -71,11 +239,73 @@ export async function getOwnerCars(ownerId: string, filters: {
 }
 
 /**
+ * Get archived cars owned by a specific user.
+ * Only returns soft-deleted cars that are still within the 90-day archive window.
+ */
+export async function getArchivedOwnerCars(ownerId: string, filters: {
+  search?: string;
+  page?: number;
+  limit?: number;
+} = {}) {
+  await purgeExpiredArchivedCars(ownerId);
+
+  const conditions = [
+    eq(cars.ownerId, ownerId),
+    sql`${cars.deletedAt} IS NOT NULL`,
+    sql`${cars.deletedAt} >= ${archiveCutoffDate()}`,
+  ];
+
+  const trimmedSearch = filters.search?.trim();
+  if (trimmedSearch) {
+    const pattern = `%${trimmedSearch.toLowerCase()}%`;
+    conditions.push(sql`
+      LOWER(${cars.make}) LIKE ${pattern}
+      OR LOWER(${cars.model}) LIKE ${pattern}
+      OR LOWER(${cars.location}) LIKE ${pattern}
+      OR LOWER(${cars.city}) LIKE ${pattern}
+      OR CAST(${cars.year} AS TEXT) LIKE ${pattern}
+    `);
+  }
+
+  const limit = Math.min(filters.limit ?? 20, 50);
+  const page = Math.max(filters.page ?? 1, 1);
+  const offset = (page - 1) * limit;
+  const whereClause = and(...conditions);
+
+  const [rows, countResult] = await Promise.all([
+    db.select()
+      .from(cars)
+      .where(whereClause)
+      .orderBy(sql`${cars.deletedAt} DESC`)
+      .limit(limit)
+      .offset(offset),
+    db.select({ count: sql<number>`count(*)::int` })
+      .from(cars)
+      .where(whereClause),
+  ]);
+
+  const total = countResult[0]?.count ?? 0;
+
+  return {
+    cars: rows.map((car) => mapArchivedCarRecordToApiCar(car)),
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages: total > 0 ? Math.ceil(total / limit) : 0,
+      hasMore: offset + limit < total,
+    },
+  };
+}
+
+/**
  * Get a single car by ID, scoped to the authenticated owner.
  * Returns 404 if the car does not belong to the requesting owner or
  * has been soft-deleted. Used by the owner CRUD detail route.
  */
 export async function getOwnerCarById(carId: string, ownerId: string) {
+  await purgeExpiredArchivedCars(ownerId);
+
   const result = await db.select()
     .from(cars)
     .where(and(
@@ -93,10 +323,12 @@ export async function getOwnerCarById(carId: string, ownerId: string) {
 }
 
 /**
- * Get a single car by ID with owner information.
+ * Get a single public car by ID with owner information.
  * Used internally (e.g. by inventory detail).
  */
 export async function getCarById(carId: string) {
+  await purgeExpiredArchivedCars();
+
   const result = await db.select({
     car: cars,
     ownerName: users.name,
@@ -136,6 +368,8 @@ export async function getCarById(carId: string) {
  * as not found for public inventory consumers.
  */
 export async function getInventoryCarById(carId: string) {
+  await purgeExpiredArchivedCars();
+
   const result = await db.select({
     car: cars,
     ownerName: users.name,
@@ -212,6 +446,8 @@ export async function createCar(ownerId: string, data: {
   description: string;
   features?: string[];
 }) {
+  await purgeExpiredArchivedCars(ownerId);
+
   const ownerResult = await db.select({ name: users.name })
     .from(users)
     .where(eq(users.id, ownerId))
@@ -220,6 +456,11 @@ export async function createCar(ownerId: string, data: {
   if (ownerResult.length === 0) {
     throw new AppError(404, 'NOT_FOUND', 'Owner account not found');
   }
+
+  const normalizedImages = resolveRequiredImages({
+    imageUrl: data.imageUrl,
+    imageUrls: data.imageUrls,
+  });
 
   const carId = `car_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const sanitizedCargo = sanitizeCargoSpecs(
@@ -244,8 +485,8 @@ export async function createCar(ownerId: string, data: {
     make: data.make,
     model: data.model,
     year: data.year,
-    imageUrl: data.imageUrl,
-    imageUrls: data.imageUrls || [],
+    imageUrl: normalizedImages.imageUrl,
+    imageUrls: normalizedImages.imageUrls,
     pricePerDay: data.pricePerDay,
     location: data.location,
     city: data.city,
@@ -290,7 +531,8 @@ export async function updateCar(carId: string, ownerId: string, data: {
   available?: boolean;
   features?: string[];
 }) {
-  // Verify ownership and that the listing is not soft-deleted
+  await purgeExpiredArchivedCars(ownerId);
+
   const existing = await db.select()
     .from(cars)
     .where(eq(cars.id, carId))
@@ -309,8 +551,20 @@ export async function updateCar(carId: string, ownerId: string, data: {
   if (data.make !== undefined) updates.make = data.make;
   if (data.model !== undefined) updates.model = data.model;
   if (data.year !== undefined) updates.year = data.year;
-  if (data.imageUrl !== undefined) updates.imageUrl = data.imageUrl;
-  if (data.imageUrls !== undefined) updates.imageUrls = data.imageUrls;
+
+  const normalizedImages = resolveOptionalImages({
+    imageUrl: data.imageUrl,
+    imageUrls: data.imageUrls,
+  });
+
+  if (normalizedImages.imageUrl !== undefined) {
+    updates.imageUrl = normalizedImages.imageUrl;
+  }
+
+  if (normalizedImages.imageUrls !== undefined) {
+    updates.imageUrls = normalizedImages.imageUrls;
+  }
+
   if (data.pricePerDay !== undefined) updates.pricePerDay = data.pricePerDay;
   if (data.location !== undefined) updates.location = data.location;
   if (data.city !== undefined) updates.city = data.city;
@@ -370,50 +624,121 @@ export async function updateCar(carId: string, ownerId: string, data: {
 }
 
 /**
+ * Restore an archived car listing if it is still within the 90-day archive window.
+ */
+export async function restoreCar(carId: string, ownerId: string) {
+  await purgeExpiredArchivedCars(ownerId);
+
+  const existing = await db.select({
+    id: cars.id,
+    ownerId: cars.ownerId,
+    deletedAt: cars.deletedAt,
+  })
+    .from(cars)
+    .where(eq(cars.id, carId))
+    .limit(1);
+
+  if (existing.length === 0) {
+    throw new AppError(404, 'NOT_FOUND', 'Archived listing not found');
+  }
+
+  const car = existing[0];
+
+  if (car.ownerId !== ownerId) {
+    throw new AppError(403, 'NOT_OWNER', 'You can only restore your own listings');
+  }
+
+  if (car.deletedAt === null) {
+    throw new AppError(409, 'CONFLICT', 'Listing is not archived');
+  }
+
+  if (car.deletedAt.getTime() < archiveCutoffDate().getTime()) {
+    throw new AppError(410, 'ARCHIVE_EXPIRED', 'This archived listing is no longer available for restoration');
+  }
+
+  const result = await db.update(cars)
+    .set({
+      deletedAt: null,
+      available: true,
+      updatedAt: new Date(),
+    })
+    .where(eq(cars.id, carId))
+    .returning();
+
+  if (result.length === 0) {
+    throw new AppError(404, 'NOT_FOUND', 'Archived listing not found');
+  }
+
+  return mapCarRecordToApiCar(result[0]);
+}
+
+/**
  * Soft-delete a car listing. Sets deleted_at instead of removing the row,
  * preserving booking and message history. Blocks deletion when active
  * (pending or approved) bookings exist.
  */
 export async function deleteCar(carId: string, ownerId: string) {
+  await purgeExpiredArchivedCars(ownerId);
+
   const existing = await db.select({ ownerId: cars.ownerId, deletedAt: cars.deletedAt })
     .from(cars)
     .where(eq(cars.id, carId))
     .limit(1);
 
-  if (existing.length === 0 || existing[0].deletedAt !== null) {
+  if (existing.length === 0) {
     throw new AppError(404, 'NOT_FOUND', 'Car listing not found');
+  }
+
+  if (existing[0].deletedAt !== null) {
+    throw new AppError(409, 'CONFLICT', 'Listing is already archived');
   }
 
   if (existing[0].ownerId !== ownerId) {
     throw new AppError(403, 'NOT_OWNER', 'You can only delete your own listings');
   }
 
-  // Block deletion if there are active bookings
-  const activeBookings = await db.select({ id: bookings.id })
+  const now = new Date();
+
+  const blockingBookings = await db.select({
+    id: bookings.id,
+    status: bookings.status,
+    endDate: bookings.endDate,
+  })
     .from(bookings)
     .where(and(
       eq(bookings.carId, carId),
-      sql`${bookings.status} IN ('pending', 'approved')`
+      sql`(
+        ${bookings.status} = 'pending'
+        OR (${bookings.status} = 'approved' AND ${bookings.endDate} >= ${now})
+      )`,
     ))
     .limit(1);
 
-  if (activeBookings.length > 0) {
-    throw new AppError(409, 'CONFLICT', 'Cannot delete a listing with active bookings. Cancel or complete all pending and approved bookings first.');
+  if (blockingBookings.length > 0) {
+    throw new AppError(
+      409,
+      'CONFLICT',
+      'Cannot archive a listing with pending requests or ongoing/upcoming approved bookings.'
+    );
   }
 
   await db.update(cars)
-    .set({ deletedAt: new Date(), available: false, updatedAt: new Date() })
+    .set({
+      deletedAt: new Date(),
+      available: false,
+      updatedAt: new Date(),
+    })
     .where(eq(cars.id, carId));
 
-  return { deleted: true };
+  return {
+    deleted: true,
+    archived: true,
+    retentionDays: ARCHIVE_RETENTION_DAYS,
+  };
 }
 
 /**
  * Search cars with filters. Used by the inventory/search endpoints.
- *
- * Supports filtering by: city, price range, transmission, fuel type,
- * seats, availability, driver option, and cargo volume.
- * Results are sorted by the specified field or by creation date (newest first).
  */
 export async function searchCars(filters: {
   city?: string;
@@ -429,12 +754,12 @@ export async function searchCars(filters: {
   limit?: number;
   offset?: number;
 }) {
+  await purgeExpiredArchivedCars();
+
   const conditions = [];
 
-  // Never show soft-deleted cars in search results
   conditions.push(sql`${cars.deletedAt} IS NULL`);
 
-  // Only show available cars by default (unless explicitly requesting all)
   if (filters.available !== false) {
     conditions.push(eq(cars.available, true));
   }
@@ -471,7 +796,6 @@ export async function searchCars(filters: {
     conditions.push(sql`${cars.cargoVolumeL} >= ${filters.minCargoVolumeL}`);
   }
 
-  // Build the sort clause
   let orderClause;
   switch (filters.sort) {
     case 'price_asc':
@@ -492,8 +816,6 @@ export async function searchCars(filters: {
 
   const limit = Math.min(filters.limit || 20, 50);
   const offset = filters.offset || 0;
-
-  // Query with owner info joined
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
   const results = await db.select({
@@ -510,7 +832,6 @@ export async function searchCars(filters: {
     .limit(limit)
     .offset(offset);
 
-  // Get total count for pagination
   const countResult = await db.select({ count: sql<number>`count(*)::int` })
     .from(cars)
     .where(whereClause);

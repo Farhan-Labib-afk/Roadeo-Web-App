@@ -7,6 +7,7 @@ import {
   ChevronDown,
   Gauge,
   Inbox,
+  Map,
   LogOut,
   MapPin,
   RefreshCw,
@@ -18,6 +19,15 @@ import {
 } from 'lucide-react';
 import { gsap } from 'gsap';
 import { useQuery } from '@tanstack/react-query';
+import type { LatLngBoundsExpression } from 'leaflet';
+import {
+  CircleMarker,
+  MapContainer,
+  TileLayer,
+  Tooltip,
+  useMap,
+} from 'react-leaflet';
+import 'leaflet/dist/leaflet.css';
 import { useAuth } from '../context/authShared';
 import { fetchRenteeBookings } from '../services/bookingService';
 import type { CargoPreset } from '../types';
@@ -94,6 +104,15 @@ type ChipConfig = {
   onRemove: () => void;
 };
 
+type ResultsViewMode = 'list' | 'split' | 'map';
+
+type MapPoint = {
+  lat: number;
+  lng: number;
+  label: string;
+  approximate: boolean;
+};
+
 const NOISE_TEXTURE = `url("data:image/svg+xml,${encodeURIComponent(
   "<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/></filter><rect width='180' height='180' filter='url(%23n)'/></svg>"
 )}")`;
@@ -118,6 +137,20 @@ const CAR_TYPE_OPTIONS: Array<{ value: CarTypeFilter; label: string }> = [
   { value: 'suv', label: 'SUV' },
   { value: 'luxury', label: 'Luxury' },
 ];
+
+const MAP_CITY_POINTS: Record<string, { lat: number; lng: number }> = {
+  calgary: { lat: 51.0447, lng: -114.0719 },
+  airdrie: { lat: 51.2917, lng: -114.0144 },
+  chestermere: { lat: 51.0380, lng: -113.8225 },
+  cochrane: { lat: 51.1894, lng: -114.4687 },
+  okotoks: { lat: 50.7250, lng: -113.9750 },
+  canmore: { lat: 51.0890, lng: -115.3590 },
+  banff: { lat: 51.1784, lng: -115.5708 },
+  edmonton: { lat: 53.5461, lng: -113.4938 },
+  red_deer: { lat: 52.2681, lng: -113.8112 },
+  lethbridge: { lat: 49.6956, lng: -112.8451 },
+};
+
 function parsePositiveInt(value: string | null): number | undefined {
   if (!value) return undefined;
   const parsed = Number.parseInt(value, 10);
@@ -246,6 +279,52 @@ function baseState(): URLFilterState {
   };
 }
 
+function hash(value: string): number {
+  let out = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    out = (out * 31 + value.charCodeAt(i)) % 100000;
+  }
+  return Math.abs(out);
+}
+
+function normalizeMapKey(value?: string): string {
+  return (value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/,/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/[^a-z\s]/g, '')
+    .replace(/\s/g, '_');
+}
+
+function deriveMapPoint(item: InventoryItem, index: number): MapPoint {
+  const cityKey = normalizeMapKey(item.car.city);
+  const locationKey = normalizeMapKey(item.location);
+  const matched =
+    MAP_CITY_POINTS[cityKey] ||
+    Object.entries(MAP_CITY_POINTS).find(([key]) => locationKey.includes(key))?.[1];
+
+  const seed = hash(`${item.id}_${item.location}_${index}`);
+  const jitterLat = ((seed % 9) - 4) * 0.008;
+  const jitterLng = (((seed >> 3) % 9) - 4) * 0.01;
+
+  if (matched) {
+    return {
+      lat: matched.lat + jitterLat,
+      lng: matched.lng + jitterLng,
+      label: item.car.city || item.location,
+      approximate: false,
+    };
+  }
+
+  return {
+    lat: 51.0447 + (((seed % 25) - 12) * 0.012),
+    lng: -114.0719 + ((((seed >> 4) % 25) - 12) * 0.016),
+    label: item.car.city || item.location,
+    approximate: true,
+  };
+}
+
 export function CarSearch() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
@@ -286,6 +365,8 @@ export function CarSearch() {
   const [visibleCount, setVisibleCount] = useState(9);
   const [showIncompatible, setShowIncompatible] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [resultsView, setResultsView] = useState<ResultsViewMode>('split');
+  const [selectedMapCarId, setSelectedMapCarId] = useState<string | null>(null);
 
   const commitFilters = useCallback(
     (next: URLFilterState) => {
@@ -407,15 +488,35 @@ export function CarSearch() {
     placeholderData: (previous) => previous,
   });
 
-  const compatibleCars = inventoryQuery.data?.compatible || [];
-  const incompatibleCars = inventoryQuery.data?.incompatible || [];
+  const compatibleCars = useMemo(
+    () => inventoryQuery.data?.compatible ?? [],
+    [inventoryQuery.data?.compatible],
+  );
+  const incompatibleCars = useMemo(
+    () => inventoryQuery.data?.incompatible ?? [],
+    [inventoryQuery.data?.incompatible],
+  );
   const hiddenByZoneCount = inventoryQuery.data?.hiddenByZoneCount || 0;
   const hiddenByCargoCount = inventoryQuery.data?.hiddenByCargoCount || 0;
   const visibleCars = compatibleCars.slice(0, visibleCount);
+  const mapCars = useMemo(
+    () => (showIncompatible ? [...compatibleCars, ...incompatibleCars] : compatibleCars),
+    [compatibleCars, incompatibleCars, showIncompatible],
+  );
   const hasMore = visibleCount < compatibleCars.length;
   const countVisible = showIncompatible ? compatibleCars.length + incompatibleCars.length : compatibleCars.length;
   const detailsQuery = queryString;
   const renteeInboxHref = buildInboxPath('rentee');
+  const effectiveSelectedMapCarId =
+    selectedMapCarId && mapCars.some((item) => item.id === selectedMapCarId)
+      ? selectedMapCarId
+      : mapCars[0]?.id ?? null;
+  const selectedMapCar =
+    mapCars.find((item) => item.id === effectiveSelectedMapCarId) ?? mapCars[0] ?? null;
+  const mapPoints = useMemo(
+    () => mapCars.map((item, index) => ({ item, point: deriveMapPoint(item, index) })),
+    [mapCars],
+  );
 
   useEffect(() => {
     if (inventoryQuery.isLoading) return;
@@ -460,6 +561,20 @@ export function CarSearch() {
 
     return () => ctx.revert();
   }, [inventoryQuery.isLoading, queryString, showIncompatible, compatibleCars.length, incompatibleCars.length]);
+
+  useEffect(() => {
+    const syncView = () => {
+      if (window.innerWidth < 1100) {
+        setResultsView((current) => (current === 'split' ? 'list' : current));
+      } else {
+        setResultsView((current) => (current === 'list' ? 'split' : current));
+      }
+    };
+
+    syncView();
+    window.addEventListener('resize', syncView);
+    return () => window.removeEventListener('resize', syncView);
+  }, []);
 
   
   const initials = useMemo(() => {
@@ -941,6 +1056,33 @@ export function CarSearch() {
               </div>
             ) : (
               <>
+                <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs uppercase tracking-[0.12em] text-[#2C2F33]/60">Browse results</p>
+                    <p className="mt-1 text-sm text-[#2C2F33]/72">
+                      Switch views to scan listings on a lightweight area map.
+                    </p>
+                  </div>
+
+                  <div className="inline-flex rounded-full border border-[#2C2F33]/14 bg-white p-1 shadow-[0_12px_28px_rgba(18,20,23,0.06)]">
+                    <ViewModeButton
+                      label="List"
+                      active={resultsView === 'list'}
+                      onClick={() => setResultsView('list')}
+                    />
+                    <ViewModeButton
+                      label="Split"
+                      active={resultsView === 'split'}
+                      onClick={() => setResultsView('split')}
+                    />
+                    <ViewModeButton
+                      label="Map"
+                      active={resultsView === 'map'}
+                      onClick={() => setResultsView('map')}
+                    />
+                  </div>
+                </div>
+
                 {(hiddenByZoneCount > 0 || hiddenByCargoCount > 0) && !showIncompatible && (
                   <div className="mb-5 flex flex-col gap-3 rounded-[2rem] border border-[#2C2F33]/12 bg-[#FFF7EF] p-4 text-sm shadow-[0_14px_34px_rgba(18,20,23,0.07)] sm:flex-row sm:items-center sm:justify-between">
                     <p className="inline-flex items-center gap-2 text-[#2C2F33]/78">
@@ -960,34 +1102,60 @@ export function CarSearch() {
                 {!compatibleCars.length ? (
                   <EmptyState onClear={clearAll} />
                 ) : (
-                  <>
-                    <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-                      {visibleCars.map((item) => (
-                        <InventoryCard
-                          key={item.id}
-                          item={item}
-                          dailyKmEstimate={appliedFilters.dailyKmEstimate}
-                          cargoFiltersActive={Boolean(appliedFilters.cargoPreset || appliedFilters.minCargoVolumeL || appliedFilters.requiresSeatsFoldFlat)}
-                          cargoPreset={appliedFilters.cargoPreset}
-                          minCargoVolumeL={appliedFilters.minCargoVolumeL}
-                          requiresSeatsFoldFlat={appliedFilters.requiresSeatsFoldFlat}
-                          detailsQuery={detailsQuery}
-                        />
-                      ))}
-                    </div>
+                  <div
+                    className={`gap-5 ${
+                      resultsView === 'split'
+                        ? 'grid xl:grid-cols-[minmax(0,1fr)_380px]'
+                        : 'space-y-5'
+                    }`}
+                  >
+                    {(resultsView === 'split' || resultsView === 'list') && (
+                      <div>
+                        <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+                          {visibleCars.map((item) => (
+                            <InventoryCard
+                              key={item.id}
+                              item={item}
+                              dailyKmEstimate={appliedFilters.dailyKmEstimate}
+                              cargoFiltersActive={Boolean(appliedFilters.cargoPreset || appliedFilters.minCargoVolumeL || appliedFilters.requiresSeatsFoldFlat)}
+                              cargoPreset={appliedFilters.cargoPreset}
+                              minCargoVolumeL={appliedFilters.minCargoVolumeL}
+                              requiresSeatsFoldFlat={appliedFilters.requiresSeatsFoldFlat}
+                              detailsQuery={detailsQuery}
+                              isHighlighted={effectiveSelectedMapCarId === item.id}
+                              onPreview={() => setSelectedMapCarId(item.id)}
+                            />
+                          ))}
+                        </div>
 
-                    {hasMore && (
-                      <div className="mt-8 flex justify-center">
-                        <button
-                          type="button"
-                          onClick={() => setVisibleCount((value) => value + 6)}
-                          className="rounded-full border border-[#2C2F33]/16 bg-white px-6 py-2.5 text-sm font-semibold text-[#121417] transition-colors hover:border-[#121417] hover:bg-[#121417] hover:text-white"
-                        >
-                          Load more cars
-                        </button>
+                        {hasMore && (
+                          <div className="mt-8 flex justify-center">
+                            <button
+                              type="button"
+                              onClick={() => setVisibleCount((value) => value + 6)}
+                              className="rounded-full border border-[#2C2F33]/16 bg-white px-6 py-2.5 text-sm font-semibold text-[#121417] transition-colors hover:border-[#121417] hover:bg-[#121417] hover:text-white"
+                            >
+                              Load more cars
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
-                  </>
+
+                    {(resultsView === 'split' || resultsView === 'map') && (
+                      <div className={resultsView === 'split' ? 'xl:sticky xl:top-28 xl:self-start' : ''}>
+                        <SearchResultsMap
+                          items={mapPoints}
+                          selectedCarId={effectiveSelectedMapCarId}
+                          onSelect={setSelectedMapCarId}
+                          locationTitle={locationTitle}
+                          selectedCar={selectedMapCar}
+                          detailsQuery={detailsQuery}
+                          viewMode={resultsView}
+                        />
+                      </div>
+                    )}
+                  </div>
                 )}
 
                 {showIncompatible && incompatibleCars.length > 0 && (
@@ -1374,6 +1542,8 @@ function InventoryCard({
   requiresSeatsFoldFlat,
   detailsQuery,
   incompatible = false,
+  isHighlighted = false,
+  onPreview,
 }: {
   item: InventoryItem;
   dailyKmEstimate?: number;
@@ -1383,6 +1553,8 @@ function InventoryCard({
   requiresSeatsFoldFlat?: boolean;
   detailsQuery?: string;
   incompatible?: boolean;
+  isHighlighted?: boolean;
+  onPreview?: () => void;
 }) {
   const extraKmWarning = !!dailyKmEstimate && dailyKmEstimate > item.includedKmPerDay;
   const cargoMismatch = cargoFiltersActive && item.cargoFitStatus !== 'match';
@@ -1391,7 +1563,13 @@ function InventoryCard({
 
   return (
     <article
-      className={`${incompatible ? 'incompatible-card opacity-[0.92]' : 'inventory-card'} overflow-hidden rounded-[2rem] border border-[#2C2F33]/12 bg-white shadow-[0_18px_46px_rgba(18,20,23,0.1)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_25px_56px_rgba(18,20,23,0.16)]`}
+      onMouseEnter={onPreview}
+      onFocus={onPreview}
+      className={`${incompatible ? 'incompatible-card opacity-[0.92]' : 'inventory-card'} overflow-hidden rounded-[2rem] border bg-white shadow-[0_18px_46px_rgba(18,20,23,0.1)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_25px_56px_rgba(18,20,23,0.16)] ${
+        isHighlighted
+          ? 'border-[#D85C2F]/45 ring-2 ring-[#D85C2F]/16'
+          : 'border-[#2C2F33]/12'
+      }`}
     >
       <div className="relative h-56 overflow-hidden">
         <img
@@ -1495,6 +1673,211 @@ function InventoryCard({
       </div>
     </article>
   );
+}
+
+function ViewModeButton({
+  label,
+  active,
+  onClick,
+}: {
+  label: string;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`inline-flex min-h-10 items-center rounded-full px-4 text-sm font-semibold transition-colors ${
+        active
+          ? 'bg-[#121417] text-white shadow-[0_10px_20px_rgba(18,20,23,0.2)]'
+          : 'text-[#2C2F33]/70 hover:bg-[#FFF7EF] hover:text-[#121417]'
+      }`}
+    >
+      {label}
+    </button>
+  );
+}
+
+function SearchResultsMap({
+  items,
+  selectedCarId,
+  onSelect,
+  locationTitle,
+  selectedCar,
+  detailsQuery,
+  viewMode,
+}: {
+  items: Array<{ item: InventoryItem; point: MapPoint }>;
+  selectedCarId: string | null;
+  onSelect: (carId: string) => void;
+  locationTitle: string;
+  selectedCar: InventoryItem | null;
+  detailsQuery?: string;
+  viewMode: ResultsViewMode;
+}) {
+  const detailsHref =
+    selectedCar && detailsQuery
+      ? `/rentee/car/${selectedCar.id}?${detailsQuery}`
+      : selectedCar
+        ? `/rentee/car/${selectedCar.id}`
+        : '/rentee/search';
+
+  return (
+    <div className="overflow-hidden rounded-[2.2rem] border border-[#2C2F33]/12 bg-white shadow-[0_18px_46px_rgba(18,20,23,0.1)]">
+      <div className="border-b border-[#2C2F33]/10 bg-[#FFF7EF] px-5 py-4">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="text-xs uppercase tracking-[0.12em] text-[#2C2F33]/60">Map view</p>
+            <h3 className="mt-1 text-xl font-semibold text-[#121417]">Browse around {locationTitle}</h3>
+          </div>
+          <span className="inline-flex items-center gap-1 rounded-full border border-[#D85C2F]/32 bg-[#D85C2F]/12 px-3 py-1 text-xs font-semibold text-[#D85C2F]">
+            <Map className="size-3.5" />
+            Approximate pins
+          </span>
+        </div>
+      </div>
+
+      <div className="relative h-[26rem] overflow-hidden">
+        <div className="absolute left-4 top-4 z-[500] rounded-2xl border border-white/70 bg-white/86 px-3 py-2 text-xs text-[#2C2F33]/72 shadow-[0_10px_24px_rgba(18,20,23,0.08)] backdrop-blur">
+          Listing pickup markers are approximate and grouped by city area.
+        </div>
+
+        <MapContainer
+          center={[51.0447, -114.0719]}
+          zoom={10}
+          scrollWheelZoom
+          className="h-full w-full"
+        >
+          <TileLayer
+            attribution='&copy; OpenStreetMap contributors'
+            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          />
+          <RefreshMapLayout viewMode={viewMode} />
+          <FitMapToPoints items={items} />
+          {items.map(({ item, point }) => {
+            const active = item.id === selectedCarId;
+
+            return (
+              <CircleMarker
+                key={item.id}
+                center={[point.lat, point.lng]}
+                radius={active ? 18 : 14}
+                pathOptions={{
+                  color: active ? '#121417' : '#ffffff',
+                  weight: active ? 3 : 2,
+                  fillColor: active ? '#D85C2F' : '#121417',
+                  fillOpacity: 0.94,
+                }}
+                eventHandlers={{
+                  click: () => onSelect(item.id),
+                  mouseover: () => onSelect(item.id),
+                }}
+              >
+                <Tooltip direction="top" offset={[0, -10]} opacity={1} permanent>
+                  <div
+                    className={`rounded-full px-2.5 py-1 text-xs font-semibold shadow-[0_8px_18px_rgba(18,20,23,0.18)] ${
+                      active
+                        ? 'bg-[#D85C2F] text-white'
+                        : 'bg-[#121417] text-[#F4EFE8]'
+                    }`}
+                  >
+                    ${item.car.pricePerDay}
+                  </div>
+                </Tooltip>
+              </CircleMarker>
+            );
+          })}
+        </MapContainer>
+      </div>
+
+      {selectedCar && (
+        <div className="border-t border-[#2C2F33]/10 bg-white p-5">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <div>
+              <p className="text-xs uppercase tracking-[0.12em] text-[#2C2F33]/58">Selected listing</p>
+              <h4 className="mt-1 text-lg font-semibold text-[#121417]">{selectedCar.title}</h4>
+            </div>
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#2C2F33]/12 bg-[#FFF7EF] px-2.5 py-1 text-xs font-medium text-[#121417]">
+              <MapPin className="size-3.5 text-[#D85C2F]" />
+              {selectedCar.location}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {selectedCar.badges.slice(0, 3).map((badge) => (
+              <span
+                key={badge}
+                className="rounded-full border border-[#2C2F33]/12 bg-[#FFF7EF] px-3 py-1 text-xs text-[#2C2F33]/80"
+              >
+                {badge}
+              </span>
+            ))}
+          </div>
+
+          <div className="mt-4 flex items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold text-[#121417]">${selectedCar.car.pricePerDay}/day</p>
+              <p className="text-xs text-[#2C2F33]/64">
+                {items.find((entry) => entry.item.id === selectedCar.id)?.point.approximate
+                  ? 'Placed using an approximate city-area position.'
+                  : 'Placed using the listing city area.'}
+              </p>
+            </div>
+            <Link
+              to={detailsHref}
+              className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#D85C2F] bg-[#D85C2F] px-5 text-sm font-semibold text-white transition-colors hover:border-[#121417] hover:bg-[#121417]"
+            >
+              View details
+            </Link>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RefreshMapLayout({ viewMode }: { viewMode: ResultsViewMode }) {
+  const map = useMap();
+
+  useEffect(() => {
+    const immediate = window.setTimeout(() => {
+      map.invalidateSize();
+    }, 0);
+
+    const delayed = window.setTimeout(() => {
+      map.invalidateSize();
+    }, 220);
+
+    return () => {
+      window.clearTimeout(immediate);
+      window.clearTimeout(delayed);
+    };
+  }, [map, viewMode]);
+
+  return null;
+}
+
+function FitMapToPoints({
+  items,
+}: {
+  items: Array<{ item: InventoryItem; point: MapPoint }>;
+}) {
+  const map = useMap();
+
+  useEffect(() => {
+    if (!items.length) return;
+
+    if (items.length === 1) {
+      map.setView([items[0].point.lat, items[0].point.lng], 12);
+      return;
+    }
+
+    const bounds: LatLngBoundsExpression = items.map(({ point }) => [point.lat, point.lng]);
+    map.fitBounds(bounds, { padding: [40, 40] });
+  }, [items, map]);
+
+  return null;
 }
 
 function InventorySkeleton() {

@@ -2,10 +2,31 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { validate, validateParams, validateQuery } from '../middleware/validate.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
-import { getOwnerCars, getOwnerCarById, createCar, updateCar, deleteCar } from '../services/car.service.js';
+import {
+  getOwnerCars,
+  getArchivedOwnerCars,
+  getOwnerCarById,
+  createCar,
+  updateCar,
+  restoreCar,
+  deleteCar,
+} from '../services/car.service.js';
 import { estimateCargoDimensions, estimateFeatures } from '../services/cargoEstimate.service.js';
 
 const router = Router();
+
+const MIN_CAR_IMAGES = 3;
+const MAX_CAR_IMAGES = 6;
+
+function normalizeImageUrls(imageUrls: string[]): string[] {
+  return Array.from(
+    new Set(
+      imageUrls
+        .map((url) => url.trim())
+        .filter((url) => url.length > 0),
+    ),
+  );
+}
 
 // Validation schemas
 const carIdParamSchema = z.object({
@@ -19,12 +40,18 @@ const ownerCarsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).optional(),
 }).passthrough();
 
+const archivedCarsQuerySchema = z.object({
+  search: z.string().trim().max(100).optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(50).optional(),
+}).passthrough();
+
 const createCarSchema = z.object({
   make: z.string().min(1, 'Make is required').max(50),
   model: z.string().min(1, 'Model is required').max(50),
   year: z.number().int().min(1990).max(2030),
-  imageUrl: z.string().url('Image URL must be a valid URL'),
-  imageUrls: z.array(z.string().url()).optional(),
+  imageUrl: z.string().trim().url('Image URL must be a valid URL'),
+  imageUrls: z.array(z.string().trim().url('Each image URL must be a valid URL')),
   pricePerDay: z.string().regex(/^\d+(\.\d{1,2})?$/, 'Price must be a valid decimal number'),
   location: z.string().min(1, 'Location is required').max(200),
   city: z.string().min(1, 'City is required').max(100),
@@ -39,14 +66,40 @@ const createCarSchema = z.object({
   seatsFoldFlat: z.boolean().optional(),
   description: z.string().min(10, 'Description must be at least 10 characters').max(1000),
   features: z.array(z.string()).optional(),
+}).superRefine((data, ctx) => {
+  const normalized = normalizeImageUrls(data.imageUrls);
+
+  if (normalized.length < MIN_CAR_IMAGES) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['imageUrls'],
+      message: `Please provide at least ${MIN_CAR_IMAGES} unique image URLs`,
+    });
+  }
+
+  if (normalized.length > MAX_CAR_IMAGES) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['imageUrls'],
+      message: `Please provide no more than ${MAX_CAR_IMAGES} unique image URLs`,
+    });
+  }
+
+  if (normalized.length > 0 && normalized[0] !== data.imageUrl.trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['imageUrl'],
+      message: 'imageUrl must match the first entry in imageUrls',
+    });
+  }
 });
 
 const updateCarSchema = z.object({
   make: z.string().min(1).max(50).optional(),
   model: z.string().min(1).max(50).optional(),
   year: z.number().int().min(1990).max(2030).optional(),
-  imageUrl: z.string().url().optional(),
-  imageUrls: z.array(z.string().url()).optional(),
+  imageUrl: z.string().trim().url('Image URL must be a valid URL').optional(),
+  imageUrls: z.array(z.string().trim().url('Each image URL must be a valid URL')).optional(),
   pricePerDay: z.string().regex(/^\d+(\.\d{1,2})?$/).optional(),
   location: z.string().min(1).max(200).optional(),
   city: z.string().min(1).max(100).optional(),
@@ -62,6 +115,48 @@ const updateCarSchema = z.object({
   description: z.string().min(10).max(1000).optional(),
   available: z.boolean().optional(),
   features: z.array(z.string()).optional(),
+}).superRefine((data, ctx) => {
+  const hasImageUrl = data.imageUrl !== undefined;
+  const hasImageUrls = data.imageUrls !== undefined;
+
+  if (hasImageUrl !== hasImageUrls) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: hasImageUrl ? ['imageUrls'] : ['imageUrl'],
+      message: 'imageUrl and imageUrls must be updated together',
+    });
+    return;
+  }
+
+  if (!hasImageUrls) {
+    return;
+  }
+
+  const normalized = normalizeImageUrls(data.imageUrls!);
+
+  if (normalized.length < MIN_CAR_IMAGES) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['imageUrls'],
+      message: `Please provide at least ${MIN_CAR_IMAGES} unique image URLs`,
+    });
+  }
+
+  if (normalized.length > MAX_CAR_IMAGES) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['imageUrls'],
+      message: `Please provide no more than ${MAX_CAR_IMAGES} unique image URLs`,
+    });
+  }
+
+  if (data.imageUrl && normalized.length > 0 && normalized[0] !== data.imageUrl.trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['imageUrl'],
+      message: 'imageUrl must match the first entry in imageUrls',
+    });
+  }
 }).refine((data) => Object.keys(data).length > 0, {
   message: 'At least one field must be provided to update',
 });
@@ -106,7 +201,7 @@ router.post('/cars/estimate-features', authenticate, validate(estimateCargoSchem
 /**
  * GET /api/cars
  *
- * Get all cars owned by the authenticated user.
+ * Get all active cars owned by the authenticated user.
  * Used by the RenterListings page for managing own listings.
  */
 router.get('/cars', authenticate, requireRole('renter'), validateQuery(ownerCarsQuerySchema), async (req, res, next) => {
@@ -124,10 +219,30 @@ router.get('/cars', authenticate, requireRole('renter'), validateQuery(ownerCars
 });
 
 /**
+ * GET /api/cars/archived
+ *
+ * Get archived cars owned by the authenticated user that are still
+ * within the 90-day archive retention window.
+ */
+router.get('/cars/archived', authenticate, requireRole('renter'), validateQuery(archivedCarsQuerySchema), async (req, res, next) => {
+  try {
+    const carList = await getArchivedOwnerCars(req.user!.userId, {
+      search: req.query.search as string | undefined,
+      page: req.query.page as number | undefined,
+      limit: req.query.limit as number | undefined,
+    });
+    res.status(200).json(carList);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
  * GET /api/cars/:id
  *
- * Get a single car listing. Owner-scoped — only the listing owner can
- * access this route. Public consumers should use /api/inventory/:id.
+ * Get a single active car listing. Owner-scoped — only the listing owner can
+ * access this route. Archived listings are excluded from this endpoint.
+ * Public consumers should use /api/inventory/:id.
  */
 router.get('/cars/:id', authenticate, requireRole('renter'), validateParams(carIdParamSchema), async (req, res, next) => {
   try {
@@ -155,7 +270,7 @@ router.post('/cars', authenticate, requireRole('renter'), validate(createCarSche
 /**
  * PATCH /api/cars/:id
  *
- * Update an existing car listing. Only the owner can update their listing.
+ * Update an existing active car listing. Only the owner can update their listing.
  */
 router.patch('/cars/:id', authenticate, requireRole('renter'), validateParams(carIdParamSchema), validate(updateCarSchema), async (req, res, next) => {
   try {
@@ -167,14 +282,32 @@ router.patch('/cars/:id', authenticate, requireRole('renter'), validateParams(ca
 });
 
 /**
+ * PATCH /api/cars/:id/restore
+ *
+ * Restore an archived car listing if it is still within the 90-day archive window.
+ */
+router.patch('/cars/:id/restore', authenticate, requireRole('renter'), validateParams(carIdParamSchema), async (req, res, next) => {
+  try {
+    const car = await restoreCar(req.params.id as string, req.user!.userId);
+    res.status(200).json(car);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
  * DELETE /api/cars/:id
  *
- * Delete a car listing. Only the owner can delete their listing.
+ * Archive a car listing. Only the owner can delete their listing.
+ * Deletion is soft-delete based and archived listings are retained for 90 days.
  */
 router.delete('/cars/:id', authenticate, requireRole('renter'), validateParams(carIdParamSchema), async (req, res, next) => {
   try {
-    await deleteCar(req.params.id as string, req.user!.userId);
-    res.status(200).json({ message: 'Listing deleted successfully' });
+    const result = await deleteCar(req.params.id as string, req.user!.userId);
+    res.status(200).json({
+      message: 'Listing archived successfully',
+      ...result,
+    });
   } catch (err) {
     next(err);
   }

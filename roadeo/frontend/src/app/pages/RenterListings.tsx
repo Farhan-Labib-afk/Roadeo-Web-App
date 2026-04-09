@@ -2,6 +2,7 @@
 import type { ComponentType } from 'react';
 import { Link, useNavigate } from 'react-router';
 import {
+  ArchiveRestore,
   Bell,
   Car,
   ChevronDown,
@@ -48,12 +49,16 @@ import {
 } from '../services/messagingService';
 import {
   deleteOwnerListing,
+  fetchArchivedOwnerListings,
   fetchOwnerListings,
+  restoreOwnerListing,
+  type ArchivedCar,
+  ListingServiceError,
   updateOwnerListing,
 } from '../services/listingService';
 
-type ListingStatus = 'Published' | 'Paused' | 'Draft';
-type FilterStatus = 'all' | 'published' | 'paused' | 'draft';
+type ListingStatus = 'Published' | 'Paused' | 'Draft' | 'Archived';
+type FilterStatus = 'all' | 'published' | 'paused' | 'draft' | 'archived';
 type SortMode = 'latest' | 'price_high' | 'price_low';
 type TravelZone = 'City' | 'Province' | 'Cross-province';
 
@@ -65,6 +70,9 @@ type ListingView = {
   allowedZone: TravelZone;
   supportsDriver: boolean;
   nextAvailability: string;
+  deletedAt?: string;
+  archiveExpiresAt?: string;
+  archiveDaysRemaining?: number;
 };
 
 const NOISE_TEXTURE = `url("data:image/svg+xml,${encodeURIComponent(
@@ -129,6 +137,7 @@ export function RenterListings() {
   }, [user]);
 
   const [cars, setCars] = useState<CarType[]>([]);
+  const [archivedCars, setArchivedCars] = useState<ArchivedCar[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [ownerConversations, setOwnerConversations] = useState<Conversation[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -148,17 +157,20 @@ export function RenterListings() {
       if (withSkeleton) setIsLoading(true);
 
       try {
-        const [ownerCars, ownerBookings, conversations] = await Promise.all([
+        const [ownerCars, ownerArchivedCars, ownerBookings, conversations] = await Promise.all([
           fetchOwnerListings(),
+          fetchArchivedOwnerListings(),
           fetchOwnerBookings(),
           fetchConversations({ participantContext }),
         ]);
 
         setCars(ownerCars);
+        setArchivedCars(ownerArchivedCars);
         setBookings(ownerBookings);
         setOwnerConversations(conversations);
       } catch {
         setCars([]);
+        setArchivedCars([]);
         setBookings([]);
         setOwnerConversations([]);
       } finally {
@@ -204,11 +216,12 @@ export function RenterListings() {
   }, []);
 
   const ownerListings = useMemo(() => cars.filter((car) => car.ownerId === userId), [cars, userId]);
+  const ownerArchivedListings = useMemo(() => archivedCars.filter((car) => car.ownerId === userId), [archivedCars, userId]);
   const ownerBookings = useMemo(() => bookings.filter((booking) => booking.ownerId === userId), [bookings, userId]);
   const approvedBookings = useMemo(() => ownerBookings.filter((booking) => booking.status === 'approved'), [ownerBookings]);
   const today = useMemo(() => floorDay(new Date()), []);
 
-  const listingViews = useMemo<ListingView[]>(() => {
+  const activeListingViews = useMemo<ListingView[]>(() => {
     return ownerListings.map((car, index) => {
       const seed = hash(car.id);
       const status = listingStatus(car);
@@ -243,16 +256,46 @@ export function RenterListings() {
     });
   }, [approvedBookings, ownerListings, today]);
 
+  const archivedListingViews = useMemo<ListingView[]>(() => {
+    return ownerArchivedListings.map((car, index) => {
+      const seed = hash(`archived_${car.id}`);
+      const includedKmPerDay = 180 + (seed % 4) * 30;
+      const allowedZone = ZONES[(seed + 1) % ZONES.length];
+      const supportsDriver = seed % 2 === 0;
+      const imageUrl = car.imageUrls?.[0] || car.imageUrl || FALLBACK_IMAGES[index % FALLBACK_IMAGES.length];
+      const nextAvailability =
+        car.archiveDaysRemaining === 1
+          ? 'Permanent removal in 1 day'
+          : `Permanent removal in ${car.archiveDaysRemaining} days`;
+
+      return {
+        car,
+        status: 'Archived',
+        imageUrl,
+        includedKmPerDay,
+        allowedZone,
+        supportsDriver,
+        nextAvailability,
+        deletedAt: car.deletedAt,
+        archiveExpiresAt: car.archiveExpiresAt,
+        archiveDaysRemaining: car.archiveDaysRemaining,
+      };
+    });
+  }, [ownerArchivedListings]);
+
+  const listingViews = useMemo(() => [...activeListingViews, ...archivedListingViews], [activeListingViews, archivedListingViews]);
+
   const totalCount = listingViews.length;
   const publishedCount = listingViews.filter((item) => item.status === 'Published').length;
   const pausedCount = listingViews.filter((item) => item.status === 'Paused').length;
   const draftCount = listingViews.filter((item) => item.status === 'Draft').length;
+  const archivedCount = listingViews.filter((item) => item.status === 'Archived').length;
 
   const filteredListings = useMemo(() => {
     const query = search.trim().toLowerCase();
     const filtered = listingViews.filter((item) => {
       if (statusFilter !== 'all') {
-        const statusKey = item.status.toLowerCase() as 'published' | 'paused' | 'draft';
+        const statusKey = item.status.toLowerCase() as FilterStatus;
         if (statusKey !== statusFilter) return false;
       }
 
@@ -264,9 +307,17 @@ export function RenterListings() {
     return filtered.sort((a, b) => {
       if (sortMode === 'price_high') return b.car.pricePerDay - a.car.pricePerDay;
       if (sortMode === 'price_low') return a.car.pricePerDay - b.car.pricePerDay;
-      const aCreated = parseDate(a.car.createdAt)?.getTime() ?? 0;
-      const bCreated = parseDate(b.car.createdAt)?.getTime() ?? 0;
-      return bCreated - aCreated;
+
+      const aTime =
+        a.status === 'Archived'
+          ? parseDate(a.deletedAt ?? '')?.getTime() ?? 0
+          : parseDate(a.car.createdAt)?.getTime() ?? 0;
+      const bTime =
+        b.status === 'Archived'
+          ? parseDate(b.deletedAt ?? '')?.getTime() ?? 0
+          : parseDate(b.car.createdAt)?.getTime() ?? 0;
+
+      return bTime - aTime;
     });
   }, [listingViews, search, sortMode, statusFilter]);
 
@@ -295,19 +346,64 @@ export function RenterListings() {
     try {
       const updated = await updateOwnerListing(car.id, { available: !car.available });
       setCars((previous) => previous.map((item) => (item.id === car.id ? updated : item)));
-      toast.success(updated.available ? 'Listing published' : 'Listing paused');
+      toast.success(updated.available ? 'Listing published and visible to renters' : 'Listing paused and hidden from search');
     } catch {
       toast.error('Could not update listing availability right now.');
     }
   };
 
   const handleDelete = async (carId: string) => {
+    const listingToArchive = cars.find((item) => item.id === carId);
+  
     try {
       await deleteOwnerListing(carId);
-      setCars((previous) => previous.filter((item) => item.id !== carId));
-      toast.success('Listing deleted');
+  
+      if (listingToArchive) {
+        const now = new Date();
+        const archiveExpiresAt = new Date(now);
+        archiveExpiresAt.setDate(archiveExpiresAt.getDate() + 90);
+  
+        const archivedVersion: ArchivedCar = {
+          ...listingToArchive,
+          available: false,
+          archived: true,
+          deletedAt: now.toISOString(),
+          archiveExpiresAt: archiveExpiresAt.toISOString(),
+          archiveDaysRemaining: 90,
+        };
+  
+        setCars((previous) => previous.filter((item) => item.id !== carId));
+        setArchivedCars((previous) => [archivedVersion, ...previous]);
+      } else {
+        setCars((previous) => previous.filter((item) => item.id !== carId));
+      }
+  
+      try {
+        const archived = await fetchArchivedOwnerListings();
+        setArchivedCars(archived);
+      } catch {
+        // keep optimistic archive state
+      }
+  
+      toast.success('Listing archived for 90 days');
+    } catch (error) {
+      if (error instanceof ListingServiceError) {
+        toast.error(error.message);
+        return;
+      }
+  
+      toast.error('Could not archive this listing right now.');
+    }
+  };
+
+  const handleRestore = async (carId: string) => {
+    try {
+      const restored = await restoreOwnerListing(carId);
+      setArchivedCars((previous) => previous.filter((item) => item.id !== carId));
+      setCars((previous) => [restored, ...previous]);
+      toast.success('Listing restored and visible to renters');
     } catch {
-      toast.error('Could not delete this listing right now.');
+      toast.error('Could not restore this archived listing right now.');
     }
   };
 
@@ -509,7 +605,7 @@ export function RenterListings() {
                   <p className="text-xs uppercase tracking-[0.15em] text-[#2C2F33]/64">Owner portfolio</p>
                   <h1 className="mt-3 text-4xl font-semibold leading-tight tracking-tight sm:text-[2.8rem]">Your listings</h1>
                   <p className="mt-3 max-w-2xl text-sm text-[#2C2F33]/74 sm:text-base">
-                    Keep your cars discoverable, update availability, and stay in control of approvals.
+                    Keep your cars discoverable, pause them when needed, and restore archived listings within 90 days.
                   </p>
                 </div>
 
@@ -530,11 +626,12 @@ export function RenterListings() {
                 </div>
               </div>
 
-              <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
                 <StatPill label="Total listings" value={totalCount} />
                 <StatPill label="Published" value={publishedCount} tone="accent" />
                 <StatPill label="Paused" value={pausedCount} />
                 <StatPill label="Draft" value={draftCount} />
+                <StatPill label="Archived" value={archivedCount} />
               </div>
             </div>
 
@@ -584,6 +681,7 @@ export function RenterListings() {
                 <StatusFilterButton label="Published" active={statusFilter === 'published'} onClick={() => setStatusFilter('published')} />
                 <StatusFilterButton label="Paused" active={statusFilter === 'paused'} onClick={() => setStatusFilter('paused')} />
                 <StatusFilterButton label="Draft" active={statusFilter === 'draft'} onClick={() => setStatusFilter('draft')} />
+                <StatusFilterButton label="Archived" active={statusFilter === 'archived'} onClick={() => setStatusFilter('archived')} />
               </div>
             </div>
           </div>
@@ -597,7 +695,7 @@ export function RenterListings() {
                   <ListingSkeleton key={index} />
                 ))}
               </div>
-            ) : ownerListings.length === 0 ? (
+            ) : ownerListings.length === 0 && ownerArchivedListings.length === 0 ? (
               <div className="listing-reveal rounded-[2.4rem] border border-[#2C2F33]/12 bg-white/82 p-8 shadow-[0_22px_54px_rgba(18,20,23,0.11)] sm:p-10">
                 <p className="text-xs uppercase tracking-[0.15em] text-[#2C2F33]/64">New owner state</p>
                 <h2 className="mt-3 text-3xl font-semibold leading-tight sm:text-4xl">Let’s get your first car listed.</h2>
@@ -646,7 +744,7 @@ export function RenterListings() {
                     'inline-flex min-h-10 items-center justify-center gap-1 rounded-full border border-[#2C2F33]/14 bg-[#F4EFE8] px-3 text-xs font-medium text-[#121417] transition-colors hover:border-[#121417] hover:bg-[#121417] hover:text-white';
 
                   return (
-                    <article key={listing.car.id} className="listing-card-reveal overflow-hidden rounded-[2rem] border border-[#2C2F33]/12 bg-white shadow-[0_20px_48px_rgba(18,20,23,0.11)]">
+                    <article key={`${listing.status}-${listing.car.id}`} className="listing-card-reveal overflow-hidden rounded-[2rem] border border-[#2C2F33]/12 bg-white shadow-[0_20px_48px_rgba(18,20,23,0.11)]">
                       <div className="relative h-56 overflow-hidden">
                         <img
                           src={listing.imageUrl}
@@ -664,7 +762,9 @@ export function RenterListings() {
                               ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
                               : listing.status === 'Paused'
                                 ? 'border-amber-200 bg-amber-50 text-amber-700'
-                                : 'border-[#2C2F33]/20 bg-[#F4EFE8] text-[#2C2F33]'
+                                : listing.status === 'Archived'
+                                  ? 'border-slate-200 bg-slate-50 text-slate-700'
+                                  : 'border-[#2C2F33]/20 bg-[#F4EFE8] text-[#2C2F33]'
                           }`}
                         >
                           {listing.status}
@@ -693,43 +793,66 @@ export function RenterListings() {
 
                         <p className="text-xs text-[#2C2F33]/66">{listing.nextAvailability}</p>
 
-                        <div className="grid grid-cols-2 gap-2">
-                          <Link to={`/renter/listings/edit/${listing.car.id}`} className={actionButtonClass}>
-                            <Pencil className="size-3.5" />
-                            Edit
-                          </Link>
+                        {listing.status === 'Archived' && listing.deletedAt && (
+                          <p className="text-xs text-[#2C2F33]/60">
+                            Archived on {shortDate(listing.deletedAt)} · Expires {listing.archiveExpiresAt ? shortDate(listing.archiveExpiresAt) : 'soon'}
+                          </p>
+                        )}
 
-                          <button type="button" onClick={() => handleToggleListing(listing.car)} className={actionButtonClass}>
-                            {listing.car.available ? 'Pause' : 'Publish'}
-                          </button>
+                        {listing.status === 'Archived' ? (
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleRestore(listing.car.id)}
+                              className={actionButtonClass}
+                            >
+                              <ArchiveRestore className="size-3.5" />
+                              Restore
+                            </button>
 
-                          <Link to={`/renter/car/${listing.car.id}`} className={actionButtonClass}>
-                            View
-                          </Link>
+                            <Link to={`/renter/car/${listing.car.id}`} className={actionButtonClass}>
+                              View
+                            </Link>
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-2 gap-2">
+                            <Link to={`/renter/listings/edit/${listing.car.id}`} className={actionButtonClass}>
+                              <Pencil className="size-3.5" />
+                              Edit
+                            </Link>
 
-                          <AlertDialog>
-                            <AlertDialogTrigger asChild>
-                              <button type="button" className={actionButtonClass}>
-                                <Trash2 className="size-3.5" />
-                                Delete
-                              </button>
-                            </AlertDialogTrigger>
-                            <AlertDialogContent>
-                              <AlertDialogHeader>
-                                <AlertDialogTitle>Delete listing</AlertDialogTitle>
-                                <AlertDialogDescription>
-                                  This removes the listing from your portfolio. This action cannot be undone.
-                                </AlertDialogDescription>
-                              </AlertDialogHeader>
-                              <AlertDialogFooter>
-                                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                <AlertDialogAction className="bg-[#D85C2F] text-white hover:bg-[#121417]" onClick={() => handleDelete(listing.car.id)}>
-                                  Delete listing
-                                </AlertDialogAction>
-                              </AlertDialogFooter>
-                            </AlertDialogContent>
-                          </AlertDialog>
-                        </div>
+                            <button type="button" onClick={() => handleToggleListing(listing.car)} className={actionButtonClass}>
+                              {listing.car.available ? 'Pause listing' : 'Resume listing'}
+                            </button>
+
+                            <Link to={`/renter/car/${listing.car.id}`} className={actionButtonClass}>
+                              View
+                            </Link>
+
+                            <AlertDialog>
+                              <AlertDialogTrigger asChild>
+                                <button type="button" className={actionButtonClass}>
+                                  <Trash2 className="size-3.5" />
+                                  Archive
+                                </button>
+                              </AlertDialogTrigger>
+                              <AlertDialogContent>
+                                <AlertDialogHeader>
+                                  <AlertDialogTitle>Archive listing</AlertDialogTitle>
+                                  <AlertDialogDescription>
+                                    This listing will be removed from renter search and stored in your archive for 90 days. You can restore it anytime before it expires.
+                                  </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <AlertDialogFooter>
+                                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                  <AlertDialogAction className="bg-[#D85C2F] text-white hover:bg-[#121417]" onClick={() => handleDelete(listing.car.id)}>
+                                    Archive listing
+                                  </AlertDialogAction>
+                                </AlertDialogFooter>
+                              </AlertDialogContent>
+                            </AlertDialog>
+                          </div>
+                        )}
                       </div>
                     </article>
                   );
