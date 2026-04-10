@@ -5,6 +5,8 @@
  */
 
 export type UserRole = 'renter' | 'rentee' | 'admin';
+export type AccountStatus = 'active' | 'suspended';
+export type AdminListingStatus = 'approved' | 'review' | 'hidden';
 export type DriverOption = 'with' | 'without' | 'both';
 export type BookingStatus = 'pending' | 'approved' | 'rejected' | 'completed' | 'cancelled';
 export type Transmission = 'automatic' | 'manual';

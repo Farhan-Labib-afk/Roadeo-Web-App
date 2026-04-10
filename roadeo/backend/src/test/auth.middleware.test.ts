@@ -4,12 +4,14 @@ import { AppError } from '../middleware/errorHandler.js';
 
 vi.mock('../services/auth.service.js', () => ({
   verifyToken: vi.fn(),
+  getAuthUserAccess: vi.fn(),
 }));
 
 import { authenticate, requireRole } from '../middleware/auth.js';
-import { verifyToken } from '../services/auth.service.js';
+import { getAuthUserAccess, verifyToken } from '../services/auth.service.js';
 
 const mockVerifyToken = vi.mocked(verifyToken);
+const mockGetAuthUserAccess = vi.mocked(getAuthUserAccess);
 
 function makeRequest(authorization?: string): Request {
   return {
@@ -19,37 +21,31 @@ function makeRequest(authorization?: string): Request {
 
 const res = {} as Response;
 const next = vi.fn() as NextFunction;
+const nextMock = next as ReturnType<typeof vi.fn>;
 
 describe('auth middleware', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockGetAuthUserAccess.mockResolvedValue({
+      userId: 'user_1',
+      email: 'user@example.com',
+      role: 'renter',
+    });
   });
 
   it('throws TOKEN_MISSING when the header is absent', () => {
-    try {
-      authenticate(makeRequest(), res, next);
-    } catch (error) {
-      expect(error).toBeInstanceOf(AppError);
-      expect((error as AppError).code).toBe('TOKEN_MISSING');
-      return;
-    }
-
-    throw new Error('Expected authenticate to throw');
+    authenticate(makeRequest(), res, next);
+    expect(next).toHaveBeenCalledWith(expect.any(AppError));
+    expect((nextMock.mock.calls[0]?.[0] as AppError).code).toBe('TOKEN_MISSING');
   });
 
   it('throws TOKEN_INVALID when the scheme is malformed', () => {
-    try {
-      authenticate(makeRequest('Token abc123'), res, next);
-    } catch (error) {
-      expect(error).toBeInstanceOf(AppError);
-      expect((error as AppError).code).toBe('TOKEN_INVALID');
-      return;
-    }
-
-    throw new Error('Expected authenticate to throw');
+    authenticate(makeRequest('Token abc123'), res, next);
+    expect(next).toHaveBeenCalledWith(expect.any(AppError));
+    expect((nextMock.mock.calls[0]?.[0] as AppError).code).toBe('TOKEN_INVALID');
   });
 
-  it('attaches req.user for a valid bearer token', () => {
+  it('attaches req.user for a valid bearer token', async () => {
     mockVerifyToken.mockReturnValue({
       userId: 'user_1',
       email: 'user@example.com',
@@ -59,7 +55,9 @@ describe('auth middleware', () => {
     const req = makeRequest('Bearer valid-token');
     authenticate(req, res, next);
 
+    await Promise.resolve();
     expect(mockVerifyToken).toHaveBeenCalledWith('valid-token');
+    expect(mockGetAuthUserAccess).toHaveBeenCalledWith('user_1');
     expect(req.user).toEqual({
       userId: 'user_1',
       email: 'user@example.com',

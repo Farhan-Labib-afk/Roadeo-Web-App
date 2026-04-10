@@ -5,7 +5,7 @@ import { db } from '../config/database.js';
 import { env } from '../config/env.js';
 import { users, userProfiles, userPreferences } from '../db/schema.js';
 import { AppError } from '../middleware/errorHandler.js';
-import type { JwtPayload, UserRole } from '../types/index.js';
+import type { AccountStatus, JwtPayload, UserRole } from '../types/index.js';
 
 const SALT_ROUNDS = 12;
 const TOKEN_EXPIRY = '24h';
@@ -15,6 +15,8 @@ function mapAuthUser(user: {
   email: string;
   name: string;
   role: string;
+  accountStatus?: string;
+  accountStatusReason?: string;
   phone: string | null;
   createdAt: Date;
 }) {
@@ -23,9 +25,26 @@ function mapAuthUser(user: {
     email: user.email,
     name: user.name,
     role: user.role,
+    accountStatus: user.accountStatus ?? 'active',
+    accountStatusReason: user.accountStatusReason ?? '',
     phone: user.phone ?? undefined,
     createdAt: user.createdAt.toISOString(),
   };
+}
+
+function ensureAccountIsActive(user: {
+  id: string;
+  role: string;
+  accountStatus: string;
+  accountStatusReason: string;
+}) {
+  if (user.accountStatus === 'suspended') {
+    throw new AppError(
+      403,
+      'ACCOUNT_SUSPENDED',
+      user.accountStatusReason.trim() || 'This account has been suspended by platform support.',
+    );
+  }
 }
 
 /**
@@ -96,6 +115,8 @@ export async function registerUser(data: {
       passwordHash,
       name: data.name,
       role: data.role,
+      accountStatus: 'active',
+      accountStatusReason: '',
       phone: data.phone || null,
       createdAt,
     });
@@ -150,6 +171,13 @@ export async function loginUser(email: string, password: string) {
     throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
   }
 
+  ensureAccountIsActive({
+    id: user.id,
+    role: user.role,
+    accountStatus: user.accountStatus as AccountStatus,
+    accountStatusReason: user.accountStatusReason,
+  });
+
   const token = signToken({
     userId: user.id,
     email: user.email,
@@ -179,5 +207,42 @@ export async function getCurrentUser(userId: string) {
   }
 
   const user = result[0];
+  ensureAccountIsActive({
+    id: user.id,
+    role: user.role,
+    accountStatus: user.accountStatus as AccountStatus,
+    accountStatusReason: user.accountStatusReason,
+  });
   return mapAuthUser(user);
+}
+
+export async function getAuthUserAccess(userId: string) {
+  const result = await db.select({
+    id: users.id,
+    email: users.email,
+    role: users.role,
+    accountStatus: users.accountStatus,
+    accountStatusReason: users.accountStatusReason,
+  })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+
+  if (result.length === 0) {
+    throw new AppError(401, 'TOKEN_INVALID', 'Authentication required. Please log in again');
+  }
+
+  const user = result[0];
+  ensureAccountIsActive({
+    id: user.id,
+    role: user.role,
+    accountStatus: user.accountStatus as AccountStatus,
+    accountStatusReason: user.accountStatusReason,
+  });
+
+  return {
+    userId: user.id,
+    email: user.email,
+    role: user.role as UserRole,
+  };
 }

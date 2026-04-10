@@ -358,7 +358,12 @@ export async function getCarById(carId: string) {
     .from(cars)
     .innerJoin(users, eq(cars.ownerId, users.id))
     .leftJoin(userProfiles, eq(cars.ownerId, userProfiles.userId))
-    .where(and(eq(cars.id, carId), sql`${cars.deletedAt} IS NULL`))
+    .where(and(
+      eq(cars.id, carId),
+      sql`${cars.deletedAt} IS NULL`,
+      eq(cars.adminStatus, 'approved'),
+      eq(users.accountStatus, 'active'),
+    ))
     .limit(1);
 
   if (result.length === 0) {
@@ -402,7 +407,12 @@ export async function getInventoryCarById(carId: string) {
     .where(eq(cars.id, carId))
     .limit(1);
 
-  if (result.length === 0 || !result[0].car.available || result[0].car.deletedAt !== null) {
+  if (
+    result.length === 0 ||
+    !result[0].car.available ||
+    result[0].car.deletedAt !== null ||
+    result[0].car.adminStatus !== 'approved'
+  ) {
     throw new AppError(404, 'NOT_FOUND', 'Car listing not found');
   }
 
@@ -522,6 +532,9 @@ export async function createCar(ownerId: string, data: {
     seatsFoldFlat: sanitizedCargo.seatsFoldFlat,
     description: data.description,
     features: data.features || [],
+    adminStatus: 'review',
+    adminStatusReason: 'New listing is waiting for platform review.',
+    featuredByAdmin: false,
   }).returning();
 
   return mapCarRecordToApiCar(result[0]);
@@ -602,6 +615,27 @@ export async function updateCar(carId: string, ownerId: string, data: {
   if (data.available !== undefined) updates.available = data.available;
   if (data.features !== undefined) updates.features = data.features;
 
+  const moderationSensitiveUpdate =
+    data.make !== undefined ||
+    data.model !== undefined ||
+    data.year !== undefined ||
+    data.imageUrl !== undefined ||
+    data.imageUrls !== undefined ||
+    data.location !== undefined ||
+    data.city !== undefined ||
+    data.description !== undefined ||
+    data.pricePerDay !== undefined ||
+    data.features !== undefined ||
+    data.transmission !== undefined ||
+    data.fuelType !== undefined ||
+    data.seats !== undefined ||
+    data.driverOption !== undefined ||
+    data.cargoVolumeL !== undefined ||
+    data.trunkDepthCm !== undefined ||
+    data.trunkWidthCm !== undefined ||
+    data.trunkHeightCm !== undefined ||
+    data.seatsFoldFlat !== undefined;
+
   const cargoInputsTouched =
     data.make !== undefined ||
     data.model !== undefined ||
@@ -634,6 +668,11 @@ export async function updateCar(carId: string, ownerId: string, data: {
     updates.trunkWidthCm = sanitizedCargo.trunkWidthCm;
     updates.trunkHeightCm = sanitizedCargo.trunkHeightCm;
     updates.seatsFoldFlat = sanitizedCargo.seatsFoldFlat;
+  }
+
+  if (moderationSensitiveUpdate && existing[0].adminStatus === 'approved') {
+    updates.adminStatus = 'review';
+    updates.adminStatusReason = 'Listing changes are waiting for platform review.';
   }
 
   const result = await db.update(cars)
@@ -779,11 +818,13 @@ export async function searchCars(filters: {
 
   const conditions = [];
 
-  conditions.push(sql`${cars.deletedAt} IS NULL`);
+    conditions.push(sql`${cars.deletedAt} IS NULL`);
 
   if (filters.available !== false) {
     conditions.push(eq(cars.available, true));
   }
+
+  conditions.push(eq(cars.adminStatus, 'approved'));
 
   if (filters.city) {
     conditions.push(sql`LOWER(${cars.city}) = LOWER(${filters.city})`);
@@ -848,7 +889,7 @@ export async function searchCars(filters: {
     .from(cars)
     .innerJoin(users, eq(cars.ownerId, users.id))
     .leftJoin(userProfiles, eq(cars.ownerId, userProfiles.userId))
-    .where(whereClause)
+    .where(and(whereClause, eq(users.accountStatus, 'active')))
     .orderBy(orderClause)
     .limit(limit)
     .offset(offset);

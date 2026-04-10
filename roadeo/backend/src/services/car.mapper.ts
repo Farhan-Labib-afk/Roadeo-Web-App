@@ -26,6 +26,9 @@ export type CarRecordShape = {
   seatsFoldFlat: boolean;
   description: string;
   available: boolean;
+  adminStatus?: string;
+  adminStatusReason?: string;
+  featuredByAdmin?: boolean;
   features: unknown;
   createdAt: Date;
   updatedAt?: Date;
@@ -55,6 +58,9 @@ export function mapCarRecordToApiCar(car: CarRecordShape, ownerName = car.ownerN
     seatsFoldFlat: car.seatsFoldFlat,
     description: car.description,
     available: car.available,
+    adminStatus: car.adminStatus ?? 'approved',
+    adminStatusReason: car.adminStatusReason ?? '',
+    featuredByAdmin: car.featuredByAdmin ?? false,
     features: toStringArray(car.features),
     createdAt: car.createdAt.toISOString(),
     ...(car.updatedAt ? { updatedAt: car.updatedAt.toISOString() } : {}),

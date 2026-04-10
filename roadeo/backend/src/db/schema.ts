@@ -8,6 +8,8 @@ export const users = pgTable('users', {
   passwordHash: text('password_hash').notNull(),
   name: text('name').notNull(),
   role: text('role').notNull(),
+  accountStatus: text('account_status').notNull().default('active'),
+  accountStatusReason: text('account_status_reason').notNull().default(''),
   phone: text('phone'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -73,6 +75,9 @@ export const cars = pgTable('cars', {
   seatsFoldFlat: boolean('seats_fold_flat').notNull().default(false),
   description: text('description').notNull(),
   available: boolean('available').notNull().default(true),
+  adminStatus: text('admin_status').notNull().default('approved'),
+  adminStatusReason: text('admin_status_reason').notNull().default(''),
+  featuredByAdmin: boolean('featured_by_admin').notNull().default(false),
   deletedAt: timestamp('deleted_at', { withTimezone: true }),
   features: jsonb('features').notNull().default([]),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
