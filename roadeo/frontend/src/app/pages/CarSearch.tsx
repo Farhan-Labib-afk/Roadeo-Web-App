@@ -55,6 +55,7 @@ import {
   SelectValue,
 } from '../components/ui/select';
 import type {
+  CargoAssistantFilters,
   CarTypeFilter,
   DriverMode,
   InventoryFilters,
@@ -62,7 +63,7 @@ import type {
   SortMode,
   TravelZone,
 } from '../services/carInventoryService';
-import { fetchCarInventory } from '../services/carInventoryService';
+import { fetchCarInventory, interpretCargoAssistantPrompt } from '../services/carInventoryService';
 import {
   fetchConversations,
   type MessagingParticipantContext,
@@ -106,6 +107,14 @@ type ChipConfig = {
 
 type ResultsViewMode = 'list' | 'split' | 'map';
 
+type CargoAssistantChoiceId =
+  | 'light_easy'
+  | 'carry_on_weekend'
+  | 'large_suitcases'
+  | 'stroller_baby'
+  | 'outdoor_gear'
+  | 'boxes_furniture';
+
 type MapPoint = {
   lat: number;
   lng: number;
@@ -136,6 +145,70 @@ const CAR_TYPE_OPTIONS: Array<{ value: CarTypeFilter; label: string }> = [
   { value: 'sedan', label: 'Sedan' },
   { value: 'suv', label: 'SUV' },
   { value: 'luxury', label: 'Luxury' },
+];
+
+const FILTER_HOVER_CLASS =
+  'transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_rgba(18,20,23,0.12)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D85C2F]/24';
+
+const FILTER_HOVER_SOFT_CLASS =
+  'transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_10px_22px_rgba(18,20,23,0.08)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D85C2F]/24';
+
+const CARGO_ASSISTANT_CHOICES: Array<{
+  id: CargoAssistantChoiceId;
+  badge: string;
+  title: string;
+  helper: string;
+  prompt: string;
+  badgeClass: string;
+}> = [
+  {
+    id: 'light_easy',
+    badge: 'LE',
+    title: 'Light & Easy',
+    helper: 'Backpack or small bag',
+    prompt: 'I only need space for a backpack, laptop bag, or one small light bag.',
+    badgeClass: 'bg-emerald-100 text-emerald-700',
+  },
+  {
+    id: 'carry_on_weekend',
+    badge: '2B',
+    title: '2 Carry-ons',
+    helper: 'Weekend getaway',
+    prompt: 'I need room for two carry-on bags for a weekend trip.',
+    badgeClass: 'bg-sky-100 text-sky-700',
+  },
+  {
+    id: 'large_suitcases',
+    badge: '3S',
+    title: '3 Large Suitcases',
+    helper: 'Airport-ready',
+    prompt: 'I need space for three large suitcases or airport luggage.',
+    badgeClass: 'bg-amber-100 text-amber-700',
+  },
+  {
+    id: 'stroller_baby',
+    badge: 'SB',
+    title: 'Stroller & Baby',
+    helper: 'Family outing',
+    prompt: 'I need room for a stroller and baby gear.',
+    badgeClass: 'bg-rose-100 text-rose-700',
+  },
+  {
+    id: 'outdoor_gear',
+    badge: 'OG',
+    title: 'Outdoor Gear',
+    helper: 'Camping or sports',
+    prompt: 'I need to carry camping gear, sports equipment, or coolers.',
+    badgeClass: 'bg-emerald-100 text-emerald-700',
+  },
+  {
+    id: 'boxes_furniture',
+    badge: 'BF',
+    title: 'Boxes & Furniture',
+    helper: 'Move or IKEA run',
+    prompt: 'I need to move boxes, flat-pack furniture, or a chair.',
+    badgeClass: 'bg-violet-100 text-violet-700',
+  },
 ];
 
 const MAP_CITY_POINTS: Record<string, { lat: number; lng: number }> = {
@@ -279,6 +352,18 @@ function baseState(): URLFilterState {
   };
 }
 
+function applyCargoAssistantFilters(
+  state: URLFilterState,
+  filters: CargoAssistantFilters,
+): URLFilterState {
+  return {
+    ...state,
+    cargoPreset: filters.cargoPreset ?? undefined,
+    minCargoVolumeL: filters.minCargoVolumeL ?? undefined,
+    requiresSeatsFoldFlat: filters.requiresSeatsFoldFlat === true ? true : undefined,
+  };
+}
+
 function hash(value: string): number {
   let out = 0;
   for (let i = 0; i < value.length; i += 1) {
@@ -367,6 +452,28 @@ export function CarSearch() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [resultsView, setResultsView] = useState<ResultsViewMode>('split');
   const [selectedMapCarId, setSelectedMapCarId] = useState<string | null>(null);
+  const [cargoAssistantChoiceId, setCargoAssistantChoiceId] = useState<CargoAssistantChoiceId | null>(null);
+  const [cargoAssistantInput, setCargoAssistantInput] = useState('');
+  const [cargoAssistantStatus, setCargoAssistantStatus] =
+    useState<'idle' | 'loading' | 'success' | 'error'>('idle');
+  const [cargoAssistantMessage, setCargoAssistantMessage] = useState<string | null>(null);
+  const [cargoAssistantSummary, setCargoAssistantSummary] = useState<string | null>(null);
+
+  const cargoAssistantChoice = useMemo(
+    () =>
+      cargoAssistantChoiceId
+        ? CARGO_ASSISTANT_CHOICES.find((option) => option.id === cargoAssistantChoiceId) ?? null
+        : null,
+    [cargoAssistantChoiceId],
+  );
+
+  const cargoAssistantPrompt = useMemo(() => {
+    const parts = [
+      cargoAssistantChoice?.prompt,
+      cargoAssistantInput.trim(),
+    ].filter((part): part is string => Boolean(part && part.trim()));
+    return parts.join(' ');
+  }, [cargoAssistantChoice, cargoAssistantInput]);
 
   const commitFilters = useCallback(
     (next: URLFilterState) => {
@@ -596,6 +703,9 @@ export function CarSearch() {
 
   const clearAll = () => {
     commitFilters(baseState());
+    setCargoAssistantStatus('idle');
+    setCargoAssistantMessage(null);
+    setCargoAssistantSummary(null);
   };
 
   const chips = useMemo<ChipConfig[]>(() => {
@@ -722,6 +832,53 @@ export function CarSearch() {
       priceMax: undefined,
       carType: 'all',
     });
+    setCargoAssistantStatus('idle');
+    setCargoAssistantMessage(null);
+    setCargoAssistantSummary(null);
+  };
+
+  const clearCargoAssistant = () => {
+    setCargoAssistantChoiceId(null);
+    setCargoAssistantInput('');
+    setCargoAssistantStatus('idle');
+    setCargoAssistantMessage(null);
+    setCargoAssistantSummary(null);
+  };
+
+  const handleCargoAssistantApply = async () => {
+    if (!cargoAssistantPrompt.trim()) {
+      setCargoAssistantStatus('error');
+      setCargoAssistantSummary(null);
+      setCargoAssistantMessage('Pick a cargo option or describe what you need to move first.');
+      return;
+    }
+
+    setCargoAssistantStatus('loading');
+    setCargoAssistantMessage(null);
+    setCargoAssistantSummary(null);
+
+    try {
+      const result = await interpretCargoAssistantPrompt(cargoAssistantPrompt);
+
+      if (!result.valid) {
+        setCargoAssistantStatus('error');
+        setCargoAssistantMessage(result.message);
+        return;
+      }
+
+      setDraftFilters((prev) => applyCargoAssistantFilters(prev, result.filters));
+      setCargoAssistantStatus('success');
+      setCargoAssistantMessage(result.message || 'Applied suggested cargo filters.');
+      setCargoAssistantSummary(result.summary ?? null);
+    } catch (error) {
+      setCargoAssistantStatus('error');
+      setCargoAssistantSummary(null);
+      setCargoAssistantMessage(
+        error instanceof Error
+          ? error.message
+          : 'Could not interpret that cargo request right now.',
+      );
+    }
   };
 
   const locationTitle = appliedFilters.city || 'your area';
@@ -928,7 +1085,7 @@ export function CarSearch() {
                   </div>
                   <div className="min-w-[220px]">
                     <Select value={appliedFilters.sort} onValueChange={(value) => commitFilters({ ...appliedFilters, sort: value as SortMode })}>
-                      <SelectTrigger className="h-11 rounded-2xl border-[#2C2F33]/14 bg-white px-4 text-[#121417]">
+                      <SelectTrigger className={`h-11 rounded-2xl border-[#2C2F33]/14 bg-white px-4 text-[#121417] ${FILTER_HOVER_SOFT_CLASS}`}>
                         <SelectValue placeholder="Sort" />
                       </SelectTrigger>
                       <SelectContent className="rounded-2xl border-[#2C2F33]/14 bg-[#FFF7EF]">
@@ -963,7 +1120,7 @@ export function CarSearch() {
                 <button
                   type="button"
                   onClick={() => openFilters()}
-                  className="chip-item inline-flex min-h-9 items-center gap-2 rounded-full border border-[#D85C2F]/34 bg-[#D85C2F]/12 px-3 text-xs font-semibold text-[#D85C2F] transition-colors hover:bg-[#D85C2F]/18"
+                  className={`chip-item inline-flex min-h-9 items-center gap-2 rounded-full border border-[#D85C2F]/34 bg-[#D85C2F]/12 px-3 text-xs font-semibold text-[#D85C2F] hover:bg-[#D85C2F]/18 ${FILTER_HOVER_SOFT_CLASS}`}
                 >
                   <SlidersHorizontal className="size-3.5" />
                   Filters
@@ -1034,7 +1191,7 @@ export function CarSearch() {
                   <button
                     type="button"
                     onClick={clearAll}
-                    className="chip-item inline-flex min-h-9 items-center rounded-full px-2 text-xs text-[#2C2F33]/66 transition-colors hover:text-[#121417]"
+                    className={`chip-item inline-flex min-h-9 items-center rounded-full px-2 text-xs text-[#2C2F33]/66 hover:text-[#121417] ${FILTER_HOVER_SOFT_CLASS}`}
                   >
                     Clear all
                   </button>
@@ -1092,7 +1249,7 @@ export function CarSearch() {
                     <button
                       type="button"
                       onClick={() => setShowIncompatible(true)}
-                      className="w-fit rounded-full border border-[#D85C2F]/35 bg-[#D85C2F]/12 px-4 py-1.5 text-xs font-semibold text-[#D85C2F] transition-colors hover:bg-[#D85C2F]/20"
+                      className={`w-fit rounded-full border border-[#D85C2F]/35 bg-[#D85C2F]/12 px-4 py-1.5 text-xs font-semibold text-[#D85C2F] hover:bg-[#D85C2F]/20 ${FILTER_HOVER_SOFT_CLASS}`}
                     >
                       Show anyway
                     </button>
@@ -1244,22 +1401,22 @@ export function CarSearch() {
                 <button
                   type="button"
                   onClick={() => setDraftFilters((prev) => ({ ...prev, driverMode: 'without' }))}
-                  className={`min-h-11 rounded-full px-3 text-sm font-semibold transition-colors ${
+                  className={`min-h-11 rounded-full px-3 text-sm font-semibold ${
                     (draftFilters.driverMode || 'without') === 'without'
                       ? 'bg-[#121417] text-white'
                       : 'text-[#2C2F33]/70 hover:text-[#121417]'
-                  }`}
+                  } ${FILTER_HOVER_CLASS}`}
                 >
                   Without driver
                 </button>
                 <button
                   type="button"
                   onClick={() => setDraftFilters((prev) => ({ ...prev, driverMode: 'with' }))}
-                  className={`min-h-11 rounded-full px-3 text-sm font-semibold transition-colors ${
+                  className={`min-h-11 rounded-full px-3 text-sm font-semibold ${
                     (draftFilters.driverMode || 'without') === 'with'
                       ? 'bg-[#121417] text-white'
                       : 'text-[#2C2F33]/70 hover:text-[#121417]'
-                  }`}
+                  } ${FILTER_HOVER_CLASS}`}
                 >
                   With driver
                 </button>
@@ -1274,11 +1431,11 @@ export function CarSearch() {
                     key={zone.value}
                     type="button"
                     onClick={() => setDraftFilters((prev) => ({ ...prev, travelZone: zone.value }))}
-                    className={`min-h-11 rounded-full border px-3 text-xs font-semibold transition-colors ${
+                    className={`min-h-11 rounded-full border px-3 text-xs font-semibold ${
                       (draftFilters.travelZone || 'unsure') === zone.value
                         ? 'border-[#D85C2F]/45 bg-[#D85C2F]/12 text-[#D85C2F]'
                         : 'border-[#2C2F33]/14 bg-white text-[#2C2F33]/76 hover:text-[#121417]'
-                    }`}
+                    } ${FILTER_HOVER_CLASS}`}
                   >
                     {zone.label}
                   </button>
@@ -1288,6 +1445,102 @@ export function CarSearch() {
 
             <section ref={(node) => { sectionRefs.current.cargo = node; }} className="rounded-3xl border border-[#2C2F33]/12 bg-[#FFF7EF] p-4">
               <p className="mb-3 text-xs uppercase tracking-[0.12em] text-[#2C2F33]/62">Cargo needs</p>
+              <div className="rounded-[1.9rem] border border-[#D85C2F]/18 bg-white p-4 shadow-[0_14px_32px_rgba(18,20,23,0.06)]">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                  <div>
+                    <p className="text-lg font-semibold text-[#121417]">Will it fit?</p>
+                    <p className="mt-1 text-sm text-[#2C2F33]/68">
+                      Pick a quick load or describe what you are moving. We will map it to Roadeo&apos;s existing cargo filters.
+                    </p>
+                  </div>
+                  <span className="inline-flex w-fit rounded-full border border-[#D85C2F]/25 bg-[#D85C2F]/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#D85C2F]">
+                    Advanced filter
+                  </span>
+                </div>
+
+                <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {CARGO_ASSISTANT_CHOICES.map((choice) => (
+                    <button
+                      key={choice.id}
+                      type="button"
+                      onClick={() =>
+                        setCargoAssistantChoiceId((current) =>
+                          current === choice.id ? null : choice.id,
+                        )
+                      }
+                      className={`rounded-[1.5rem] border p-4 text-left ${
+                        cargoAssistantChoiceId === choice.id
+                          ? 'border-[#D85C2F]/45 bg-[#FFF7EF] shadow-[0_16px_34px_rgba(216,92,47,0.12)]'
+                          : 'border-[#2C2F33]/12 bg-[#FCFAF7]'
+                      } ${FILTER_HOVER_CLASS}`}
+                    >
+                      <span className={`inline-flex h-10 w-10 items-center justify-center rounded-full text-xs font-bold ${choice.badgeClass}`}>
+                        {choice.badge}
+                      </span>
+                      <p className="mt-3 text-base font-semibold text-[#121417]">{choice.title}</p>
+                      <p className="mt-1 text-sm text-[#2C2F33]/62">{choice.helper}</p>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="mt-4">
+                  <label htmlFor="cargo-assistant-input" className="text-sm font-semibold text-[#121417]">
+                    Or describe it yourself
+                  </label>
+                  <textarea
+                    id="cargo-assistant-input"
+                    value={cargoAssistantInput}
+                    onChange={(event) => setCargoAssistantInput(event.target.value)}
+                    placeholder="Examples: stroller and diaper bag, 4 moving boxes, golf clubs and a cooler, desk chair plus flat-pack shelves"
+                    rows={4}
+                    className="mt-2 w-full rounded-[1.35rem] border border-[#2C2F33]/14 bg-[#FCFAF7] px-4 py-3 text-sm text-[#121417] outline-none transition placeholder:text-[#2C2F33]/42 focus:border-[#D85C2F]/45 focus:ring-2 focus:ring-[#D85C2F]/12"
+                  />
+                  <p className="mt-2 text-xs text-[#2C2F33]/62">
+                    Irrelevant requests get rejected so the assistant only fills real cargo filters.
+                  </p>
+                </div>
+
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCargoAssistantApply}
+                    disabled={!cargoAssistantPrompt.trim() || cargoAssistantStatus === 'loading'}
+                    className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-[#D85C2F] bg-[#D85C2F] px-5 text-sm font-semibold text-white hover:border-[#121417] hover:bg-[#121417] disabled:cursor-not-allowed disabled:border-[#2C2F33]/18 disabled:bg-[#2C2F33]/14 disabled:text-[#2C2F33]/44 ${FILTER_HOVER_CLASS}`}
+                  >
+                    {cargoAssistantStatus === 'loading' && <RefreshCw className="size-4 animate-spin" />}
+                    Suggest cargo filters
+                  </button>
+
+                  {(cargoAssistantChoiceId || cargoAssistantInput || cargoAssistantStatus !== 'idle') && (
+                    <button
+                      type="button"
+                      onClick={clearCargoAssistant}
+                      className={`inline-flex min-h-11 items-center justify-center rounded-full border border-[#2C2F33]/16 bg-white px-5 text-sm font-semibold text-[#121417] hover:border-[#121417] hover:bg-[#121417] hover:text-white ${FILTER_HOVER_CLASS}`}
+                    >
+                      Clear prompt
+                    </button>
+                  )}
+                </div>
+
+                {cargoAssistantMessage && (
+                  <div
+                    role="status"
+                    className={`mt-4 rounded-[1.35rem] border px-4 py-3 text-sm ${
+                      cargoAssistantStatus === 'error'
+                        ? 'border-rose-200 bg-rose-50 text-rose-700'
+                        : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                    }`}
+                  >
+                    {cargoAssistantSummary && (
+                      <p className="mb-1 text-xs font-semibold uppercase tracking-[0.12em]">
+                        {cargoAssistantSummary}
+                      </p>
+                    )}
+                    <p>{cargoAssistantMessage}</p>
+                  </div>
+                )}
+              </div>
+
               <div className="grid gap-2 sm:grid-cols-3">
                 {CARGO_PRESET_OPTIONS.map((preset) => (
                   <button
@@ -1299,11 +1552,11 @@ export function CarSearch() {
                         cargoPreset: prev.cargoPreset === preset.preset ? undefined : preset.preset,
                       }))
                     }
-                    className={`min-h-11 rounded-2xl border px-3 text-xs font-semibold transition-colors ${
+                    className={`min-h-11 rounded-2xl border px-3 text-xs font-semibold ${
                       draftFilters.cargoPreset === preset.preset
                         ? 'border-[#D85C2F]/45 bg-[#D85C2F]/12 text-[#D85C2F]'
                         : 'border-[#2C2F33]/14 bg-white text-[#2C2F33]/76 hover:text-[#121417]'
-                    }`}
+                    } ${FILTER_HOVER_CLASS}`}
                   >
                     {preset.label}
                   </button>
@@ -1336,7 +1589,7 @@ export function CarSearch() {
                   <button
                     type="button"
                     onClick={() => setDraftFilters((prev) => ({ ...prev, minCargoVolumeL: undefined }))}
-                    className="font-semibold text-[#2C2F33]/72 transition-colors hover:text-[#121417]"
+                    className={`font-semibold text-[#2C2F33]/72 hover:text-[#121417] ${FILTER_HOVER_SOFT_CLASS}`}
                   >
                     No minimum
                   </button>
@@ -1352,11 +1605,11 @@ export function CarSearch() {
                     requiresSeatsFoldFlat: !prev.requiresSeatsFoldFlat,
                   }))
                 }
-                className={`mt-4 inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-semibold transition-colors ${
+                className={`mt-4 inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-semibold ${
                   draftFilters.requiresSeatsFoldFlat
                     ? 'border-[#D85C2F]/45 bg-[#D85C2F]/12 text-[#D85C2F]'
                     : 'border-[#2C2F33]/14 bg-white text-[#121417] hover:border-[#121417] hover:bg-[#121417] hover:text-white'
-                }`}
+                } ${FILTER_HOVER_CLASS}`}
               >
                 Seats fold flat
               </button>
@@ -1431,7 +1684,7 @@ export function CarSearch() {
               <button
                 type="button"
                 onClick={() => setDraftFilters((prev) => ({ ...prev, priceMax: undefined }))}
-                className="mt-3 text-xs font-semibold text-[#2C2F33]/66 transition-colors hover:text-[#121417]"
+                className={`mt-3 text-xs font-semibold text-[#2C2F33]/66 hover:text-[#121417] ${FILTER_HOVER_SOFT_CLASS}`}
               >
                 Remove price cap
               </button>
@@ -1445,11 +1698,11 @@ export function CarSearch() {
                     key={type.value}
                     type="button"
                     onClick={() => setDraftFilters((prev) => ({ ...prev, carType: type.value }))}
-                    className={`min-h-11 rounded-full border px-3 text-xs font-semibold transition-colors ${
+                    className={`min-h-11 rounded-full border px-3 text-xs font-semibold ${
                       draftFilters.carType === type.value
                         ? 'border-[#D85C2F]/45 bg-[#D85C2F]/12 text-[#D85C2F]'
                         : 'border-[#2C2F33]/14 bg-white text-[#2C2F33]/76 hover:text-[#121417]'
-                    }`}
+                    } ${FILTER_HOVER_CLASS}`}
                   >
                     {type.label}
                   </button>
@@ -1462,14 +1715,14 @@ export function CarSearch() {
             <button
               type="button"
               onClick={resetDraftFilters}
-              className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#2C2F33]/18 bg-white px-5 text-sm font-semibold text-[#121417] transition-colors hover:border-[#121417] hover:bg-[#121417] hover:text-white"
+              className={`inline-flex min-h-11 items-center justify-center rounded-full border border-[#2C2F33]/18 bg-white px-5 text-sm font-semibold text-[#121417] hover:border-[#121417] hover:bg-[#121417] hover:text-white ${FILTER_HOVER_CLASS}`}
             >
               Reset
             </button>
             <button
               type="button"
               onClick={applyDraftFilters}
-              className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#D85C2F] bg-[#D85C2F] px-5 text-sm font-semibold text-white transition-colors hover:border-[#121417] hover:bg-[#121417]"
+              className={`inline-flex min-h-11 items-center justify-center rounded-full border border-[#D85C2F] bg-[#D85C2F] px-5 text-sm font-semibold text-white hover:border-[#121417] hover:bg-[#121417] ${FILTER_HOVER_CLASS}`}
             >
               Apply filters
             </button>
@@ -1492,7 +1745,7 @@ function ActiveChip({
     <button
       type="button"
       onClick={onEdit}
-      className="chip-item inline-flex min-h-9 items-center gap-2 rounded-full border border-[#2C2F33]/14 bg-white px-3 text-xs font-medium text-[#121417] transition-colors hover:border-[#D85C2F]/34"
+      className={`chip-item inline-flex min-h-9 items-center gap-2 rounded-full border border-[#2C2F33]/14 bg-white px-3 text-xs font-medium text-[#121417] hover:border-[#D85C2F]/34 ${FILTER_HOVER_SOFT_CLASS}`}
     >
       <span>{label}</span>
       <span className="h-3.5 w-px bg-[#D85C2F]/45" />
@@ -1501,7 +1754,7 @@ function ActiveChip({
           event.stopPropagation();
           onRemove();
         }}
-        className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[#2C2F33]/18 text-[#2C2F33]/72 transition-colors hover:border-[#121417] hover:text-[#121417]"
+        className={`inline-flex h-5 w-5 items-center justify-center rounded-full border border-[#2C2F33]/18 text-[#2C2F33]/72 hover:border-[#121417] hover:text-[#121417] ${FILTER_HOVER_SOFT_CLASS}`}
       >
         <X className="size-3" />
       </span>
@@ -1522,11 +1775,11 @@ function QuickFilterChip({
     <button
       type="button"
       onClick={onClick}
-      className={`chip-item inline-flex min-h-9 items-center rounded-full border px-3 text-xs font-semibold transition-colors ${
+      className={`chip-item inline-flex min-h-9 items-center rounded-full border px-3 text-xs font-semibold ${
         active
           ? 'border-[#121417] bg-[#121417] text-white'
           : 'border-[#2C2F33]/14 bg-white text-[#2C2F33]/78 hover:border-[#121417] hover:bg-[#121417] hover:text-white'
-      }`}
+      } ${FILTER_HOVER_SOFT_CLASS}`}
     >
       {label}
     </button>
@@ -1688,11 +1941,11 @@ function ViewModeButton({
     <button
       type="button"
       onClick={onClick}
-      className={`inline-flex min-h-10 items-center rounded-full px-4 text-sm font-semibold transition-colors ${
+      className={`inline-flex min-h-10 items-center rounded-full px-4 text-sm font-semibold ${
         active
           ? 'bg-[#121417] text-white shadow-[0_10px_20px_rgba(18,20,23,0.2)]'
           : 'text-[#2C2F33]/70 hover:bg-[#FFF7EF] hover:text-[#121417]'
-      }`}
+      } ${FILTER_HOVER_SOFT_CLASS}`}
     >
       {label}
     </button>
@@ -1904,7 +2157,7 @@ function EmptyState({ onClear }: { onClear: () => void }) {
       <button
         type="button"
         onClick={onClear}
-        className="mt-6 inline-flex min-h-11 items-center justify-center rounded-full border border-[#D85C2F] bg-[#D85C2F] px-5 text-sm font-semibold text-white transition-colors hover:border-[#121417] hover:bg-[#121417]"
+        className={`mt-6 inline-flex min-h-11 items-center justify-center rounded-full border border-[#D85C2F] bg-[#D85C2F] px-5 text-sm font-semibold text-white hover:border-[#121417] hover:bg-[#121417] ${FILTER_HOVER_CLASS}`}
       >
         Clear filters
       </button>
@@ -1925,7 +2178,7 @@ function ErrorState({ onRetry }: { onRetry: () => void }) {
       <button
         type="button"
         onClick={onRetry}
-        className="mt-6 inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-[#121417] bg-[#121417] px-5 text-sm font-semibold text-white transition-colors hover:border-[#D85C2F] hover:bg-[#D85C2F]"
+        className={`mt-6 inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-[#121417] bg-[#121417] px-5 text-sm font-semibold text-white hover:border-[#D85C2F] hover:bg-[#D85C2F] ${FILTER_HOVER_CLASS}`}
       >
         <RefreshCw className="size-4" />
         Retry

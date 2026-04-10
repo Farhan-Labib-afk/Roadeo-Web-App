@@ -13,6 +13,7 @@ const {
   loginWithBackendMock,
   registerWithBackendMock,
   fetchCarInventoryMock,
+  interpretCargoAssistantPromptMock,
   fetchConversationsMock,
 } = vi.hoisted(() => ({
   MockAuthServiceError: class MockAuthServiceError extends Error {
@@ -30,6 +31,7 @@ const {
   loginWithBackendMock: vi.fn(),
   registerWithBackendMock: vi.fn(),
   fetchCarInventoryMock: vi.fn(),
+  interpretCargoAssistantPromptMock: vi.fn(),
   fetchConversationsMock: vi.fn(),
 }));
 
@@ -48,6 +50,7 @@ vi.mock("../services/carInventoryService", async () => {
   return {
     ...actual,
     fetchCarInventory: fetchCarInventoryMock,
+    interpretCargoAssistantPrompt: interpretCargoAssistantPromptMock,
   };
 });
 
@@ -146,6 +149,7 @@ describe("CarSearch", () => {
       hiddenByCargoCount: 0,
       totalAvailable: 0,
     });
+    interpretCargoAssistantPromptMock.mockReset();
     fetchConversationsMock.mockResolvedValue([]);
   });
 
@@ -166,5 +170,64 @@ describe("CarSearch", () => {
 
     await user.click(screen.getByRole("button", { name: "Notifications" }));
     expect(await screen.findByText("3 unread messages")).toBeInTheDocument();
+  });
+
+  it("maps a valid cargo prompt to the existing search filters", async () => {
+    const user = userEvent.setup();
+    seedCarSearchSession();
+    interpretCargoAssistantPromptMock.mockResolvedValue({
+      valid: true,
+      message: "Mapped that to bulk cargo filters.",
+      summary: "Boxes and furniture",
+      filters: {
+        cargoPreset: null,
+        minCargoVolumeL: 760,
+        requiresSeatsFoldFlat: true,
+      },
+      source: "ai",
+    });
+
+    renderCarSearchPage();
+
+    expect(await screen.findByText("No cars match your filters")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Filters" }));
+    await user.click(screen.getByRole("button", { name: /Boxes & Furniture/i }));
+    await user.click(screen.getByRole("button", { name: "Suggest cargo filters" }));
+
+    expect(await screen.findByText("Mapped that to bulk cargo filters.")).toBeInTheDocument();
+    expect(interpretCargoAssistantPromptMock).toHaveBeenCalledWith(
+      "I need to move boxes, flat-pack furniture, or a chair.",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Apply filters" }));
+
+    expect(await screen.findByText("Cargo >= 760L")).toBeInTheDocument();
+    expect(screen.getAllByText("Seats fold flat").length).toBeGreaterThan(0);
+  });
+
+  it("rejects irrelevant cargo prompts with a helpful message", async () => {
+    const user = userEvent.setup();
+    seedCarSearchSession();
+    interpretCargoAssistantPromptMock.mockResolvedValue({
+      valid: false,
+      message: "Please describe what you need to move or carry in the car.",
+      filters: {
+        cargoPreset: null,
+        minCargoVolumeL: null,
+        requiresSeatsFoldFlat: null,
+      },
+      source: "ai",
+    });
+
+    renderCarSearchPage();
+
+    expect(await screen.findByText("No cars match your filters")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Filters" }));
+    await user.type(screen.getByLabelText("Or describe it yourself"), "Tell me a joke");
+    await user.click(screen.getByRole("button", { name: "Suggest cargo filters" }));
+
+    expect(await screen.findByText("Please describe what you need to move or carry in the car.")).toBeInTheDocument();
   });
 });

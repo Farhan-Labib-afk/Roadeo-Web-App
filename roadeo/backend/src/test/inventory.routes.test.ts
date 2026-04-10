@@ -7,16 +7,23 @@ vi.mock('../services/inventory.service.js', () => ({
   getInventoryDetail: vi.fn(),
 }));
 
+vi.mock('../services/cargoEstimate.service.js', () => ({
+  interpretCargoSearchPrompt: vi.fn(),
+}));
+
 vi.mock('../middleware/validate.js', () => ({
+  validate: () => (_req: Request, _res: Response, next: NextFunction) => next(),
   validateQuery: () => (_req: Request, _res: Response, next: NextFunction) => next(),
   validateParams: () => (_req: Request, _res: Response, next: NextFunction) => next(),
 }));
 
 import inventoryRouter from '../routes/inventory.js';
+import { interpretCargoSearchPrompt } from '../services/cargoEstimate.service.js';
 import { getInventoryDetail, searchInventory } from '../services/inventory.service.js';
 
 const mockSearchInventory = vi.mocked(searchInventory);
 const mockGetInventoryDetail = vi.mocked(getInventoryDetail);
+const mockInterpretCargoSearchPrompt = vi.mocked(interpretCargoSearchPrompt);
 
 const app = express();
 app.use(express.json());
@@ -183,6 +190,42 @@ describe('Inventory API routes', () => {
           code: 'NOT_FOUND',
           message: 'Car listing not found',
         },
+      });
+    });
+  });
+
+  describe('POST /api/inventory/interpret-cargo', () => {
+    it('returns the interpreted cargo filters for a renter prompt', async () => {
+      mockInterpretCargoSearchPrompt.mockResolvedValue({
+        valid: true,
+        message: 'Mapped that to bulk cargo filters.',
+        summary: 'Boxes and furniture',
+        filters: {
+          cargoPreset: null,
+          minCargoVolumeL: 760,
+          requiresSeatsFoldFlat: true,
+        },
+        source: 'ai',
+      });
+
+      const res = await request(app)
+        .post('/api/inventory/interpret-cargo')
+        .send({ prompt: 'I need to move four boxes and a desk chair.' });
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        valid: true,
+        message: 'Mapped that to bulk cargo filters.',
+        summary: 'Boxes and furniture',
+        filters: {
+          cargoPreset: null,
+          minCargoVolumeL: 760,
+          requiresSeatsFoldFlat: true,
+        },
+        source: 'ai',
+      });
+      expect(mockInterpretCargoSearchPrompt).toHaveBeenCalledWith({
+        prompt: 'I need to move four boxes and a desk chair.',
       });
     });
   });
