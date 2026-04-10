@@ -8,7 +8,13 @@ import {
   logoutFromBackend,
   registerWithBackend,
 } from '../services/authService';
-import { clearAuthToken, readAuthToken } from '../services/authStorage';
+import {
+  clearAuthToken,
+  clearCachedAuthUser,
+  readAuthToken,
+  readCachedAuthUser,
+  writeCachedAuthUser,
+} from '../services/authStorage';
 
 function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
@@ -34,6 +40,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     if (!token) {
       if (!mountedRef.current) return;
+      clearCachedAuthUser();
       setUser(null);
       setIsAuthReady(true);
       return;
@@ -47,14 +54,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const currentUser = await fetchCurrentUser({ token });
       if (!mountedRef.current) return;
       setUser(currentUser);
+      writeCachedAuthUser(currentUser);
     } catch (error) {
       if (!mountedRef.current) return;
 
       if (error instanceof AuthServiceError && error.status === 401) {
         clearAuthToken();
+        clearCachedAuthUser();
+        setUser(null);
+      } else {
+        const cachedUser = readCachedAuthUser();
+        setUser((currentUser) => cachedUser ?? currentUser);
       }
-
-      setUser(null);
     } finally {
       if (mountedRef.current) {
         setIsAuthReady(true);
@@ -82,6 +93,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const authenticatedUser = await loginWithBackend(normalizeEmail(email), password);
       setUser(authenticatedUser);
+      writeCachedAuthUser(authenticatedUser);
       setIsAuthReady(true);
       return { success: true };
     } catch (error) {
@@ -120,6 +132,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = () => {
     setUser(null);
     setIsAuthReady(true);
+    clearCachedAuthUser();
     void logoutFromBackend();
   };
 
