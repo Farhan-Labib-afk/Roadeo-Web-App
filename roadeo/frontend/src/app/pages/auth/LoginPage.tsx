@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { Car, ShieldCheck } from "lucide-react";
+import { Car, ShieldCheck, Eye, EyeClosed } from "lucide-react";
 import { useAuth } from "../../context/authShared";
 
 type LoginMode = "rent" | "list";
@@ -16,6 +16,7 @@ function sessionRoleForMode(mode: LoginMode): "renter" | "rentee" {
 
 export function LoginPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -151,19 +152,32 @@ export function LoginPage() {
               />
             </div>
 
-            <div className="space-y-2">
-              <label htmlFor="login-password" className="text-sm font-medium text-[#121417]">
+            <div className="relative">
+            <label htmlFor="login-password" className="text-sm font-medium text-[#121417]">
                 Password
               </label>
               <input
                 id="login-password"
-                type="password"
+                type={showPassword ? "text" : "password"}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 autoComplete="current-password"
                 placeholder="********"
-                className="h-11 w-full rounded-xl border border-[#2C2F33]/20 bg-[#FFF7EF] px-4 text-sm text-[#121417] outline-none transition-colors placeholder:text-[#2C2F33]/55 focus:border-[#D85C2F]"
+                className="h-11 w-full rounded-xl border border-[#2C2F33]/20 bg-[#FFF7EF] px-4 pr-10 text-sm text-[#121417] outline-none transition-colors placeholder:text-[#2C2F33]/55 focus:border-[#D85C2F]"
               />
+
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                className="absolute right-3 top-9 -translate-y-1/40 text-[#2C2F33]/60 hover:text-[#121417]"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+              >
+                {showPassword ? (
+                  <EyeClosed className="size-5" />
+                ) : (
+                  <Eye className="size-5" />
+                )}
+              </button>
             </div>
 
             <button
