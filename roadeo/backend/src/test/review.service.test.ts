@@ -18,7 +18,6 @@ import {
   getCarReviews,
   getUserReviews,
 } from '../services/review.service.js';
-import { AppError } from '../middleware/errorHandler.js';
 
 type QueryChain = {
   from: ReturnType<typeof vi.fn>;
@@ -143,7 +142,7 @@ describe('review.service createReview', () => {
         rating: 4,
         comment: 'Nice trip',
       }),
-    ).rejects.toMatchObject<AppError>({
+    ).rejects.toMatchObject({
       statusCode: 400,
       code: 'BOOKING_NOT_COMPLETED',
       message: 'Reviews can only be submitted for completed bookings',
@@ -166,7 +165,7 @@ describe('review.service createReview', () => {
         rating: 2,
         comment: 'Should fail',
       }),
-    ).rejects.toMatchObject<AppError>({
+    ).rejects.toMatchObject({
       statusCode: 403,
       code: 'FORBIDDEN',
       message: 'You are not a participant in this booking',
@@ -192,7 +191,7 @@ describe('review.service createReview', () => {
         rating: 5,
         comment: 'Duplicate',
       }),
-    ).rejects.toMatchObject<AppError>({
+    ).rejects.toMatchObject({
       statusCode: 409,
       code: 'ALREADY_REVIEWED',
       message: 'You have already reviewed this booking',
