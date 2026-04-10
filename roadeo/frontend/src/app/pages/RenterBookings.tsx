@@ -679,9 +679,14 @@ export function RenterBookings() {
                 </Link>
                 <Link
                   to="/renter/messages"
-                  className="text-sm font-medium transition-colors hover:text-[#D85C2F]"
+                  className="relative inline-flex text-sm font-medium transition-colors hover:text-[#D85C2F]"
                 >
                   Messages
+                  {totalUnread > 0 && (
+                    <span className="absolute -right-4 -top-2 inline-flex min-h-4 min-w-4 items-center justify-center rounded-full bg-[#D85C2F] px-1 text-[9px] font-semibold text-white">
+                      {totalUnread > 9 ? '9+' : totalUnread}
+                    </span>
+                  )}
                 </Link>
                 <Link
                   to="/renter/earnings"
@@ -707,9 +712,9 @@ export function RenterBookings() {
                       aria-label="Notifications"
                     >
                       <Bell className="size-4" />
-                      {totalUnread > 0 && (
+                      {pendingRows.length + upcomingApprovedCount > 0 && (
                         <span className="absolute -right-1 -top-1 inline-flex min-h-5 min-w-5 items-center justify-center rounded-full bg-[#D85C2F] px-1 text-[10px] font-semibold text-white">
-                          {totalUnread > 9 ? '9+' : totalUnread}
+                          {pendingRows.length + upcomingApprovedCount > 9 ? '9+' : pendingRows.length + upcomingApprovedCount}
                         </span>
                       )}
                     </button>
@@ -722,14 +727,6 @@ export function RenterBookings() {
                       Notifications
                     </DropdownMenuLabel>
                     <DropdownMenuSeparator className="my-2 bg-[#2C2F33]/12" />
-                    {totalUnread > 0 && (
-                      <DropdownMenuItem
-                        className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium text-[#121417] focus:bg-[#D85C2F]/14 focus:text-[#121417]"
-                        onSelect={() => navigate('/renter/messages')}
-                      >
-                        {totalUnread} unread message{totalUnread > 1 ? 's' : ''}
-                      </DropdownMenuItem>
-                    )}
                     {pendingRows.length > 0 && (
                       <DropdownMenuItem
                         className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium text-[#121417] focus:bg-[#D85C2F]/14 focus:text-[#121417]"
@@ -763,8 +760,7 @@ export function RenterBookings() {
                         {upcomingApprovedCount > 1 ? 's' : ''}
                       </DropdownMenuItem>
                     )}
-                    {totalUnread === 0 &&
-                      pendingRows.length === 0 &&
+                    {pendingRows.length === 0 &&
                       upcomingApprovedCount === 0 && (
                         <DropdownMenuItem
                           className="cursor-default rounded-xl px-3 py-2 text-sm font-medium text-[#2C2F33]/64 focus:bg-transparent focus:text-[#2C2F33]/64"
@@ -874,9 +870,14 @@ export function RenterBookings() {
               </Link>
               <Link
                 to="/renter/messages"
-                className="inline-flex shrink-0 rounded-full border border-current/24 bg-white/10 px-3 py-1.5 text-xs font-medium tracking-wide"
+                className="relative inline-flex shrink-0 rounded-full border border-current/24 bg-white/10 px-3 py-1.5 text-xs font-medium tracking-wide"
               >
                 Messages
+                {totalUnread > 0 && (
+                  <span className="absolute -right-2 -top-2 inline-flex min-h-4 min-w-4 items-center justify-center rounded-full bg-[#D85C2F] px-1 text-[9px] font-semibold text-white">
+                    {totalUnread > 9 ? '9+' : totalUnread}
+                  </span>
+                )}
               </Link>
               <Link
                 to="/renter/earnings"

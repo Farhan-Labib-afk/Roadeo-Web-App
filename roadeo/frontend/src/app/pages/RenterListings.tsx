@@ -449,7 +449,14 @@ export function RenterListings() {
                 <Link to="/renter/dashboard" className="text-sm font-medium transition-colors hover:text-[#D85C2F]">Dashboard</Link>
                 <Link to="/renter/listings" className="text-sm font-medium text-[#D85C2F]">Listings</Link>
                 <Link to="/renter/bookings" className="text-sm font-medium transition-colors hover:text-[#D85C2F]">Bookings</Link>
-                <Link to="/renter/messages" className="text-sm font-medium transition-colors hover:text-[#D85C2F]">Messages</Link>
+                <Link to="/renter/messages" className="relative inline-flex text-sm font-medium transition-colors hover:text-[#D85C2F]">
+                  Messages
+                  {unreadCount > 0 && (
+                    <span className="absolute -right-4 -top-2 inline-flex min-h-4 min-w-4 items-center justify-center rounded-full bg-[#D85C2F] px-1 text-[9px] font-semibold text-white">
+                      {unreadCount > 9 ? '9+' : unreadCount}
+                    </span>
+                  )}
+                </Link>
                 <Link to="/renter/earnings" className="text-sm font-medium transition-colors hover:text-[#D85C2F]">Earnings</Link>
               </div>
 
@@ -469,9 +476,11 @@ export function RenterListings() {
                       aria-label="Notifications"
                     >
                       <Bell className="size-4" />
-                      {unreadCount > 0 && (
+                      {notificationMeta.pendingCount + notificationMeta.upcomingCount > 0 && (
                         <span className="absolute -right-1 -top-1 inline-flex min-h-5 min-w-5 items-center justify-center rounded-full bg-[#D85C2F] px-1 text-[10px] font-semibold text-white">
-                          {unreadCount > 9 ? '9+' : unreadCount}
+                          {notificationMeta.pendingCount + notificationMeta.upcomingCount > 9
+                            ? '9+'
+                            : notificationMeta.pendingCount + notificationMeta.upcomingCount}
                         </span>
                       )}
                     </button>
@@ -484,14 +493,6 @@ export function RenterListings() {
                       Notifications
                     </DropdownMenuLabel>
                     <DropdownMenuSeparator className="my-2 bg-[#2C2F33]/12" />
-                    {unreadCount > 0 && (
-                      <DropdownMenuItem
-                        className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium text-[#121417] focus:bg-[#D85C2F]/14 focus:text-[#121417]"
-                        onSelect={() => navigate('/renter/messages')}
-                      >
-                        {unreadCount} unread message{unreadCount > 1 ? 's' : ''}
-                      </DropdownMenuItem>
-                    )}
                     {notificationMeta.pendingCount > 0 && (
                       <DropdownMenuItem
                         className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium text-[#121417] focus:bg-[#D85C2F]/14 focus:text-[#121417]"
@@ -508,7 +509,7 @@ export function RenterListings() {
                         {notificationMeta.upcomingCount} upcoming approved booking{notificationMeta.upcomingCount > 1 ? 's' : ''}
                       </DropdownMenuItem>
                     )}
-                    {unreadCount === 0 && notificationMeta.pendingCount === 0 && notificationMeta.upcomingCount === 0 && (
+                    {notificationMeta.pendingCount === 0 && notificationMeta.upcomingCount === 0 && (
                       <DropdownMenuItem
                         className="cursor-default rounded-xl px-3 py-2 text-sm font-medium text-[#2C2F33]/64 focus:bg-transparent focus:text-[#2C2F33]/64"
                         onSelect={(event) => event.preventDefault()}
@@ -599,7 +600,14 @@ export function RenterListings() {
               <Link to="/renter/dashboard" className="inline-flex shrink-0 rounded-full border border-current/24 bg-white/10 px-3 py-1.5 text-xs font-medium tracking-wide">Dashboard</Link>
               <Link to="/renter/listings" className="inline-flex shrink-0 rounded-full border border-[#D85C2F]/38 bg-[#D85C2F]/16 px-3 py-1.5 text-xs font-medium tracking-wide text-[#D85C2F]">Listings</Link>
               <Link to="/renter/bookings" className="inline-flex shrink-0 rounded-full border border-current/24 bg-white/10 px-3 py-1.5 text-xs font-medium tracking-wide">Bookings</Link>
-              <Link to="/renter/messages" className="inline-flex shrink-0 rounded-full border border-current/24 bg-white/10 px-3 py-1.5 text-xs font-medium tracking-wide">Messages</Link>
+              <Link to="/renter/messages" className="relative inline-flex shrink-0 rounded-full border border-current/24 bg-white/10 px-3 py-1.5 text-xs font-medium tracking-wide">
+                Messages
+                {unreadCount > 0 && (
+                  <span className="absolute -right-2 -top-2 inline-flex min-h-4 min-w-4 items-center justify-center rounded-full bg-[#D85C2F] px-1 text-[9px] font-semibold text-white">
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
+                )}
+              </Link>
               <Link to="/renter/earnings" className="inline-flex shrink-0 rounded-full border border-current/24 bg-white/10 px-3 py-1.5 text-xs font-medium tracking-wide">Earnings</Link>
             </div>
           </div>

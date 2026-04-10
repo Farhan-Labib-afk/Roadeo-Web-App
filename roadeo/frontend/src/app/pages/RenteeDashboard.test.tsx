@@ -181,7 +181,7 @@ describe("RenteeDashboard", () => {
     });
   });
 
-  it("derives unread messaging notifications from backend conversation summaries", async () => {
+  it("derives unread messaging badges from backend conversation summaries", async () => {
     const user = userEvent.setup();
     seedRenteeDashboardSession();
 
@@ -198,7 +198,9 @@ describe("RenteeDashboard", () => {
       expect(fetchConversationsMock).toHaveBeenCalled();
     });
 
+    expect(await screen.findByRole("link", { name: "Messages, 2 unread" })).toBeInTheDocument();
+
     await user.click(screen.getByRole("button", { name: "Notifications" }));
-    expect(await screen.findByText("2 unread messages")).toBeInTheDocument();
+    expect(await screen.findByText("No new notifications")).toBeInTheDocument();
   });
 });
