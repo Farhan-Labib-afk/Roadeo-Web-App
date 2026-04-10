@@ -24,7 +24,9 @@ INSERT INTO users (id, email, password_hash, name, role, phone, created_at) VALU
   ('mock_owner_12', 'ava@example.com', '$2a$12$LfOKjue0SzwU1/Y4MkJtzOnQBvREVDP1C0VGtLLfo6lLhmQb2qR2O', 'Ava Nguyen', 'renter', '+1 555-0312', '2026-01-04T16:00:00Z'),
   ('mock_owner_13', 'henry@example.com', '$2a$12$LfOKjue0SzwU1/Y4MkJtzOnQBvREVDP1C0VGtLLfo6lLhmQb2qR2O', 'Henry Wilson', 'renter', '+1 555-0313', '2026-01-03T13:00:00Z'),
   ('mock_owner_14', 'zoe@example.com', '$2a$12$LfOKjue0SzwU1/Y4MkJtzOnQBvREVDP1C0VGtLLfo6lLhmQb2qR2O', 'Zoe Carter', 'renter', '+1 555-0314', '2026-01-02T10:00:00Z'),
-  ('admin_1', 'admin@roadeo.ca', '$2a$12$LfOKjue0SzwU1/Y4MkJtzOnQBvREVDP1C0VGtLLfo6lLhmQb2qR2O', 'Platform Admin', 'admin', NULL, '2026-01-01T00:00:00Z')
+  ('admin_1', 'admin@roadeo.ca', '$2a$12$LfOKjue0SzwU1/Y4MkJtzOnQBvREVDP1C0VGtLLfo6lLhmQb2qR2O', 'Platform Admin', 'admin', NULL, '2026-01-01T00:00:00Z'),
+  ('admin_2', 'ops@roadeo.ca', '$2a$12$LfOKjue0SzwU1/Y4MkJtzOnQBvREVDP1C0VGtLLfo6lLhmQb2qR2O', 'Operations Admin', 'admin', NULL, '2026-01-02T00:00:00Z'),
+  ('admin_3', 'moderation@roadeo.ca', '$2a$12$LfOKjue0SzwU1/Y4MkJtzOnQBvREVDP1C0VGtLLfo6lLhmQb2qR2O', 'Moderation Admin', 'admin', NULL, '2026-01-03T00:00:00Z')
 ON CONFLICT (id) DO NOTHING;
 
 -- ============================================================
@@ -47,7 +49,9 @@ INSERT INTO user_profiles (user_id, avatar_url, bio, location, email_verified, p
   ('mock_owner_12', NULL, '', 'Calgary, AB', true, false, false, 4.55, 6),
   ('mock_owner_13', NULL, '', 'Okotoks, AB', true, false, false, 4.35, 3),
   ('mock_owner_14', NULL, '', 'Lethbridge, AB', true, false, false, 4.25, 4),
-  ('admin_1', NULL, 'Platform administrator', 'Calgary, AB', true, false, false, 0.00, 0)
+  ('admin_1', NULL, 'Platform administrator', 'Calgary, AB', true, false, false, 0.00, 0),
+  ('admin_2', NULL, 'Operations administrator', 'Calgary, AB', true, false, false, 0.00, 0),
+  ('admin_3', NULL, 'Moderation administrator', 'Calgary, AB', true, false, false, 0.00, 0)
 ON CONFLICT (user_id) DO NOTHING;
 
 -- ============================================================
