@@ -58,8 +58,8 @@ import {
 } from '../services/listingService';
 import { addDaysToDateOnly, compareDateOnly, formatDateOnly, todayDateOnly } from '../utils/dateOnly';
 
-type ListingStatus = 'Published' | 'Paused' | 'Draft' | 'Archived';
-type FilterStatus = 'all' | 'published' | 'paused' | 'draft' | 'archived';
+type ListingStatus = 'Published' | 'Paused' | 'Draft' | 'In Review' | 'Hidden' | 'Archived';
+type FilterStatus = 'all' | 'published' | 'paused' | 'draft' | 'review' | 'hidden' | 'archived';
 type SortMode = 'latest' | 'price_high' | 'price_low';
 type TravelZone = 'City' | 'Province' | 'Cross-province';
 
@@ -117,6 +117,8 @@ function initialsFromName(name?: string): string {
 
 function listingStatus(car: CarType): ListingStatus {
   if (!car.description.trim() || !car.imageUrl.trim()) return 'Draft';
+  if (car.adminStatus === 'review') return 'In Review';
+  if (car.adminStatus === 'hidden') return 'Hidden';
   return car.available ? 'Published' : 'Paused';
 }
 
@@ -281,13 +283,20 @@ export function RenterListings() {
   const publishedCount = listingViews.filter((item) => item.status === 'Published').length;
   const pausedCount = listingViews.filter((item) => item.status === 'Paused').length;
   const draftCount = listingViews.filter((item) => item.status === 'Draft').length;
+  const reviewCount = listingViews.filter((item) => item.status === 'In Review').length;
+  const hiddenCount = listingViews.filter((item) => item.status === 'Hidden').length;
   const archivedCount = listingViews.filter((item) => item.status === 'Archived').length;
 
   const filteredListings = useMemo(() => {
     const query = search.trim().toLowerCase();
     const filtered = listingViews.filter((item) => {
       if (statusFilter !== 'all') {
-        const statusKey = item.status.toLowerCase() as FilterStatus;
+        const statusKey =
+          item.status === 'In Review'
+            ? 'review'
+            : item.status === 'Hidden'
+              ? 'hidden'
+              : (item.status.toLowerCase() as FilterStatus);
         if (statusKey !== statusFilter) return false;
       }
 
@@ -337,7 +346,22 @@ export function RenterListings() {
     try {
       const updated = await updateOwnerListing(car.id, { available: !car.available });
       setCars((previous) => previous.map((item) => (item.id === car.id ? updated : item)));
-      toast.success(updated.available ? 'Listing published and visible to renters' : 'Listing paused and hidden from search');
+      if (!updated.available) {
+        toast.success('Listing paused and hidden from renter search');
+        return;
+      }
+
+      if (updated.adminStatus === 'review') {
+        toast.success('Listing changes saved. It will stay off search until admin review is complete.');
+        return;
+      }
+
+      if (updated.adminStatus === 'hidden') {
+        toast.success('Listing is active in your studio, but still hidden until admin clears it.');
+        return;
+      }
+
+      toast.success('Listing published and visible to renters');
     } catch {
       toast.error('Could not update listing availability right now.');
     }
@@ -612,7 +636,7 @@ export function RenterListings() {
                   <p className="text-xs uppercase tracking-[0.15em] text-[#2C2F33]/64">Owner portfolio</p>
                   <h1 className="mt-3 text-4xl font-semibold leading-tight tracking-tight sm:text-[2.8rem]">Your listings</h1>
                   <p className="mt-3 max-w-2xl text-sm text-[#2C2F33]/74 sm:text-base">
-                    Keep your cars discoverable, pause them when needed, and restore archived listings within 90 days.
+                    Keep your cars discoverable, track admin moderation, pause them when needed, and restore archived listings within 90 days.
                   </p>
                 </div>
 
@@ -633,11 +657,13 @@ export function RenterListings() {
                 </div>
               </div>
 
-              <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+              <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-7">
                 <StatPill label="Total listings" value={totalCount} />
                 <StatPill label="Published" value={publishedCount} tone="accent" />
                 <StatPill label="Paused" value={pausedCount} />
                 <StatPill label="Draft" value={draftCount} />
+                <StatPill label="In review" value={reviewCount} />
+                <StatPill label="Hidden" value={hiddenCount} />
                 <StatPill label="Archived" value={archivedCount} />
               </div>
             </div>
@@ -688,6 +714,8 @@ export function RenterListings() {
                 <StatusFilterButton label="Published" active={statusFilter === 'published'} onClick={() => setStatusFilter('published')} />
                 <StatusFilterButton label="Paused" active={statusFilter === 'paused'} onClick={() => setStatusFilter('paused')} />
                 <StatusFilterButton label="Draft" active={statusFilter === 'draft'} onClick={() => setStatusFilter('draft')} />
+                <StatusFilterButton label="In review" active={statusFilter === 'review'} onClick={() => setStatusFilter('review')} />
+                <StatusFilterButton label="Hidden" active={statusFilter === 'hidden'} onClick={() => setStatusFilter('hidden')} />
                 <StatusFilterButton label="Archived" active={statusFilter === 'archived'} onClick={() => setStatusFilter('archived')} />
               </div>
             </div>
@@ -769,6 +797,10 @@ export function RenterListings() {
                               ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
                               : listing.status === 'Paused'
                                 ? 'border-amber-200 bg-amber-50 text-amber-700'
+                                : listing.status === 'In Review'
+                                  ? 'border-orange-200 bg-orange-50 text-orange-700'
+                                  : listing.status === 'Hidden'
+                                    ? 'border-rose-200 bg-rose-50 text-rose-700'
                                 : listing.status === 'Archived'
                                   ? 'border-slate-200 bg-slate-50 text-slate-700'
                                   : 'border-[#2C2F33]/20 bg-[#F4EFE8] text-[#2C2F33]'
@@ -796,9 +828,20 @@ export function RenterListings() {
                           <span className="rounded-full border border-[#2C2F33]/12 bg-[#FFF7EF] px-3 py-1">{listing.includedKmPerDay} km/day included</span>
                           <span className="rounded-full border border-[#2C2F33]/12 bg-[#FFF7EF] px-3 py-1">Travel zone: {listing.allowedZone}</span>
                           <span className="rounded-full border border-[#2C2F33]/12 bg-[#FFF7EF] px-3 py-1">{listing.supportsDriver ? 'Driver supported' : 'Self-drive only'}</span>
+                          {listing.car.featuredByAdmin && (
+                            <span className="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-indigo-700">Featured by Roadeo</span>
+                          )}
                         </div>
 
                         <p className="text-xs text-[#2C2F33]/66">{listing.nextAvailability}</p>
+
+                        {listing.car.adminStatus && listing.car.adminStatus !== 'approved' && (
+                          <div className={`rounded-[1.25rem] border px-3 py-3 text-xs ${listing.car.adminStatus === 'review' ? 'border-orange-200 bg-orange-50 text-orange-700' : 'border-rose-200 bg-rose-50 text-rose-700'}`}>
+                            {listing.car.adminStatus === 'review'
+                              ? listing.car.adminStatusReason || 'Your listing is waiting for admin review before renters can see it.'
+                              : listing.car.adminStatusReason || 'This listing is hidden from renter search until admin clears it.'}
+                          </div>
+                        )}
 
                         {listing.status === 'Archived' && listing.deletedAt && (
                           <p className="text-xs text-[#2C2F33]/60">
@@ -829,7 +872,7 @@ export function RenterListings() {
                             </Link>
 
                             <button type="button" onClick={() => handleToggleListing(listing.car)} className={actionButtonClass}>
-                              {listing.car.available ? 'Pause listing' : 'Resume listing'}
+                              {listing.car.available ? 'Pause listing' : listing.car.adminStatus === 'approved' ? 'Resume listing' : 'Keep active'}
                             </button>
 
                             <Link to={`/renter/car/${listing.car.id}`} className={actionButtonClass}>
@@ -900,7 +943,7 @@ function StatusFilterButton({ label, active, onClick }: { label: string; active:
     <button
       type="button"
       onClick={onClick}
-      className={`inline-flex min-h-9 items-center rounded-full border px-3 text-xs font-semibold transition-colors ${active ? 'border-[#D85C2F]/34 bg-[#D85C2F]/15 text-[#D85C2F]' : 'border-[#2C2F33]/14 bg-white text-[#121417] hover:border-[#121417] hover:bg-[#121417] hover:text-white'}`}
+      className={`inline-flex min-h-9 items-center rounded-full border px-3 text-xs font-semibold transition-all duration-200 hover:-translate-y-0.5 ${active ? 'border-[#D85C2F]/34 bg-[#D85C2F]/15 text-[#D85C2F]' : 'border-[#2C2F33]/14 bg-white text-[#121417] hover:border-[#121417] hover:bg-[#121417] hover:text-white'}`}
     >
       {label}
     </button>

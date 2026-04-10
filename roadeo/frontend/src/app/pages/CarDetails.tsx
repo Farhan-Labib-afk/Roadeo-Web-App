@@ -21,6 +21,7 @@ import {
   Settings,
   Share2,
   ShieldCheck,
+  Sparkles,
   Star,
   Users,
 } from 'lucide-react';
@@ -784,11 +785,23 @@ export function CarDetails() {
   const detailBackHref = ownerDetailsMode ? '/renter/listings' : backToSearchHref;
   const ownerEditHref = `/renter/listings/edit/${car.id}`;
   const ownerInboxHref = buildInboxPath('renter');
-  const ownerStatusLabel = car.available ? 'Published' : 'Paused';
+  const ownerStatusLabel =
+    car.adminStatus === 'review'
+      ? 'In Review'
+      : car.adminStatus === 'hidden'
+        ? 'Hidden'
+        : car.available
+          ? 'Published'
+          : 'Paused';
   const ownerDriverLabel = ownerDriverOptionLabel(car.driverOption, traits.driverAvailable);
-  const ownerVisibilityNote = car.available
-    ? 'Your listing is live and visible to rentees right now.'
-    : 'This listing is paused and hidden from new requests.';
+  const ownerVisibilityNote =
+    car.adminStatus === 'review'
+      ? car.adminStatusReason || 'Your listing is waiting for admin review before renters can discover it.'
+      : car.adminStatus === 'hidden'
+        ? car.adminStatusReason || 'This listing is hidden from renter discovery until an admin clears it.'
+        : car.available
+          ? 'Your listing is live and visible to rentees right now.'
+          : 'This listing is paused and hidden from new requests.';
   const featureList =
     Array.isArray(car.features) && car.features.length > 0
       ? car.features
@@ -961,6 +974,7 @@ export function CarDetails() {
                   <SummaryChip icon={MapPin} label={cityName} />
                   <SummaryChip icon={ShieldCheck} label={ownerDriverLabel} />
                   <SummaryChip icon={Gauge} label={`${car.cargoVolumeL}L cargo`} />
+                  {car.featuredByAdmin && <SummaryChip icon={Sparkles} label="Featured by Roadeo" />}
                 </>
               ) : (
                 <>
