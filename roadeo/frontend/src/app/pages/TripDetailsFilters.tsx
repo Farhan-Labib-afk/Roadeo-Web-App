@@ -5,6 +5,10 @@ import { ArrowLeft, CalendarRange, Car, Check, ChevronDown, Gauge, MapPin, Route
 import type { LucideIcon } from 'lucide-react';
 import { gsap } from 'gsap';
 import { useAuth } from '../context/authShared';
+import {
+  CargoAssistantField,
+  type CargoAssistantChoiceId,
+} from '../components/CargoAssistantField';
 import { clearStoredDraft, readStoredDraft, writeStoredDraft } from '../services/draftStorage';
 import type { CargoPreset } from '../types';
 import { CARGO_PRESET_OPTIONS, cargoPresetLabel } from '../utils/cargoFit';
@@ -18,6 +22,8 @@ type TripZone = 'within_city' | 'within_province' | 'cross_province' | 'not_sure
 type PresetKey = 'city' | 'day' | 'long';
 type TripDetailsDraft = {
   cargoPreset: CargoPreset | null;
+  cargoAssistantChoiceId: CargoAssistantChoiceId | null;
+  cargoAssistantInput: string;
   dailyKm: number;
   minCargoVolumeL: number | null;
   requiresSeatsFoldFlat: boolean;
@@ -140,6 +146,8 @@ export function TripDetailsFilters() {
   });
   const [totalKm, setTotalKm] = useState(() => searchParams.get('totalKm') || '');
   const [cargoPreset, setCargoPreset] = useState<CargoPreset | null>(() => normalizeCargoPreset(searchParams.get('cargoPreset')));
+  const [cargoAssistantChoiceId, setCargoAssistantChoiceId] = useState<CargoAssistantChoiceId | null>(null);
+  const [cargoAssistantInput, setCargoAssistantInput] = useState('');
   const [minCargoVolumeL, setMinCargoVolumeL] = useState<number | null>(() => {
     const parsed = toInt(searchParams.get('minCargoL'));
     return parsed ? clampCargoVolume(parsed) : null;
@@ -228,6 +236,8 @@ export function TripDetailsFilters() {
         setDailyKm(storedDraft.value.dailyKm);
         setTotalKm(storedDraft.value.totalKm);
         setCargoPreset(storedDraft.value.cargoPreset);
+        setCargoAssistantChoiceId(storedDraft.value.cargoAssistantChoiceId ?? null);
+        setCargoAssistantInput(storedDraft.value.cargoAssistantInput ?? '');
         setMinCargoVolumeL(storedDraft.value.minCargoVolumeL);
         setShowCargoAdvanced(storedDraft.value.showCargoAdvanced);
         setRequiresSeatsFoldFlat(storedDraft.value.requiresSeatsFoldFlat);
@@ -251,6 +261,8 @@ export function TripDetailsFilters() {
       dailyKm,
       totalKm,
       cargoPreset,
+      cargoAssistantChoiceId,
+      cargoAssistantInput,
       minCargoVolumeL,
       showCargoAdvanced,
       requiresSeatsFoldFlat,
@@ -266,6 +278,8 @@ export function TripDetailsFilters() {
 
     return () => window.clearTimeout(saveTimer);
   }, [
+    cargoAssistantChoiceId,
+    cargoAssistantInput,
     cargoPreset,
     dailyKm,
     minCargoVolumeL,
@@ -400,6 +414,9 @@ export function TripDetailsFilters() {
                   <SummaryPill icon={CalendarRange} label={formatDateWindow(fromDate, toDate)} />
                   <SummaryPill icon={Car} label={driverModeLabel(driverMode)} />
                   {cargoPreset && <SummaryPill icon={ShoppingBag} label={cargoPresetLabel(cargoPreset)} />}
+                  {typeof minCargoVolumeL === 'number' && (
+                    <SummaryPill icon={ShoppingBag} label={`Cargo >= ${minCargoVolumeL}L`} />
+                  )}
                   {requiresSeatsFoldFlat && <SummaryPill icon={ShoppingBag} label="Seats fold flat" />}
                 </div>
               </article>
@@ -500,22 +517,25 @@ export function TripDetailsFilters() {
                   <ShoppingBag className="size-5 text-[#D85C2F]" />
                   <h2 className="text-2xl font-semibold leading-tight">What are you bringing?</h2>
                 </div>
-
-                <div className="mt-5 grid gap-3 sm:grid-cols-3">
-                  {CARGO_PRESET_OPTIONS.map((preset) => {
-                    const selected = cargoPreset === preset.preset;
-                    return (
-                      <button
-                        key={preset.preset}
-                        type="button"
-                        onClick={() => setCargoPreset((prev) => (prev === preset.preset ? null : preset.preset))}
-                        className={presetCardClass(selected)}
-                      >
-                        <p className="text-sm font-semibold text-[#121417]">{preset.label}</p>
-                        <p className="mt-1 text-xs text-[#2C2F33]/68">{preset.helper}</p>
-                      </button>
-                    );
-                  })}
+                <div className="mt-5">
+                  <CargoAssistantField
+                    filters={{
+                      cargoPreset,
+                      minCargoVolumeL,
+                      requiresSeatsFoldFlat,
+                    }}
+                    onFiltersChange={(filters) => {
+                      setCargoPreset(filters.cargoPreset ?? null);
+                      setMinCargoVolumeL(filters.minCargoVolumeL ?? null);
+                      setRequiresSeatsFoldFlat(filters.requiresSeatsFoldFlat === true);
+                    }}
+                    choiceId={cargoAssistantChoiceId}
+                    onChoiceIdChange={setCargoAssistantChoiceId}
+                    inputValue={cargoAssistantInput}
+                    onInputValueChange={setCargoAssistantInput}
+                    applyLabel="Apply cargo filter"
+                    description="Choose a common load or describe what you need to move. We'll convert it into the exact cargo filters Roadeo already uses."
+                  />
                 </div>
 
                 <div className="mt-5 rounded-3xl border border-[#2C2F33]/12 bg-[#FFF7EF] p-3">
@@ -526,15 +546,13 @@ export function TripDetailsFilters() {
                   >
                     <div>
                       <p className="inline-flex items-center gap-2 text-sm font-semibold text-[#121417]">
-                        Advanced: minimum cargo volume (L)
+                        Fine-tune exact cargo filters
                         <span className="rounded-full border border-[#2C2F33]/12 bg-white px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#2C2F33]/58">
                           Optional
                         </span>
                       </p>
                       <p className="mt-1 text-xs text-[#2C2F33]/66">
-                        {typeof minCargoVolumeL === 'number'
-                          ? `Currently set to ${minCargoVolumeL}L`
-                          : 'Use this only if you want exact liters beyond the preset chips.'}
+                        Adjust the exact preset, liters, or fold-flat rule after the assistant maps your request.
                       </p>
                     </div>
                     <ChevronDown
@@ -544,7 +562,28 @@ export function TripDetailsFilters() {
 
                   {showCargoAdvanced && (
                     <>
-                      <div className="mt-2 rounded-2xl border border-[#2C2F33]/12 bg-white p-4">
+                      <div className="mt-2 grid gap-3 sm:grid-cols-3">
+                        {CARGO_PRESET_OPTIONS.map((preset) => {
+                          const selected = cargoPreset === preset.preset;
+                          return (
+                            <button
+                              key={preset.preset}
+                              type="button"
+                              onClick={() =>
+                                setCargoPreset((prev) =>
+                                  prev === preset.preset ? null : preset.preset,
+                                )
+                              }
+                              className={presetCardClass(selected)}
+                            >
+                              <p className="text-sm font-semibold text-[#121417]">{preset.label}</p>
+                              <p className="mt-1 text-xs text-[#2C2F33]/68">{preset.helper}</p>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="mt-3 rounded-2xl border border-[#2C2F33]/12 bg-white p-4">
                         <div className="mb-3 flex items-center justify-between gap-3">
                           <p className="text-sm font-semibold text-[#121417]">Minimum cargo volume</p>
                           <span className="rounded-full border border-[#D85C2F]/35 bg-[#D85C2F]/12 px-3 py-1 text-xs font-semibold text-[#D85C2F]">
@@ -558,7 +597,9 @@ export function TripDetailsFilters() {
                           max={900}
                           step={10}
                           value={minCargoVolumeL ?? 420}
-                          onChange={(event) => setMinCargoVolumeL(clampCargoVolume(Number(event.target.value)))}
+                          onChange={(event) =>
+                            setMinCargoVolumeL(clampCargoVolume(Number(event.target.value)))
+                          }
                           className="h-2 w-full cursor-pointer appearance-none rounded-full bg-[#2C2F33]/12 accent-[#D85C2F]"
                         />
                         <div className="mt-2 flex items-center justify-between text-xs text-[#2C2F33]/62">
@@ -582,21 +623,21 @@ export function TripDetailsFilters() {
                           <p><span className="font-semibold text-[#121417]">600L+:</span> stroller plus bags</p>
                         </div>
                       </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setRequiresSeatsFoldFlat((prev) => !prev)}
+                        className={`mt-3 inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-semibold transition duration-300 ${
+                          requiresSeatsFoldFlat
+                            ? 'scale-[1.01] border-[#D85C2F]/45 bg-[#D85C2F]/10 text-[#D85C2F] shadow-[0_12px_24px_rgba(216,92,47,0.16)]'
+                            : 'border-[#2C2F33]/14 bg-white text-[#121417] hover:border-[#D85C2F]/32 hover:bg-[#FFF7EF]'
+                        }`}
+                      >
+                        Seats fold flat
+                      </button>
                     </>
                   )}
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => setRequiresSeatsFoldFlat((prev) => !prev)}
-                  className={`mt-4 inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-semibold transition duration-300 ${
-                    requiresSeatsFoldFlat
-                      ? 'scale-[1.01] border-[#D85C2F]/45 bg-[#D85C2F]/10 text-[#D85C2F] shadow-[0_12px_24px_rgba(216,92,47,0.16)]'
-                      : 'border-[#2C2F33]/14 bg-white text-[#121417] hover:border-[#D85C2F]/32 hover:bg-[#FFF7EF]'
-                  }`}
-                >
-                  Seats fold flat
-                </button>
 
                 <p className="mt-3 text-sm text-[#2C2F33]/72">Based on owner-provided trunk dimensions.</p>
               </article>

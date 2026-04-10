@@ -10,6 +10,7 @@ const {
   fetchCurrentUserMock,
   loginWithBackendMock,
   registerWithBackendMock,
+  interpretCargoAssistantPromptMock,
 } = vi.hoisted(() => ({
   MockAuthServiceError: class MockAuthServiceError extends Error {
     status: number;
@@ -25,6 +26,7 @@ const {
   fetchCurrentUserMock: vi.fn(),
   loginWithBackendMock: vi.fn(),
   registerWithBackendMock: vi.fn(),
+  interpretCargoAssistantPromptMock: vi.fn(),
 }));
 
 vi.mock('gsap', () => ({
@@ -49,6 +51,14 @@ vi.mock('../services/authService', () => ({
   registerWithBackend: registerWithBackendMock,
   logoutFromBackend: vi.fn().mockResolvedValue(undefined),
 }));
+
+vi.mock('../services/carInventoryService', async () => {
+  const actual = await vi.importActual('../services/carInventoryService');
+  return {
+    ...actual,
+    interpretCargoAssistantPrompt: interpretCargoAssistantPromptMock,
+  };
+});
 
 function seedRenteeSession() {
   localStorage.setItem('roadeo_auth_token', 'trip-details-token');
@@ -86,6 +96,7 @@ describe('TripDetailsFilters', () => {
     fetchCurrentUserMock.mockReset();
     loginWithBackendMock.mockReset();
     registerWithBackendMock.mockReset();
+    interpretCargoAssistantPromptMock.mockReset();
     localStorage.clear();
     sessionStorage.clear();
     fetchCurrentUserMock.mockRejectedValue(
@@ -105,8 +116,8 @@ describe('TripDetailsFilters', () => {
     fireEvent.change(screen.getByLabelText('Estimated daily distance in kilometers'), {
       target: { value: '320' },
     });
-    await user.click(screen.getByRole('button', { name: /stroller/i }));
-    await user.click(screen.getByRole('button', { name: /Advanced: minimum cargo volume/i }));
+    await user.click(screen.getByRole('button', { name: /Fine-tune exact cargo filters/i }));
+    await user.click(screen.getByRole('button', { name: /Fits stroller/i }));
     fireEvent.change(screen.getByLabelText('Minimum cargo volume in liters'), {
       target: { value: '520' },
     });
@@ -133,6 +144,44 @@ describe('TripDetailsFilters', () => {
       expect(secondRender.router.state.location.search).toContain('minCargoL=520');
       expect(secondRender.router.state.location.search).toContain('seatsFlat=1');
       expect(secondRender.router.state.location.search).toContain('totalKm=640');
+    });
+  });
+
+  it('maps cargo assistant choices into the existing search filters', async () => {
+    seedRenteeSession();
+    const user = userEvent.setup();
+    interpretCargoAssistantPromptMock.mockResolvedValue({
+      valid: true,
+      message: 'Mapped that to family cargo filters.',
+      summary: 'Stroller and baby gear',
+      filters: {
+        cargoPreset: 'stroller',
+        minCargoVolumeL: 430,
+        requiresSeatsFoldFlat: true,
+      },
+      source: 'ai',
+    });
+
+    const { router } = renderTripDetails();
+
+    expect(await screen.findByText('What are you bringing?')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Within province/i }));
+    await user.click(screen.getByRole('button', { name: /Stroller & Baby/i }));
+    await user.click(screen.getByRole('button', { name: 'Apply cargo filter' }));
+
+    expect(await screen.findByText('Mapped that to family cargo filters.')).toBeInTheDocument();
+    expect(interpretCargoAssistantPromptMock).toHaveBeenCalledWith(
+      'I need room for a stroller and baby gear.',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Show Matching Cars' }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/rentee/search');
+      expect(router.state.location.search).toContain('cargoPreset=stroller');
+      expect(router.state.location.search).toContain('minCargoL=430');
+      expect(router.state.location.search).toContain('seatsFlat=1');
     });
   });
 });

@@ -212,7 +212,7 @@ export function RenterDashboard() {
     queryFn: () => fetchOwnerBookings(),
     enabled: !!userId && !!readAuthToken(),
   });
-  const bookings = ownerBookingsQuery.data ?? [];
+  const bookings = useMemo(() => ownerBookingsQuery.data ?? [], [ownerBookingsQuery.data]);
   const pageLoading = isLoading || ownerBookingsQuery.isLoading;
 
   useEffect(() => {

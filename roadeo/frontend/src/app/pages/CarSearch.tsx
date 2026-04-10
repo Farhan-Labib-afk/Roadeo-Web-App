@@ -54,6 +54,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../components/ui/select';
+import {
+  CargoAssistantField,
+  type CargoAssistantChoiceId,
+} from '../components/CargoAssistantField';
 import type {
   CargoAssistantFilters,
   CarTypeFilter,
@@ -63,7 +67,7 @@ import type {
   SortMode,
   TravelZone,
 } from '../services/carInventoryService';
-import { fetchCarInventory, interpretCargoAssistantPrompt } from '../services/carInventoryService';
+import { fetchCarInventory } from '../services/carInventoryService';
 import {
   fetchConversations,
   type MessagingParticipantContext,
@@ -108,14 +112,6 @@ type ChipConfig = {
 
 type ResultsViewMode = 'list' | 'split' | 'map';
 
-type CargoAssistantChoiceId =
-  | 'light_easy'
-  | 'carry_on_weekend'
-  | 'large_suitcases'
-  | 'stroller_baby'
-  | 'outdoor_gear'
-  | 'boxes_furniture';
-
 type MapPoint = {
   lat: number;
   lng: number;
@@ -153,64 +149,6 @@ const FILTER_HOVER_CLASS =
 
 const FILTER_HOVER_SOFT_CLASS =
   'transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_10px_22px_rgba(18,20,23,0.08)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D85C2F]/24';
-
-const CARGO_ASSISTANT_CHOICES: Array<{
-  id: CargoAssistantChoiceId;
-  badge: string;
-  title: string;
-  helper: string;
-  prompt: string;
-  badgeClass: string;
-}> = [
-  {
-    id: 'light_easy',
-    badge: 'LE',
-    title: 'Light & Easy',
-    helper: 'Backpack or small bag',
-    prompt: 'I only need space for a backpack, laptop bag, or one small light bag.',
-    badgeClass: 'bg-emerald-100 text-emerald-700',
-  },
-  {
-    id: 'carry_on_weekend',
-    badge: '2B',
-    title: '2 Carry-ons',
-    helper: 'Weekend getaway',
-    prompt: 'I need room for two carry-on bags for a weekend trip.',
-    badgeClass: 'bg-sky-100 text-sky-700',
-  },
-  {
-    id: 'large_suitcases',
-    badge: '3S',
-    title: '3 Large Suitcases',
-    helper: 'Airport-ready',
-    prompt: 'I need space for three large suitcases or airport luggage.',
-    badgeClass: 'bg-amber-100 text-amber-700',
-  },
-  {
-    id: 'stroller_baby',
-    badge: 'SB',
-    title: 'Stroller & Baby',
-    helper: 'Family outing',
-    prompt: 'I need room for a stroller and baby gear.',
-    badgeClass: 'bg-rose-100 text-rose-700',
-  },
-  {
-    id: 'outdoor_gear',
-    badge: 'OG',
-    title: 'Outdoor Gear',
-    helper: 'Camping or sports',
-    prompt: 'I need to carry camping gear, sports equipment, or coolers.',
-    badgeClass: 'bg-emerald-100 text-emerald-700',
-  },
-  {
-    id: 'boxes_furniture',
-    badge: 'BF',
-    title: 'Boxes & Furniture',
-    helper: 'Move or IKEA run',
-    prompt: 'I need to move boxes, flat-pack furniture, or a chair.',
-    badgeClass: 'bg-violet-100 text-violet-700',
-  },
-];
 
 const MAP_CITY_POINTS: Record<string, { lat: number; lng: number }> = {
   calgary: { lat: 51.0447, lng: -114.0719 },
@@ -454,26 +392,13 @@ export function CarSearch() {
   const [selectedMapCarId, setSelectedMapCarId] = useState<string | null>(null);
   const [cargoAssistantChoiceId, setCargoAssistantChoiceId] = useState<CargoAssistantChoiceId | null>(null);
   const [cargoAssistantInput, setCargoAssistantInput] = useState('');
-  const [cargoAssistantStatus, setCargoAssistantStatus] =
-    useState<'idle' | 'loading' | 'success' | 'error'>('idle');
-  const [cargoAssistantMessage, setCargoAssistantMessage] = useState<string | null>(null);
-  const [cargoAssistantSummary, setCargoAssistantSummary] = useState<string | null>(null);
-
-  const cargoAssistantChoice = useMemo(
-    () =>
-      cargoAssistantChoiceId
-        ? CARGO_ASSISTANT_CHOICES.find((option) => option.id === cargoAssistantChoiceId) ?? null
-        : null,
-    [cargoAssistantChoiceId],
+  const [showCargoExactFilters, setShowCargoExactFilters] = useState(() =>
+    Boolean(
+      appliedFilters.cargoPreset ||
+        appliedFilters.minCargoVolumeL ||
+        appliedFilters.requiresSeatsFoldFlat,
+    ),
   );
-
-  const cargoAssistantPrompt = useMemo(() => {
-    const parts = [
-      cargoAssistantChoice?.prompt,
-      cargoAssistantInput.trim(),
-    ].filter((part): part is string => Boolean(part && part.trim()));
-    return parts.join(' ');
-  }, [cargoAssistantChoice, cargoAssistantInput]);
 
   const commitFilters = useCallback(
     (next: URLFilterState) => {
@@ -696,15 +621,22 @@ export function CarSearch() {
 
   const openFilters = (section?: FilterSection) => {
     setDraftFilters(appliedFilters);
+    setShowCargoExactFilters(
+      Boolean(
+        appliedFilters.cargoPreset ||
+          appliedFilters.minCargoVolumeL ||
+          appliedFilters.requiresSeatsFoldFlat,
+      ),
+    );
     setFocusSection(section || null);
     setFiltersOpen(true);
   };
 
   const clearAll = () => {
     commitFilters(baseState());
-    setCargoAssistantStatus('idle');
-    setCargoAssistantMessage(null);
-    setCargoAssistantSummary(null);
+    setCargoAssistantChoiceId(null);
+    setCargoAssistantInput('');
+    setShowCargoExactFilters(false);
   };
 
   const chips = useMemo<ChipConfig[]>(() => {
@@ -831,53 +763,8 @@ export function CarSearch() {
       priceMax: undefined,
       carType: 'all',
     });
-    setCargoAssistantStatus('idle');
-    setCargoAssistantMessage(null);
-    setCargoAssistantSummary(null);
-  };
-
-  const clearCargoAssistant = () => {
     setCargoAssistantChoiceId(null);
     setCargoAssistantInput('');
-    setCargoAssistantStatus('idle');
-    setCargoAssistantMessage(null);
-    setCargoAssistantSummary(null);
-  };
-
-  const handleCargoAssistantApply = async () => {
-    if (!cargoAssistantPrompt.trim()) {
-      setCargoAssistantStatus('error');
-      setCargoAssistantSummary(null);
-      setCargoAssistantMessage('Pick a cargo option or describe what you need to move first.');
-      return;
-    }
-
-    setCargoAssistantStatus('loading');
-    setCargoAssistantMessage(null);
-    setCargoAssistantSummary(null);
-
-    try {
-      const result = await interpretCargoAssistantPrompt(cargoAssistantPrompt);
-
-      if (!result.valid) {
-        setCargoAssistantStatus('error');
-        setCargoAssistantMessage(result.message);
-        return;
-      }
-
-      setDraftFilters((prev) => applyCargoAssistantFilters(prev, result.filters));
-      setCargoAssistantStatus('success');
-      setCargoAssistantMessage(result.message || 'Applied suggested cargo filters.');
-      setCargoAssistantSummary(result.summary ?? null);
-    } catch (error) {
-      setCargoAssistantStatus('error');
-      setCargoAssistantSummary(null);
-      setCargoAssistantMessage(
-        error instanceof Error
-          ? error.message
-          : 'Could not interpret that cargo request right now.',
-      );
-    }
   };
 
   const locationTitle = appliedFilters.city || 'your area';
@@ -1436,174 +1323,128 @@ export function CarSearch() {
 
             <section ref={(node) => { sectionRefs.current.cargo = node; }} className="rounded-3xl border border-[#2C2F33]/12 bg-[#FFF7EF] p-4">
               <p className="mb-3 text-xs uppercase tracking-[0.12em] text-[#2C2F33]/62">Cargo needs</p>
-              <div className="rounded-[1.9rem] border border-[#D85C2F]/18 bg-white p-4 shadow-[0_14px_32px_rgba(18,20,23,0.06)]">
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+              <CargoAssistantField
+                filters={{
+                  cargoPreset: draftFilters.cargoPreset ?? null,
+                  minCargoVolumeL: draftFilters.minCargoVolumeL ?? null,
+                  requiresSeatsFoldFlat: draftFilters.requiresSeatsFoldFlat ?? null,
+                }}
+                onFiltersChange={(filters) =>
+                  setDraftFilters((prev) => applyCargoAssistantFilters(prev, filters))
+                }
+                choiceId={cargoAssistantChoiceId}
+                onChoiceIdChange={setCargoAssistantChoiceId}
+                inputValue={cargoAssistantInput}
+                onInputValueChange={setCargoAssistantInput}
+              />
+
+              <div className="mt-4 rounded-3xl border border-[#2C2F33]/12 bg-white p-3">
+                <button
+                  type="button"
+                  onClick={() => setShowCargoExactFilters((prev) => !prev)}
+                  className={`flex w-full items-center justify-between rounded-2xl border border-transparent px-2.5 py-2 text-left hover:border-[#D85C2F]/25 hover:bg-[#FFF7EF] ${FILTER_HOVER_SOFT_CLASS}`}
+                >
                   <div>
-                    <p className="text-lg font-semibold text-[#121417]">Will it fit?</p>
-                    <p className="mt-1 text-sm text-[#2C2F33]/68">
-                      Pick a quick load or describe what you are moving. We will map it to Roadeo&apos;s existing cargo filters.
+                    <p className="inline-flex items-center gap-2 text-sm font-semibold text-[#121417]">
+                      Fine-tune exact cargo filters
+                      <span className="rounded-full border border-[#2C2F33]/12 bg-[#FFF7EF] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#2C2F33]/58">
+                        Optional
+                      </span>
+                    </p>
+                    <p className="mt-1 text-xs text-[#2C2F33]/66">
+                      Adjust the exact preset, liters, or fold-flat rule after the assistant maps your request.
                     </p>
                   </div>
-                  <span className="inline-flex w-fit rounded-full border border-[#D85C2F]/25 bg-[#D85C2F]/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#D85C2F]">
-                    Advanced filter
-                  </span>
-                </div>
+                  <ChevronDown
+                    className={`size-4 text-[#2C2F33]/72 transition-transform duration-300 ${showCargoExactFilters ? 'rotate-180' : ''}`}
+                  />
+                </button>
 
-                <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                  {CARGO_ASSISTANT_CHOICES.map((choice) => (
+                {showCargoExactFilters && (
+                  <div className="mt-3 space-y-4 rounded-[1.35rem] border border-[#2C2F33]/10 bg-[#FCFAF7] p-4">
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      {CARGO_PRESET_OPTIONS.map((preset) => (
+                        <button
+                          key={preset.preset}
+                          type="button"
+                          onClick={() =>
+                            setDraftFilters((prev) => ({
+                              ...prev,
+                              cargoPreset:
+                                prev.cargoPreset === preset.preset ? undefined : preset.preset,
+                            }))
+                          }
+                          className={`min-h-11 rounded-2xl border px-3 text-xs font-semibold ${
+                            draftFilters.cargoPreset === preset.preset
+                              ? 'border-[#D85C2F]/45 bg-[#D85C2F]/12 text-[#D85C2F]'
+                              : 'border-[#2C2F33]/14 bg-white text-[#2C2F33]/76 hover:text-[#121417]'
+                          } ${FILTER_HOVER_CLASS}`}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="rounded-2xl border border-[#2C2F33]/12 bg-white px-3 py-3">
+                      <div className="mb-2 flex items-center justify-between text-sm">
+                        <span className="text-[#2C2F33]/72">Minimum cargo volume</span>
+                        <span className="font-semibold text-[#121417]">
+                          {draftFilters.minCargoVolumeL
+                            ? `${draftFilters.minCargoVolumeL}L`
+                            : 'No minimum'}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={200}
+                        max={900}
+                        step={10}
+                        value={draftFilters.minCargoVolumeL || 420}
+                        onChange={(event) =>
+                          setDraftFilters((prev) => ({
+                            ...prev,
+                            minCargoVolumeL: Number(event.target.value),
+                          }))
+                        }
+                        className="h-2 w-full cursor-pointer appearance-none rounded-full bg-[#2C2F33]/12 accent-[#D85C2F]"
+                      />
+                      <div className="mt-2 flex items-center justify-between text-xs text-[#2C2F33]/62">
+                        <span>200L</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraftFilters((prev) => ({
+                              ...prev,
+                              minCargoVolumeL: undefined,
+                            }))
+                          }
+                          className={`font-semibold text-[#2C2F33]/72 hover:text-[#121417] ${FILTER_HOVER_SOFT_CLASS}`}
+                        >
+                          No minimum
+                        </button>
+                        <span>900L</span>
+                      </div>
+                    </div>
+
                     <button
-                      key={choice.id}
                       type="button"
                       onClick={() =>
-                        setCargoAssistantChoiceId((current) =>
-                          current === choice.id ? null : choice.id,
-                        )
+                        setDraftFilters((prev) => ({
+                          ...prev,
+                          requiresSeatsFoldFlat: !prev.requiresSeatsFoldFlat,
+                        }))
                       }
-                      className={`rounded-[1.5rem] border p-4 text-left ${
-                        cargoAssistantChoiceId === choice.id
-                          ? 'border-[#D85C2F]/45 bg-[#FFF7EF] shadow-[0_16px_34px_rgba(216,92,47,0.12)]'
-                          : 'border-[#2C2F33]/12 bg-[#FCFAF7]'
+                      className={`inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-semibold ${
+                        draftFilters.requiresSeatsFoldFlat
+                          ? 'border-[#D85C2F]/45 bg-[#D85C2F]/12 text-[#D85C2F]'
+                          : 'border-[#2C2F33]/14 bg-white text-[#121417] hover:border-[#121417] hover:bg-[#121417] hover:text-white'
                       } ${FILTER_HOVER_CLASS}`}
                     >
-                      <span className={`inline-flex h-10 w-10 items-center justify-center rounded-full text-xs font-bold ${choice.badgeClass}`}>
-                        {choice.badge}
-                      </span>
-                      <p className="mt-3 text-base font-semibold text-[#121417]">{choice.title}</p>
-                      <p className="mt-1 text-sm text-[#2C2F33]/62">{choice.helper}</p>
+                      Seats fold flat
                     </button>
-                  ))}
-                </div>
-
-                <div className="mt-4">
-                  <label htmlFor="cargo-assistant-input" className="text-sm font-semibold text-[#121417]">
-                    Or describe it yourself
-                  </label>
-                  <textarea
-                    id="cargo-assistant-input"
-                    value={cargoAssistantInput}
-                    onChange={(event) => setCargoAssistantInput(event.target.value)}
-                    placeholder="Examples: stroller and diaper bag, 4 moving boxes, golf clubs and a cooler, desk chair plus flat-pack shelves"
-                    rows={4}
-                    className="mt-2 w-full rounded-[1.35rem] border border-[#2C2F33]/14 bg-[#FCFAF7] px-4 py-3 text-sm text-[#121417] outline-none transition placeholder:text-[#2C2F33]/42 focus:border-[#D85C2F]/45 focus:ring-2 focus:ring-[#D85C2F]/12"
-                  />
-                  <p className="mt-2 text-xs text-[#2C2F33]/62">
-                    Irrelevant requests get rejected so the assistant only fills real cargo filters.
-                  </p>
-                </div>
-
-                <div className="mt-4 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={handleCargoAssistantApply}
-                    disabled={!cargoAssistantPrompt.trim() || cargoAssistantStatus === 'loading'}
-                    className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-[#D85C2F] bg-[#D85C2F] px-5 text-sm font-semibold text-white hover:border-[#121417] hover:bg-[#121417] disabled:cursor-not-allowed disabled:border-[#2C2F33]/18 disabled:bg-[#2C2F33]/14 disabled:text-[#2C2F33]/44 ${FILTER_HOVER_CLASS}`}
-                  >
-                    {cargoAssistantStatus === 'loading' && <RefreshCw className="size-4 animate-spin" />}
-                    Suggest cargo filters
-                  </button>
-
-                  {(cargoAssistantChoiceId || cargoAssistantInput || cargoAssistantStatus !== 'idle') && (
-                    <button
-                      type="button"
-                      onClick={clearCargoAssistant}
-                      className={`inline-flex min-h-11 items-center justify-center rounded-full border border-[#2C2F33]/16 bg-white px-5 text-sm font-semibold text-[#121417] hover:border-[#121417] hover:bg-[#121417] hover:text-white ${FILTER_HOVER_CLASS}`}
-                    >
-                      Clear prompt
-                    </button>
-                  )}
-                </div>
-
-                {cargoAssistantMessage && (
-                  <div
-                    role="status"
-                    className={`mt-4 rounded-[1.35rem] border px-4 py-3 text-sm ${
-                      cargoAssistantStatus === 'error'
-                        ? 'border-rose-200 bg-rose-50 text-rose-700'
-                        : 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                    }`}
-                  >
-                    {cargoAssistantSummary && (
-                      <p className="mb-1 text-xs font-semibold uppercase tracking-[0.12em]">
-                        {cargoAssistantSummary}
-                      </p>
-                    )}
-                    <p>{cargoAssistantMessage}</p>
                   </div>
                 )}
               </div>
-
-              <div className="grid gap-2 sm:grid-cols-3">
-                {CARGO_PRESET_OPTIONS.map((preset) => (
-                  <button
-                    key={preset.preset}
-                    type="button"
-                    onClick={() =>
-                      setDraftFilters((prev) => ({
-                        ...prev,
-                        cargoPreset: prev.cargoPreset === preset.preset ? undefined : preset.preset,
-                      }))
-                    }
-                    className={`min-h-11 rounded-2xl border px-3 text-xs font-semibold ${
-                      draftFilters.cargoPreset === preset.preset
-                        ? 'border-[#D85C2F]/45 bg-[#D85C2F]/12 text-[#D85C2F]'
-                        : 'border-[#2C2F33]/14 bg-white text-[#2C2F33]/76 hover:text-[#121417]'
-                    } ${FILTER_HOVER_CLASS}`}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="mt-4 rounded-2xl border border-[#2C2F33]/12 bg-white px-3 py-3">
-                <div className="mb-2 flex items-center justify-between text-sm">
-                  <span className="text-[#2C2F33]/72">Minimum cargo volume</span>
-                  <span className="font-semibold text-[#121417]">
-                    {draftFilters.minCargoVolumeL ? `${draftFilters.minCargoVolumeL}L` : 'No minimum'}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={200}
-                  max={900}
-                  step={10}
-                  value={draftFilters.minCargoVolumeL || 420}
-                  onChange={(event) =>
-                    setDraftFilters((prev) => ({
-                      ...prev,
-                      minCargoVolumeL: Number(event.target.value),
-                    }))
-                  }
-                  className="h-2 w-full cursor-pointer appearance-none rounded-full bg-[#2C2F33]/12 accent-[#D85C2F]"
-                />
-                <div className="mt-2 flex items-center justify-between text-xs text-[#2C2F33]/62">
-                  <span>200L</span>
-                  <button
-                    type="button"
-                    onClick={() => setDraftFilters((prev) => ({ ...prev, minCargoVolumeL: undefined }))}
-                    className={`font-semibold text-[#2C2F33]/72 hover:text-[#121417] ${FILTER_HOVER_SOFT_CLASS}`}
-                  >
-                    No minimum
-                  </button>
-                  <span>900L</span>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() =>
-                  setDraftFilters((prev) => ({
-                    ...prev,
-                    requiresSeatsFoldFlat: !prev.requiresSeatsFoldFlat,
-                  }))
-                }
-                className={`mt-4 inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-semibold ${
-                  draftFilters.requiresSeatsFoldFlat
-                    ? 'border-[#D85C2F]/45 bg-[#D85C2F]/12 text-[#D85C2F]'
-                    : 'border-[#2C2F33]/14 bg-white text-[#121417] hover:border-[#121417] hover:bg-[#121417] hover:text-white'
-                } ${FILTER_HOVER_CLASS}`}
-              >
-                Seats fold flat
-              </button>
             </section>
 
             <section ref={(node) => { sectionRefs.current.daily = node; }} className="rounded-3xl border border-[#2C2F33]/12 bg-[#FFF7EF] p-4">
