@@ -1,5 +1,5 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
-import { useEffect } from "react";
+import { StrictMode, useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTH_TOKEN_STORAGE_KEY } from "../services/authStorage";
 import { AuthProvider } from "./AuthContext";
@@ -65,6 +65,16 @@ function renderAuthProvider() {
   );
 }
 
+function renderStrictAuthProvider() {
+  return render(
+    <StrictMode>
+      <AuthProvider>
+        <AuthProbe />
+      </AuthProvider>
+    </StrictMode>,
+  );
+}
+
 describe("AuthProvider", () => {
   beforeEach(() => {
     latestAuth = null;
@@ -104,6 +114,30 @@ describe("AuthProvider", () => {
     expect(screen.getByTestId("authenticated")).toHaveTextContent("yes");
     expect(screen.getByTestId("user-email")).toHaveTextContent("bootstrap@example.com");
     expect(screen.getByTestId("user-role")).toHaveTextContent("rentee");
+  });
+
+  it("rehydrates correctly in Strict Mode when a stored token exists", async () => {
+    localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, "strict-token");
+    fetchCurrentUserMock.mockResolvedValue({
+      id: "user_strict",
+      email: "strict@example.com",
+      name: "Strict User",
+      role: "renter",
+      createdAt: "2026-03-22T10:00:00Z",
+    });
+
+    renderStrictAuthProvider();
+
+    expect(screen.getByTestId("ready")).toHaveTextContent("pending");
+
+    await waitFor(() => {
+      expect(fetchCurrentUserMock).toHaveBeenCalledWith({ token: "strict-token" });
+      expect(screen.getByTestId("ready")).toHaveTextContent("ready");
+    });
+
+    expect(screen.getByTestId("authenticated")).toHaveTextContent("yes");
+    expect(screen.getByTestId("user-email")).toHaveTextContent("strict@example.com");
+    expect(screen.getByTestId("user-role")).toHaveTextContent("renter");
   });
 
   it("clears stale tokens when bootstrap rehydration returns 401", async () => {

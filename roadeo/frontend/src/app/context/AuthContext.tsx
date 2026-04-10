@@ -20,6 +20,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isAuthReady, setIsAuthReady] = useState<boolean>(() => !readAuthToken());
 
   useEffect(() => {
+    // React Strict Mode re-runs effects during development, so we need to
+    // restore the mounted flag on each effect setup rather than only on init.
+    mountedRef.current = true;
+
     return () => {
       mountedRef.current = false;
     };
