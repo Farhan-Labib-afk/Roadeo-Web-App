@@ -100,6 +100,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setIsAuthReady(true);
       return { success: true };
     } catch (error) {
+      clearAuthToken();
+      clearCachedAuthUser();
+
       if (error instanceof AuthServiceError) {
         setUser(null);
         setIsAuthReady(true);
@@ -108,7 +111,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       setUser(null);
       setIsAuthReady(true);
-      return { success: false, error: 'Login failed' };
+      return {
+        success: false,
+        error: error instanceof Error && error.message.trim() ? error.message : 'Login failed',
+      };
     }
   };
 

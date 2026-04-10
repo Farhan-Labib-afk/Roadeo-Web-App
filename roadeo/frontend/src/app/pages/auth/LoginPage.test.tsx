@@ -187,4 +187,27 @@ describe("LoginPage", () => {
     expect(await screen.findByText("Invalid email or password")).toBeInTheDocument();
     expect(toastError).toHaveBeenCalledWith("Invalid email or password");
   });
+
+  it("fills the seeded demo credentials with one tap", async () => {
+    const user = userEvent.setup();
+    renderLoginPage("/login?mode=rent");
+
+    await user.click(screen.getByRole("button", { name: /Admin demo/i }));
+
+    expect(screen.getByLabelText("Email")).toHaveValue("admin@roadeo.ca");
+    expect(screen.getByLabelText("Password")).toHaveValue("password123");
+  });
+
+  it("switches to owner mode when the owner demo account is selected", async () => {
+    const user = userEvent.setup();
+    renderLoginPage("/login?mode=rent");
+
+    await user.click(screen.getByRole("button", { name: /Owner demo/i }));
+
+    expect(
+      screen.getByText("Access your account to manage listings and booking requests."),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Email")).toHaveValue("sarah@example.com");
+    expect(screen.getByLabelText("Password")).toHaveValue("password123");
+  });
 });
