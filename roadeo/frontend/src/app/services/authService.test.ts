@@ -251,13 +251,15 @@ describe("authService", () => {
       await expect(fetchCurrentUser()).rejects.toThrow("Invalid auth payload: missing user fields");
     });
 
-    it("throws when user role is not renter or rentee", async () => {
+    it("accepts admin users from the backend session payload", async () => {
       localStorage.setItem("roadeo_auth_token", "stored-token");
       fetchMock.mockResolvedValueOnce(
         jsonResponse(buildUserPayload({ role: "admin" })),
       );
 
-      await expect(fetchCurrentUser()).rejects.toThrow("Invalid auth payload");
+      await expect(fetchCurrentUser()).resolves.toMatchObject({
+        role: "admin",
+      });
     });
 
     it("defaults createdAt to epoch when the field is absent", async () => {

@@ -31,6 +31,7 @@ function renderInRouter(ui: React.ReactNode, auth: AuthContextType, initialPath 
       { path: "/login", element: <div>Login Page</div> },
       { path: "/renter/dashboard", element: <div>Renter Dashboard</div> },
       { path: "/rentee/dashboard", element: <div>Rentee Dashboard</div> },
+      { path: "/admin/dashboard", element: <div>Admin Dashboard</div> },
     ],
     { initialEntries: [initialPath] },
   );
@@ -55,6 +56,14 @@ const renterUser = {
   email: "farhan@example.com",
   name: "Farhan",
   role: "renter" as const,
+  createdAt: "2026-01-01T00:00:00.000Z",
+};
+
+const adminUser = {
+  id: "user_3",
+  email: "ops@example.com",
+  name: "Opal Admin",
+  role: "admin" as const,
   createdAt: "2026-01-01T00:00:00.000Z",
 };
 
@@ -165,6 +174,14 @@ describe("GuestRoute", () => {
     );
     expect(screen.getByText("Renter Dashboard")).toBeInTheDocument();
   });
+
+  it("redirects an authenticated admin to /admin/dashboard", () => {
+    renderInRouter(
+      <GuestRoute><div>Login Form</div></GuestRoute>,
+      buildAuth({ isAuthenticated: true, user: adminUser }),
+    );
+    expect(screen.getByText("Admin Dashboard")).toBeInTheDocument();
+  });
 });
 
 // ─── Guard wrappers ───────────────────────────────────────────────────────────
@@ -220,5 +237,23 @@ describe("AuthGuard", () => {
       buildAuth({ isAuthenticated: false, user: null }),
     );
     expect(screen.getByText("Login Page")).toBeInTheDocument();
+  });
+});
+
+describe("AdminGuard", () => {
+  it("renders children for an authenticated admin", () => {
+    renderInRouter(
+      <ProtectedRoute requiredRole="admin"><div>Admin Content</div></ProtectedRoute>,
+      buildAuth({ isAuthenticated: true, user: adminUser }),
+    );
+    expect(screen.getByText("Admin Content")).toBeInTheDocument();
+  });
+
+  it("redirects a renter away from admin-only content", () => {
+    renderInRouter(
+      <ProtectedRoute requiredRole="admin"><div>Admin Content</div></ProtectedRoute>,
+      buildAuth({ isAuthenticated: true, user: renterUser }),
+    );
+    expect(screen.getByText("Renter Dashboard")).toBeInTheDocument();
   });
 });

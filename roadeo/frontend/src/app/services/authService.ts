@@ -50,7 +50,7 @@ export type RegisterPayload = {
   email: string;
   password: string;
   name: string;
-  role: UserRole;
+  role: Exclude<UserRole, "admin">;
   phone?: string;
 };
 
@@ -115,7 +115,7 @@ function normalizeUser(value: unknown): User {
   const name = readOptionalString(record.name);
   const role = record.role;
 
-  if (!id || !email || !name || (role !== "renter" && role !== "rentee")) {
+  if (!id || !email || !name || (role !== "renter" && role !== "rentee" && role !== "admin")) {
     throw new Error("Invalid auth payload: missing user fields");
   }
 
@@ -124,6 +124,11 @@ function normalizeUser(value: unknown): User {
     email,
     name,
     role,
+    accountStatus:
+      record.accountStatus === "active" || record.accountStatus === "suspended"
+        ? record.accountStatus
+        : undefined,
+    accountStatusReason: readOptionalString(record.accountStatusReason),
     phone: readOptionalString(record.phone),
     createdAt: readOptionalString(record.createdAt) ?? new Date(0).toISOString(),
   };

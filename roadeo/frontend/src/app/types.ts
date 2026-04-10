@@ -1,6 +1,8 @@
 // Type definitions for Roadeo application
 
-export type UserRole = 'renter' | 'rentee';
+export type UserRole = 'renter' | 'rentee' | 'admin';
+export type AccountStatus = 'active' | 'suspended';
+export type AdminListingStatus = 'approved' | 'review' | 'hidden';
 export type DriverOption = 'with' | 'without' | 'both';
 export type CargoPreset = 'carry_on_2' | 'suitcase_large_3' | 'stroller';
 
@@ -9,6 +11,8 @@ export interface User {
   email: string;
   name: string;
   role: UserRole;
+  accountStatus?: AccountStatus;
+  accountStatusReason?: string;
   phone?: string;
   createdAt: string;
 }
@@ -36,6 +40,9 @@ export interface Car {
   seatsFoldFlat: boolean;
   description: string;
   available: boolean;
+  adminStatus?: AdminListingStatus;
+  adminStatusReason?: string;
+  featuredByAdmin?: boolean;
   features: string[];
   createdAt: string;
 }
