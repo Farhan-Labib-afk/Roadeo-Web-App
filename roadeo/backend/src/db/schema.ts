@@ -24,6 +24,9 @@ export const userProfiles = pgTable('user_profiles', {
   ratingAvg: numeric('rating_avg', { precision: 3, scale: 2 }).notNull().default('0.00'),
   ratingCount: integer('rating_count').notNull().default(0),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  studentEmail: text('student_email'), // [STUDENT FEATURE] UofC student verification fields
+  studentVerified: boolean('student_verified').notNull().default(false),
+  studentVerifiedAt: timestamp('student_verified_at', { withTimezone: true }),
 });
 
 // 3. User preferences
@@ -120,7 +123,19 @@ export const conversations = pgTable('conversations', {
     .where(sql`${table.carId} IS NULL`),
 }));
 
-// 8. Messages
+// 8. Verified Student Profile
+// [STUDENT FEATURE] One-time tokens for verifying @ucalgary.ca email addresses
+export const studentVerificationTokens = pgTable('student_verification_tokens', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  studentEmail: text('student_email').notNull(),
+  token: text('token').notNull().unique(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// 9. Messages
 export const messages = pgTable('messages', {
   id: text('id').primaryKey(),
   conversationId: text('conversation_id').notNull().references(() => conversations.id, { onDelete: 'cascade' }),

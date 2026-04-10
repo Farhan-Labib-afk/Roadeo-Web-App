@@ -94,6 +94,8 @@ describe("profileService", () => {
         emailVerified: true,
         phoneVerified: true,
         idVerified: false,
+        studentVerified: false,
+        studentEmail: null,
       },
     });
 
