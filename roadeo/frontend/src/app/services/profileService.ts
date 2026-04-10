@@ -370,6 +370,13 @@ export async function patchMePreferences(
   return normalizePreferences(response);
 }
 
+export async function patchMePassword(currentPassword: string, newPassword: string): Promise<void> {
+  await requestJson<unknown>("/api/me/password", {
+    method: "PATCH",
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+}
+
 export async function fetchOwnerStatus(userId: string): Promise<OwnerStatus> {
   void userId;
   const payload = await requestJson<unknown>("/api/me/owner-status", {

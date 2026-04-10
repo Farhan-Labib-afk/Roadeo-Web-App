@@ -45,6 +45,7 @@ import {
   fetchMePreferences,
   patchMePreferences,
   fetchOwnerStatus,
+  patchMePassword,
 } from '../services/profileService';
 import { fetchUserReviews } from '../services/reviewService';
 import type {
@@ -108,6 +109,12 @@ export function UnifiedProfile() {
   const [isEditing, setIsEditing] = useState(false);
   const [studentEmailInput, setStudentEmailInput] = useState(''); // [STUDENT FEATURE] State for student verification email input and loading
   const [studentVerifyLoading, setStudentVerifyLoading] = useState(false);
+
+  // Password change form state
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [pwCurrent, setPwCurrent] = useState('');
+  const [pwNew, setPwNew] = useState('');
+  const [pwConfirm, setPwConfirm] = useState('');
 
   // Form state for editing
   const [editName, setEditName] = useState('');
@@ -234,6 +241,28 @@ export function UnifiedProfile() {
       toast.error(getErrorMessage(error, 'Failed to save preferences'));
     },
   });
+
+  const passwordMutation = useMutation({
+    mutationFn: ({ currentPassword, newPassword }: { currentPassword: string; newPassword: string }) =>
+      patchMePassword(currentPassword, newPassword),
+    onSuccess: () => {
+      setIsChangingPassword(false);
+      setPwCurrent('');
+      setPwNew('');
+      setPwConfirm('');
+      toast.success('Password updated successfully');
+    },
+    onError: (error) => {
+      toast.error(getErrorMessage(error, 'Failed to update password'));
+    },
+  });
+
+  const handleChangePassword = () => {
+    if (!pwCurrent) { toast.error('Current password is required'); return; }
+    if (pwNew.length < 8) { toast.error('New password must be at least 8 characters'); return; }
+    if (pwNew !== pwConfirm) { toast.error('Passwords do not match'); return; }
+    passwordMutation.mutate({ currentPassword: pwCurrent, newPassword: pwNew });
+  };
 
   // Populate edit form when profile loads or when entering edit mode
   useEffect(() => {
@@ -866,23 +895,70 @@ export function UnifiedProfile() {
               <div className="profile-item rounded-[1.6rem] border border-[#2C2F33]/10 bg-white/70 p-6 shadow-[0_8px_24px_rgba(18,20,23,0.05)] backdrop-blur sm:p-8">
                 <h2 className="mb-6 text-lg font-semibold">Account Security</h2>
                 <div className="space-y-5">
-                  <div className="flex items-center justify-between rounded-xl border border-[#2C2F33]/8 bg-[#F4EFE8]/60 px-4 py-4">
-                    <div className="flex items-center gap-3">
-                      <div className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#2C2F33]/8">
-                        <Shield className="size-5 text-[#2C2F33]/72" />
+                  <div className="rounded-xl border border-[#2C2F33]/8 bg-[#F4EFE8]/60 px-4 py-4">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-3">
+                        <div className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#2C2F33]/8">
+                          <Shield className="size-5 text-[#2C2F33]/72" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-medium">Password</p>
+                          <p className="text-xs text-[#2C2F33]/60">Change your account password</p>
+                        </div>
                       </div>
-                      <div>
-                        <p className="text-sm font-medium">Password</p>
-                        <p className="text-xs text-[#2C2F33]/60">Last changed: Never</p>
-                      </div>
+                      {!isChangingPassword && (
+                        <button
+                          type="button"
+                          className="rounded-full border border-[#2C2F33]/16 px-4 py-2 text-sm font-medium transition hover:border-[#D85C2F]/40 hover:text-[#D85C2F]"
+                          onClick={() => setIsChangingPassword(true)}
+                        >
+                          Change
+                        </button>
+                      )}
                     </div>
-                    <button
-                      type="button"
-                      className="rounded-full border border-[#2C2F33]/16 px-4 py-2 text-sm font-medium transition hover:border-[#D85C2F]/40 hover:text-[#D85C2F]"
-                      onClick={() => toast.info('Password change will be available once backend is connected')}
-                    >
-                      Change
-                    </button>
+                    {isChangingPassword && (
+                      <div className="mt-4 space-y-3">
+                        <input
+                          type="password"
+                          placeholder="Current password"
+                          value={pwCurrent}
+                          onChange={(e) => setPwCurrent(e.target.value)}
+                          className="w-full rounded-xl border border-[#2C2F33]/16 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#D85C2F]/60 focus:ring-1 focus:ring-[#D85C2F]/30"
+                        />
+                        <input
+                          type="password"
+                          placeholder="New password (min 8 characters)"
+                          value={pwNew}
+                          onChange={(e) => setPwNew(e.target.value)}
+                          className="w-full rounded-xl border border-[#2C2F33]/16 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#D85C2F]/60 focus:ring-1 focus:ring-[#D85C2F]/30"
+                        />
+                        <input
+                          type="password"
+                          placeholder="Confirm new password"
+                          value={pwConfirm}
+                          onChange={(e) => setPwConfirm(e.target.value)}
+                          className="w-full rounded-xl border border-[#2C2F33]/16 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#D85C2F]/60 focus:ring-1 focus:ring-[#D85C2F]/30"
+                        />
+                        <div className="flex gap-2 pt-1">
+                          <button
+                            type="button"
+                            disabled={passwordMutation.isPending}
+                            onClick={handleChangePassword}
+                            className="flex-1 rounded-full bg-[#2C2F33] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#D85C2F] disabled:opacity-50"
+                          >
+                            {passwordMutation.isPending ? 'Saving…' : 'Save password'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={passwordMutation.isPending}
+                            onClick={() => { setIsChangingPassword(false); setPwCurrent(''); setPwNew(''); setPwConfirm(''); }}
+                            className="rounded-full border border-[#2C2F33]/16 px-4 py-2 text-sm font-medium transition hover:border-[#D85C2F]/40 hover:text-[#D85C2F] disabled:opacity-50"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                   <div className="flex items-center justify-between rounded-xl border border-[#2C2F33]/8 bg-[#F4EFE8]/60 px-4 py-4">
                     <div className="flex items-center gap-3">
