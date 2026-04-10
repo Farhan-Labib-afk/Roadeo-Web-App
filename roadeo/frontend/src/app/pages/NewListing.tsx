@@ -43,6 +43,7 @@ import {
   updateOwnerListing,
 } from '../services/listingService';
 import { clearStoredDraft, readStoredDraft, writeStoredDraft } from '../services/draftStorage';
+import { compareDateOnly, todayDateOnly } from '../utils/dateOnly';
 
 const FEATURE_OPTIONS = [
   'Bluetooth',
@@ -96,17 +97,6 @@ const DEFAULT_LISTING_FORM_DATA = {
 
 type ListingFormData = typeof DEFAULT_LISTING_FORM_DATA;
 type ListingDraftData = Omit<ListingFormData, 'images'>;
-
-function parseDate(value: string): Date | undefined {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? undefined : date;
-}
-
-function floorDay(value: Date): Date {
-  const next = new Date(value);
-  next.setHours(0, 0, 0, 0);
-  return next;
-}
 
 function initialsFromName(name?: string): string {
   if (!name) return 'OS';
@@ -412,11 +402,10 @@ export function NewListing() {
   );
 
   const upcomingCount = useMemo(() => {
-    const today = floorDay(new Date());
+    const today = todayDateOnly();
     return ownerBookings.filter((booking) => {
       if (booking.status !== 'approved') return false;
-      const end = parseDate(booking.endDate);
-      return end ? floorDay(end) >= today : false;
+      return compareDateOnly(booking.endDate, today) > 0;
     }).length;
   }, [ownerBookings]);
 

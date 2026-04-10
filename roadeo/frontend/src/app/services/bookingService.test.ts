@@ -108,6 +108,8 @@ describe("bookingService", () => {
     expect(bookings[0]).toMatchObject({
       id: "booking_future_owner",
       status: "approved",
+      startDate: "2026-04-10",
+      endDate: "2099-04-13",
       totalPrice: 267,
       carId: "car_123",
     });
@@ -268,8 +270,8 @@ describe("bookingService", () => {
     const detail = await fetchBooking("booking_detail_route_shape");
     const created = await createBookingRequest({
       carId: "car_123",
-      startDate: "2026-04-10T09:00:00.000Z",
-      endDate: "2026-04-13T18:00:00.000Z",
+      startDate: "2026-04-10",
+      endDate: "2026-04-13",
       message: "Please confirm pickup.",
     });
     const updated = await updateBookingStatusRequest("booking_status_route_shape", {
@@ -302,8 +304,8 @@ describe("bookingService", () => {
 
     const booking = await createBookingRequest({
       carId: "  car_123  ",
-      startDate: " 2026-04-10T09:00:00.000Z ",
-      endDate: " 2026-04-13T18:00:00.000Z ",
+      startDate: " 2026-04-10 ",
+      endDate: " 2026-04-13 ",
       message: "  Please confirm pickup.  ",
     });
 
@@ -317,11 +319,23 @@ describe("bookingService", () => {
     expect(requestInit?.body).toBe(
       JSON.stringify({
         carId: "car_123",
-        startDate: "2026-04-10T09:00:00.000Z",
-        endDate: "2026-04-13T18:00:00.000Z",
+        startDate: "2026-04-10",
+        endDate: "2026-04-13",
         message: "Please confirm pickup.",
       }),
     );
+  });
+
+  it("rejects timestamp strings before sending create booking requests", async () => {
+    await expect(
+      createBookingRequest({
+        carId: "car_123",
+        startDate: "2026-04-10T09:00:00.000Z",
+        endDate: "2026-04-13",
+      }),
+    ).rejects.toThrow("Booking dates must use YYYY-MM-DD format");
+
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("sends status mutations only through the status route and supports approve reject and cancel wrappers", async () => {
@@ -384,8 +398,8 @@ describe("bookingService", () => {
     await expect(
       createBookingRequest({
         carId: "car_123",
-        startDate: "2026-04-10T09:00:00.000Z",
-        endDate: "2026-04-13T18:00:00.000Z",
+        startDate: "2026-04-10",
+        endDate: "2026-04-13",
       }),
     ).rejects.toMatchObject({
       name: "BookingServiceError",

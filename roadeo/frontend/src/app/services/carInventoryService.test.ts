@@ -96,8 +96,8 @@ describe("carInventoryService inventory detail", () => {
     });
     expect(detail.bookedDateRanges).toHaveLength(2);
     expect(detail.bookedDateRanges[0]).toEqual({
-      startDate: "2026-04-10T09:00:00.000Z",
-      endDate: "2026-04-13T18:00:00.000Z",
+      startDate: "2026-04-10",
+      endDate: "2026-04-13",
     });
     expect(detail.cargoPresets.length).toBeGreaterThan(0);
     expect(detail.traits.badges.length).toBeGreaterThan(0);
@@ -164,8 +164,8 @@ describe("carInventoryService inventory detail", () => {
 
     expect(detail.bookedDateRanges).toEqual([
       {
-        startDate: "2026-04-10T09:00:00.000Z",
-        endDate: "2026-04-13T18:00:00.000Z",
+        startDate: "2026-04-10",
+        endDate: "2026-04-13",
       },
     ]);
   });

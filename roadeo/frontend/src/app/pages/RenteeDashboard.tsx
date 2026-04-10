@@ -42,6 +42,13 @@ import {
 import { buildInboxPath } from '../services/messagingNavigation';
 import { fetchCarInventory, type InventoryItem } from '../services/carInventoryService';
 import { readAuthToken } from '../services/authStorage';
+import {
+  compareDateOnly,
+  dateOnlyFromCalendarDate,
+  dateOnlyToCalendarDate,
+  formatDateOnly,
+  formatDateOnlyRange,
+} from '../utils/dateOnly';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -118,7 +125,7 @@ function addDays(base: Date, days: number): Date {
 }
 
 function toInputDate(value: Date): string {
-  return value.toISOString().slice(0, 10);
+  return dateOnlyFromCalendarDate(value);
 }
 
 function startOfLocalDay(value: Date): Date {
@@ -129,18 +136,12 @@ function startOfLocalDay(value: Date): Date {
 
 function toDateFromInput(value: string): Date | undefined {
   if (!value) return undefined;
-  const parsed = new Date(`${value}T00:00:00`);
-  return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+  return dateOnlyToCalendarDate(value);
 }
 
 function formatDateForDisplay(value: string): string {
-  const parsed = toDateFromInput(value);
-  if (!parsed) return 'Select date';
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  }).format(parsed);
+  if (!value) return 'Select date';
+  return formatDateOnly(value, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 function greetingForTime(now: Date): string {
@@ -151,13 +152,11 @@ function greetingForTime(now: Date): string {
 }
 
 function formatTripWindow(startDate: string, endDate: string): string {
-  const start = new Date(startDate);
-  const end = new Date(endDate);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+  try {
+    return formatDateOnlyRange(startDate, endDate);
+  } catch {
     return 'Approved ride is ready';
   }
-  const fmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
-  return `${fmt.format(start)} - ${fmt.format(end)}`;
 }
 
 function buildTripStatusSnapshot(bookings: Array<{ status: string; startDate: string; endDate: string }>): {
@@ -168,7 +167,7 @@ function buildTripStatusSnapshot(bookings: Array<{ status: string; startDate: st
   const pendingCount = bookings.filter((booking) => booking.status === 'pending').length;
   const approvedBookings = bookings
     .filter((booking) => booking.status === 'approved')
-    .sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime());
+    .sort((a, b) => compareDateOnly(a.startDate, b.startDate));
 
   return {
     pendingCount,

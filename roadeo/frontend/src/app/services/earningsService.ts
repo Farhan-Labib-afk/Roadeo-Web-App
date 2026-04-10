@@ -8,6 +8,7 @@
 
 import { fetchOwnerBookings } from './bookingService';
 import type { Booking } from '../types';
+import { compareDateOnly, daysBetweenDateOnly, normalizeDateOnly, todayDateOnly } from '../utils/dateOnly';
 
 export type MonthlyEarning = {
   month: string;       // e.g. "Jan 2026"
@@ -37,13 +38,10 @@ export type EarningsSummary = {
 };
 
 /**
- * Calculate number of days between two date strings (inclusive).
+ * Calculate rental days between start date and exclusive checkout date.
  */
 function daysBetween(startDate: string, endDate: string): number {
-  const start = new Date(startDate);
-  const end = new Date(endDate);
-  const diff = end.getTime() - start.getTime();
-  return Math.max(1, Math.ceil(diff / (1000 * 60 * 60 * 24)));
+  return Math.max(1, daysBetweenDateOnly(startDate, endDate));
 }
 
 /**
@@ -79,9 +77,8 @@ function buildMonthlyBreakdown(bookings: Booking[]): MonthlyEarning[] {
   for (const booking of bookings) {
     if (booking.status !== 'approved' && booking.status !== 'completed') continue;
 
-    const date = new Date(booking.startDate);
-    const year = date.getFullYear();
-    const monthIndex = date.getMonth();
+    const [year, month] = normalizeDateOnly(booking.startDate).split('-').map(Number);
+    const monthIndex = month - 1;
     const key = `${year}-${monthIndex}`;
     const days = daysBetween(booking.startDate, booking.endDate);
 
@@ -115,7 +112,7 @@ function buildOccupancyData(bookings: Booking[]): OccupancyData[] {
   const carMap = new Map<string, {
     carId: string;
     carName: string;
-    earliestDate: Date;
+    earliestDate: string;
     daysRented: number;
   }>();
 
@@ -125,21 +122,21 @@ function buildOccupancyData(bookings: Booking[]): OccupancyData[] {
 
     const carId = booking.carId;
     const carName = `${booking.car.make} ${booking.car.model} ${booking.car.year}`;
-    const startDate = new Date(booking.startDate);
+    const startDate = normalizeDateOnly(booking.startDate);
     const days = daysBetween(booking.startDate, booking.endDate);
 
     const existing = carMap.get(carId);
     if (existing) {
       existing.daysRented += days;
-      if (startDate < existing.earliestDate) existing.earliestDate = startDate;
+      if (compareDateOnly(startDate, existing.earliestDate) < 0) existing.earliestDate = startDate;
     } else {
       carMap.set(carId, { carId, carName, earliestDate: startDate, daysRented: days });
     }
   }
 
-  const now = new Date();
+  const today = todayDateOnly();
   return Array.from(carMap.values()).map(({ carId, carName, earliestDate, daysRented }) => {
-    const totalDaysAvailable = Math.max(1, daysBetween(earliestDate.toISOString(), now.toISOString()));
+    const totalDaysAvailable = Math.max(1, daysBetween(earliestDate, today));
     const occupancyRate = Math.min(100, Math.round((daysRented / totalDaysAvailable) * 100));
     return { carId, carName, totalDaysAvailable, totalDaysRented: daysRented, occupancyRate };
   });

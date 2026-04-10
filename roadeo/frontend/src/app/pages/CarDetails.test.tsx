@@ -373,6 +373,45 @@ describe("CarDetails", () => {
     expect(screen.getAllByRole("button", { name: /Request Booking/i }).length).toBeGreaterThan(0);
   });
 
+  it("sends date-only booking dates and separates saved total from estimates", async () => {
+    const user = userEvent.setup();
+    seedRenteeSession();
+    seedBackendAuthToken();
+    createBookingRequestMock.mockResolvedValue({
+      id: "booking_created",
+      status: "pending",
+      carId: "car_detail_test",
+      startDate: "2026-04-10",
+      endDate: "2026-04-12",
+      totalPrice: 150,
+    });
+
+    renderCarDetailsPage([
+      "/rentee/car/car_detail_test?from=2026-04-10&to=2026-04-12&driver=with&dailyKm=260",
+    ]);
+
+    await screen.findByText("2024 Honda Civic");
+    expect(screen.getByText("Saved booking total")).toBeInTheDocument();
+    expect(screen.getByText("Optional driver estimate")).toBeInTheDocument();
+    expect(screen.getByText("Planning estimate")).toBeInTheDocument();
+
+    await user.click(screen.getAllByRole("button", { name: /Request Booking/i })[0]);
+
+    await waitFor(() => {
+      expect(createBookingRequestMock).toHaveBeenCalledWith(
+        {
+          carId: "car_detail_test",
+          startDate: "2026-04-10",
+          endDate: "2026-04-12",
+          message: undefined,
+        },
+        {
+          token: "detail-token",
+        },
+      );
+    });
+  });
+
   it("creates or reuses a backend conversation and sends the intro message when the thread is empty", async () => {
     const user = userEvent.setup();
     seedRenteeSession();

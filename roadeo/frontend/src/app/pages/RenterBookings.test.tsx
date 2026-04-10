@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { RouterProvider, createMemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -137,8 +138,8 @@ function seedOwnerBookingsSession() {
     renteeName: "Alex Chen",
     renteeEmail: "alex@example.com",
     ownerId: owner.id,
-    startDate: "2026-04-10T09:00:00Z",
-    endDate: "2026-04-13T18:00:00Z",
+    startDate: "2026-04-10",
+    endDate: "2026-04-13",
     totalPrice: 272,
     status: "pending",
     message: "Can I confirm pickup for 9:30 AM?",
@@ -156,6 +157,14 @@ function seedBackendAuthToken() {
 }
 
 function renderRenterBookingsPage() {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+      },
+    },
+  });
+
   const router = createMemoryRouter(
     [
       { path: "/renter/bookings", element: <RenterBookings /> },
@@ -167,9 +176,11 @@ function renderRenterBookingsPage() {
   );
 
   return render(
-    <AuthProvider>
-      <RouterProvider router={router} />
-    </AuthProvider>,
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <RouterProvider router={router} />
+      </AuthProvider>
+    </QueryClientProvider>,
   );
 }
 
@@ -211,13 +222,14 @@ describe("RenterBookings", () => {
   it("approves a pending owner booking and persists the new status", async () => {
     const user = userEvent.setup();
     const { booking } = seedOwnerBookingsSession();
-    seedBackendAuthToken();
-    fetchOwnerBookingsMock.mockResolvedValue([booking]);
-    approveBookingRequestMock.mockResolvedValue({
+    const approvedBooking: Booking = {
       ...booking,
       status: "approved",
       updatedAt: "2026-03-25T10:00:00Z",
-    });
+    };
+    seedBackendAuthToken();
+    fetchOwnerBookingsMock.mockResolvedValueOnce([booking]).mockResolvedValue([approvedBooking]);
+    approveBookingRequestMock.mockResolvedValue(approvedBooking);
     renderRenterBookingsPage();
 
     await screen.findByRole("button", { name: "Pending (1)" }, { timeout: 3000 });

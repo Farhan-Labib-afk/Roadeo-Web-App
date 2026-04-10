@@ -10,6 +10,24 @@ const MIN_CAR_IMAGES = 3;
 const MAX_CAR_IMAGES = 6;
 const ARCHIVE_RETENTION_DAYS = 90;
 const ARCHIVE_RETENTION_MS = ARCHIVE_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+const BOOKING_TIME_ZONE = 'America/Edmonton';
+
+function todayDateOnly(): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: BOOKING_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const year = parts.find((part) => part.type === 'year')?.value;
+  const month = parts.find((part) => part.type === 'month')?.value;
+  const day = parts.find((part) => part.type === 'day')?.value;
+  return `${year}-${month}-${day}`;
+}
+
+function normalizeDateOnly(value: string | Date): string {
+  return value instanceof Date ? value.toISOString().slice(0, 10) : value;
+}
 
 function normalizeImageUrls(imageUrls: string[] | undefined): string[] {
   if (!Array.isArray(imageUrls)) {
@@ -418,7 +436,10 @@ export async function getInventoryCarById(carId: string) {
     },
     traits,
     cargoPresets,
-    bookedDateRanges,
+    bookedDateRanges: bookedDateRanges.map((range) => ({
+      startDate: normalizeDateOnly(range.startDate),
+      endDate: normalizeDateOnly(range.endDate),
+    })),
   };
 }
 
@@ -697,7 +718,7 @@ export async function deleteCar(carId: string, ownerId: string) {
     throw new AppError(403, 'NOT_OWNER', 'You can only delete your own listings');
   }
 
-  const now = new Date();
+  const today = todayDateOnly();
 
   const blockingBookings = await db.select({
     id: bookings.id,
@@ -709,7 +730,7 @@ export async function deleteCar(carId: string, ownerId: string) {
       eq(bookings.carId, carId),
       sql`(
         ${bookings.status} = 'pending'
-        OR (${bookings.status} = 'approved' AND ${bookings.endDate} >= ${now})
+        OR (${bookings.status} = 'approved' AND ${bookings.endDate} > ${today})
       )`,
     ))
     .limit(1);

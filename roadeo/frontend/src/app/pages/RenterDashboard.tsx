@@ -1,6 +1,7 @@
 import { Link, useNavigate } from 'react-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { LucideIcon } from 'lucide-react';
 import {
   AlertTriangle,
@@ -50,6 +51,15 @@ import type { Booking, Car as CarType, Conversation } from '../types';
 import { toast } from 'sonner';
 import { fetchOwnerListings, updateOwnerListing } from '../services/listingService';
 import { readAuthToken } from '../services/authStorage';
+import { ownerBookingsQueryKey, upsertOwnerBookingInCache } from '../services/ownerBookingQueries';
+import {
+  addDaysToDateOnly,
+  compareDateOnly,
+  daysBetweenDateOnly,
+  formatDateOnly,
+  formatDateOnlyRange,
+  todayDateOnly,
+} from '../utils/dateOnly';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -127,7 +137,6 @@ const FALLBACK_IMAGES = [
   'https://images.unsplash.com/photo-1551830820-330a71b99659?auto=format&fit=crop&w=1200&q=80',
 ];
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 function hash(value: string): number {
   let out = 0;
   for (let i = 0; i < value.length; i += 1) out = (out * 31 + value.charCodeAt(i)) % 100000;
@@ -139,27 +148,20 @@ function parse(value: string): Date | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
-function floorDay(value: Date): Date {
-  const next = new Date(value);
-  next.setHours(0, 0, 0, 0);
-  return next;
-}
-
 function shortDate(value: string): string {
-  const date = parse(value);
-  if (!date) return 'Date pending';
-  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(date);
+  try {
+    return formatDateOnly(value);
+  } catch {
+    return 'Date pending';
+  }
 }
 
 function dateRange(start: string, end: string): string {
-  return `${shortDate(start)} - ${shortDate(end)}`;
+  return formatDateOnlyRange(start, end);
 }
 
 function daysBetween(start: string, end: string): number {
-  const a = parse(start);
-  const b = parse(end);
-  if (!a || !b) return 1;
-  return Math.max(1, Math.ceil((b.getTime() - a.getTime()) / DAY_MS));
+  return Math.max(1, daysBetweenDateOnly(start, end));
 }
 
 function messageTime(value: string): string {
@@ -182,6 +184,7 @@ function zoneRank(zone: TravelZone): number {
 export function RenterDashboard() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { user, logout, isAuthReady } = useAuth();
   const userId = user?.id;
   const userName = user?.name ?? '';
@@ -200,10 +203,17 @@ export function RenterDashboard() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [cars, setCars] = useState<CarType[]>([]);
-  const [bookings, setBookings] = useState<Booking[]>([]);
   const [ownerConversations, setOwnerConversations] = useState<Conversation[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [mutatingBookingId, setMutatingBookingId] = useState<string | null>(null);
+
+  const ownerBookingsQuery = useQuery({
+    queryKey: ownerBookingsQueryKey(userId),
+    queryFn: () => fetchOwnerBookings(),
+    enabled: !!userId && !!readAuthToken(),
+  });
+  const bookings = ownerBookingsQuery.data ?? [];
+  const pageLoading = isLoading || ownerBookingsQuery.isLoading;
 
   useEffect(() => {
     if (!isAuthReady) return;
@@ -245,21 +255,16 @@ export function RenterDashboard() {
     const timer = window.setTimeout(() => {
       void (async () => {
         try {
-          const [ownerCars, ownerBookings] = await Promise.all([
-            fetchOwnerListings(),
-            fetchOwnerBookings(),
-          ]);
+          const ownerCars = await fetchOwnerListings();
 
           if (cancelled) return;
 
           setCars(ownerCars);
-          setBookings(ownerBookings);
           setIsLoading(false);
         } catch {
           if (cancelled) return;
 
           setCars([]);
-          setBookings([]);
           setIsLoading(false);
         }
       })();
@@ -315,20 +320,13 @@ export function RenterDashboard() {
     [ownerBookings]
   );
 
-  const today = useMemo(() => floorDay(new Date()), []);
+  const today = useMemo(() => todayDateOnly(), []);
 
   const upcomingBookings = useMemo(
     () =>
       approvedBookings
-        .filter((booking) => {
-          const end = parse(booking.endDate);
-          return end ? floorDay(end) >= today : false;
-        })
-        .sort(
-          (a, b) =>
-            (parse(a.startDate)?.getTime() ?? Number.POSITIVE_INFINITY) -
-            (parse(b.startDate)?.getTime() ?? Number.POSITIVE_INFINITY)
-        ),
+        .filter((booking) => compareDateOnly(booking.endDate, today) > 0)
+        .sort((a, b) => compareDateOnly(a.startDate, b.startDate)),
     [approvedBookings, today]
   );
 
@@ -351,21 +349,10 @@ export function RenterDashboard() {
             : (() => {
                 const upcoming = approvedBookings
                   .filter((booking) => booking.carId === car.id)
-                  .filter((booking) => {
-                    const end = parse(booking.endDate);
-                    return end ? floorDay(end) >= today : false;
-                  })
-                  .sort(
-                    (a, b) =>
-                      (parse(a.startDate)?.getTime() ?? Number.POSITIVE_INFINITY) -
-                      (parse(b.startDate)?.getTime() ?? Number.POSITIVE_INFINITY)
-                  );
+                  .filter((booking) => compareDateOnly(booking.endDate, today) > 0)
+                  .sort((a, b) => compareDateOnly(a.startDate, b.startDate));
                 if (!upcoming.length) return 'Available this week';
-                const end = parse(upcoming[0].endDate);
-                if (!end) return 'Availability updates soon';
-                const openDate = new Date(end);
-                openDate.setDate(end.getDate() + 1);
-                return `Next open ${shortDate(openDate.toISOString())}`;
+                return `Next open ${shortDate(addDaysToDateOnly(upcoming[0].endDate, 1))}`;
               })();
 
       return { car, status, imageUrl, includedKmPerDay, allowedZone, supportsDriver, nextAvailability };
@@ -512,11 +499,12 @@ export function RenterDashboard() {
       window.clearTimeout(refreshId);
       ctx.revert();
     };
-  }, [hasListings, isLoading, latestRenteeConversations.length, listingViews.length, requestViews.length, upcomingBookings.length]);
+  }, [hasListings, pageLoading, latestRenteeConversations.length, listingViews.length, requestViews.length, upcomingBookings.length]);
 
   const applyUpdatedBooking = useCallback((updated: Booking) => {
-    setBookings((previous) => previous.map((item) => (item.id === updated.id ? updated : item)));
-  }, []);
+    upsertOwnerBookingInCache(queryClient, userId, updated);
+    void queryClient.invalidateQueries({ queryKey: ownerBookingsQueryKey(userId) });
+  }, [queryClient, userId]);
 
   const handleBookingMutationError = useCallback(
     (error: unknown, fallbackMessage: string) => {
@@ -880,7 +868,7 @@ export function RenterDashboard() {
                   <Link to="/renter/bookings" className="text-sm font-medium text-[#D85C2F] transition-colors hover:text-[#121417]">View all requests</Link>
                 </div>
 
-                {isLoading ? (
+                {pageLoading ? (
                   <div className="space-y-4">
                     {Array.from({ length: 2 }).map((_, index) => (
                       <RequestSkeleton key={index} />
@@ -947,7 +935,7 @@ export function RenterDashboard() {
                   </Link>
                 </div>
 
-                {isLoading ? (
+                {pageLoading ? (
                   <div className="grid gap-4 sm:grid-cols-2">
                     <MessageSkeleton />
                     <MessageSkeleton />
@@ -1013,7 +1001,7 @@ export function RenterDashboard() {
                   <MagneticLink to="/renter/listings/new" tone="accent"><Plus className="size-4" />List your car</MagneticLink>
                 </div>
 
-                {isLoading ? (
+                {pageLoading ? (
                   <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
                     {Array.from({ length: 3 }).map((_, index) => (
                       <ListingSkeleton key={index} />
