@@ -607,7 +607,7 @@ export function RenteeDashboard() {
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium text-[#121417] focus:bg-[#D85C2F]/14 focus:text-[#121417]"
-                    onSelect={() => navigate('/')}
+                    onSelect={() => navigate('/about')}
                   >
                     About
                   </DropdownMenuItem>

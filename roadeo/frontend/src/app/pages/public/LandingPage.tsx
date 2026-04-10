@@ -393,12 +393,6 @@ export function LandingPage() {
               >
                 Why Roadeo
               </a>
-              <Link
-                to="/about"
-                className="transition-colors hover:text-[#D85C2F]"
-              >
-                About
-              </Link>
             </div>
 
             <div className="flex items-center gap-4">
