@@ -21,21 +21,27 @@ vi.mock("./Root", () => ({
 }));
 
 vi.mock("./components/ProtectedRoute", () => ({
-  GuestRoute: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="guest-route">{children}</div>
-  ),
-  RenterGuard: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="renter-guard">{children}</div>
-  ),
-  RenteeGuard: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="rentee-guard">{children}</div>
-  ),
-  AuthGuard: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="auth-guard">{children}</div>
-  ),
-}));
+    GuestRoute: ({ children }: { children: React.ReactNode }) => (
+      <div data-testid="guest-route">{children}</div>
+    ),
+    RenterGuard: ({ children }: { children: React.ReactNode }) => (
+      <div data-testid="renter-guard">{children}</div>
+    ),
+    RenteeGuard: ({ children }: { children: React.ReactNode }) => (
+      <div data-testid="rentee-guard">{children}</div>
+    ),
+    AuthGuard: ({ children }: { children: React.ReactNode }) => (
+      <div data-testid="auth-guard">{children}</div>
+    ),
+    AdminGuard: ({ children }: { children: React.ReactNode }) => (
+      <div data-testid="admin-guard">{children}</div>
+    ),
+  }));
 
 // Mock page components with recognizable names
+vi.mock("./pages/AdminDashboard", () => ({
+    AdminDashboard: () => <div>AdminDashboard</div>,
+  }));
 vi.mock("./pages/Landing", () => ({
   Landing: () => <div>Landing</div>,
 }));
@@ -252,7 +258,7 @@ describe("routes", () => {
     const { routes } = await loadRoutesModule();
     const children = getChildren(routes);
 
-    expect(children).toHaveLength(29);
+    expect(children).toHaveLength(30);
   });
 
   it("wraps login with a guest route element", async () => {
