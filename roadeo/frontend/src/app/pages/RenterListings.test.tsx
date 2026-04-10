@@ -344,7 +344,7 @@ describe("RenterListings", () => {
 
     renderRenterListingsPage();
 
-    await waitFor(() => expect(screen.getByText("2")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getAllByText("2").length).toBeGreaterThan(0));
   });
 
   it("calls updateOwnerListing and shows success toast on toggle availability", async () => {

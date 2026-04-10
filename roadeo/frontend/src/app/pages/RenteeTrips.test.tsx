@@ -354,8 +354,10 @@ describe("RenteeTrips", () => {
       expect(fetchConversationsMock).toHaveBeenCalled();
     });
 
+    expect(await screen.findByRole("link", { name: "Messages, 2 unread" })).toBeInTheDocument();
+
     await user.click(screen.getByRole("button", { name: "Notifications" }));
-    expect(await screen.findByText("2 unread messages")).toBeInTheDocument();
+    expect(screen.queryByText("2 unread messages")).not.toBeInTheDocument();
 
     await user.click(screen.getAllByRole("button", { name: /Message Owner/i })[0]);
 

@@ -521,27 +521,6 @@ export function InboxPage() {
     return displayedConversations.filter((conversation) => approvedCarIds.has(conversation.carId)).length;
   }, [bookings, displayedConversations]);
 
-  const handleNotificationClick = () => {
-    setSelectedConvId(null);
-
-    if (unreadTotal > 0) {
-      setFilter('unread');
-      return;
-    }
-
-    if (pendingConversationCount > 0) {
-      setFilter('pending');
-      return;
-    }
-
-    if (approvedConversationCount > 0) {
-      setFilter('approved');
-      return;
-    }
-
-    setFilter('all');
-  };
-
   /* ── group messages by day for separator rendering ───── */
   const messageGroups = useMemo(() => {
     const groups: { label: string; messages: Message[] }[] = [];
@@ -663,7 +642,6 @@ export function InboxPage() {
           onLogout={handleLogout}
           onNavigate={navigate}
           onFilterSelect={setFilter}
-          onNotificationClick={handleNotificationClick}
         />
 
         {/* ── Page body ──────────────────────────────────── */}
@@ -1026,10 +1004,9 @@ interface InboxNavProps {
   onLogout: () => void;
   onNavigate: (path: string) => void;
   onFilterSelect: (filter: ConversationFilter) => void;
-  onNotificationClick: () => void;
 }
 
-function InboxNav({ isScrolled, isRenter, initials, userName, unreadTotal, pendingCount, approvedCount, dashboardPath, messagesPath, onLogout, onNavigate, onFilterSelect, onNotificationClick }: InboxNavProps) {
+function InboxNav({ isScrolled, isRenter, initials, userName, unreadTotal, pendingCount, approvedCount, dashboardPath, messagesPath, onLogout, onNavigate, onFilterSelect }: InboxNavProps) {
   // Build nav links based on whether this is the renter or rentee view
   const navLinks = isRenter
     ? [
@@ -1071,9 +1048,14 @@ function InboxNav({ isScrolled, isRenter, initials, userName, unreadTotal, pendi
               <Link
                 key={link.to}
                 to={link.to}
-                className={`text-sm font-medium transition-colors ${link.active ? 'text-[#D85C2F]' : 'hover:text-[#D85C2F]'}`}
+                className={`relative inline-flex text-sm font-medium transition-colors ${link.active ? 'text-[#D85C2F]' : 'hover:text-[#D85C2F]'}`}
               >
                 {link.label}
+                {link.to === messagesPath && unreadTotal > 0 && (
+                  <span className="absolute -right-4 -top-2 inline-flex min-h-4 min-w-4 items-center justify-center rounded-full bg-[#D85C2F] px-1 text-[9px] font-semibold text-white">
+                    {unreadTotal > 9 ? '9+' : unreadTotal}
+                  </span>
+                )}
               </Link>
             ))}
           </div>
@@ -1089,9 +1071,9 @@ function InboxNav({ isScrolled, isRenter, initials, userName, unreadTotal, pendi
                   aria-label="Notifications"
                 >
                   <Bell className="size-4" />
-                  {unreadTotal > 0 && (
+                  {pendingCount + approvedCount > 0 && (
                     <span className="absolute -right-1 -top-1 inline-flex min-h-5 min-w-5 items-center justify-center rounded-full bg-[#D85C2F] px-1 text-[10px] font-semibold text-white">
-                      {unreadTotal > 9 ? '9+' : unreadTotal}
+                      {pendingCount + approvedCount > 9 ? '9+' : pendingCount + approvedCount}
                     </span>
                   )}
                 </button>
@@ -1104,14 +1086,6 @@ function InboxNav({ isScrolled, isRenter, initials, userName, unreadTotal, pendi
                   Notifications
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator className="my-2 bg-[#2C2F33]/12" />
-                {unreadTotal > 0 && (
-                  <DropdownMenuItem
-                    className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium focus:bg-[#D85C2F]/14 focus:text-[#121417]"
-                    onSelect={() => onNotificationClick()}
-                  >
-                    {unreadTotal} unread message{unreadTotal > 1 ? 's' : ''}
-                  </DropdownMenuItem>
-                )}
                 {pendingCount > 0 && (
                   <DropdownMenuItem
                     className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium focus:bg-[#D85C2F]/14 focus:text-[#121417]"
@@ -1128,7 +1102,7 @@ function InboxNav({ isScrolled, isRenter, initials, userName, unreadTotal, pendi
                     {approvedCount} approved conversation{approvedCount > 1 ? 's' : ''}
                   </DropdownMenuItem>
                 )}
-                {unreadTotal === 0 && pendingCount === 0 && approvedCount === 0 && (
+                {pendingCount === 0 && approvedCount === 0 && (
                   <DropdownMenuItem
                     className="cursor-default rounded-xl px-3 py-2 text-sm font-medium text-[#2C2F33]/64 focus:bg-transparent focus:text-[#2C2F33]/64"
                     onSelect={(event) => event.preventDefault()}
@@ -1194,13 +1168,18 @@ function InboxNav({ isScrolled, isRenter, initials, userName, unreadTotal, pendi
             <Link
               key={link.to}
               to={link.to}
-              className={`inline-flex shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium tracking-wide ${
+              className={`relative inline-flex shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium tracking-wide ${
                 link.active
                   ? 'border-[#D85C2F]/38 bg-[#D85C2F]/16 text-[#D85C2F]'
                   : 'border-current/24 bg-white/10'
               }`}
             >
               {link.label}
+              {link.to === messagesPath && unreadTotal > 0 && (
+                <span className="absolute -right-2 -top-2 inline-flex min-h-4 min-w-4 items-center justify-center rounded-full bg-[#D85C2F] px-1 text-[9px] font-semibold text-white">
+                  {unreadTotal > 9 ? '9+' : unreadTotal}
+                </span>
+              )}
             </Link>
           ))}
         </div>

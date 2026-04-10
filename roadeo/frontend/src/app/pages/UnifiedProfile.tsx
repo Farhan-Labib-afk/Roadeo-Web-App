@@ -399,11 +399,16 @@ export function UnifiedProfile() {
               )}
               <Link
                 to={inboxPath}
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-current/25 bg-white/10 px-4 text-sm font-medium transition hover:scale-[1.03]"
-                aria-label="Messages"
+                className="relative inline-flex h-10 items-center justify-center gap-2 rounded-full border border-current/25 bg-white/10 px-4 text-sm font-medium transition hover:scale-[1.03]"
+                aria-label={unreadCount > 0 ? `Messages, ${unreadCount} unread` : 'Messages'}
               >
                 <Inbox className="size-4" />
                 <span>Messages</span>
+                {unreadCount > 0 && (
+                  <span className="absolute -right-1 -top-1 inline-flex min-h-5 min-w-5 items-center justify-center rounded-full bg-[#D85C2F] px-1 text-[10px] font-semibold text-white">
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
+                )}
               </Link>
 
               <DropdownMenu modal={false}>
@@ -414,11 +419,6 @@ export function UnifiedProfile() {
                     aria-label="Notifications"
                   >
                     <Bell className="size-4" />
-                    {unreadCount > 0 && (
-                      <span className="absolute -right-1 -top-1 inline-flex min-h-5 min-w-5 items-center justify-center rounded-full bg-[#D85C2F] px-1 text-[10px] font-semibold text-white">
-                        {unreadCount > 9 ? '9+' : unreadCount}
-                      </span>
-                    )}
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
@@ -429,21 +429,12 @@ export function UnifiedProfile() {
                     Notifications
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator className="my-2 bg-[#2C2F33]/12" />
-                  {unreadCount > 0 ? (
-                    <DropdownMenuItem
-                      className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium text-[#121417] focus:bg-[#D85C2F]/14 focus:text-[#121417]"
-                      onSelect={() => navigate(inboxPath)}
-                    >
-                      {unreadCount} unread message{unreadCount > 1 ? 's' : ''}
-                    </DropdownMenuItem>
-                  ) : (
-                    <DropdownMenuItem
-                      className="cursor-default rounded-xl px-3 py-2 text-sm font-medium text-[#2C2F33]/64 focus:bg-transparent focus:text-[#2C2F33]/64"
-                      onSelect={(e) => e.preventDefault()}
-                    >
-                      No new notifications
-                    </DropdownMenuItem>
-                  )}
+                  <DropdownMenuItem
+                    className="cursor-default rounded-xl px-3 py-2 text-sm font-medium text-[#2C2F33]/64 focus:bg-transparent focus:text-[#2C2F33]/64"
+                    onSelect={(e) => e.preventDefault()}
+                  >
+                    No new notifications
+                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
 
