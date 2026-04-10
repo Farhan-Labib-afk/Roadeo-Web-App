@@ -5,12 +5,12 @@ const mockCreateBrowserRouter = vi.fn();
 const mockRouterBasenameFromBaseUrl = vi.fn(() => "/mock-base");
 
 vi.mock("react-router", async () => {
-  const actual = await vi.importActual<any>("react-router");
-  return {
-    ...actual,
-    createBrowserRouter: mockCreateBrowserRouter,
-  };
-});
+    const actual = await vi.importActual<typeof import("react-router")>("react-router");
+    return {
+      ...actual,
+      createBrowserRouter: mockCreateBrowserRouter,
+    };
+  });
 
 vi.mock("./routerBase", () => ({
     routerBasenameFromBaseUrl: mockRouterBasenameFromBaseUrl,
