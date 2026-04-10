@@ -450,6 +450,37 @@ export function InboxPage() {
     [displayedConversations],
   );
 
+  const pendingConversationCount = useMemo(() => {
+    const pendingCarIds = new Set(bookings.filter((booking) => booking.status === 'pending').map((booking) => booking.carId));
+    return displayedConversations.filter((conversation) => pendingCarIds.has(conversation.carId)).length;
+  }, [bookings, displayedConversations]);
+
+  const approvedConversationCount = useMemo(() => {
+    const approvedCarIds = new Set(bookings.filter((booking) => booking.status === 'approved').map((booking) => booking.carId));
+    return displayedConversations.filter((conversation) => approvedCarIds.has(conversation.carId)).length;
+  }, [bookings, displayedConversations]);
+
+  const handleNotificationClick = () => {
+    setSelectedConvId(null);
+
+    if (unreadTotal > 0) {
+      setFilter('unread');
+      return;
+    }
+
+    if (pendingConversationCount > 0) {
+      setFilter('pending');
+      return;
+    }
+
+    if (approvedConversationCount > 0) {
+      setFilter('approved');
+      return;
+    }
+
+    setFilter('all');
+  };
+
   /* ── group messages by day for separator rendering ───── */
   const messageGroups = useMemo(() => {
     const groups: { label: string; messages: Message[] }[] = [];
@@ -556,10 +587,14 @@ export function InboxPage() {
           initials={initials}
           userName={user.name}
           unreadTotal={unreadTotal}
+          pendingCount={pendingConversationCount}
+          approvedCount={approvedConversationCount}
           dashboardPath={dashboardPath}
           messagesPath={messagesPath}
           onLogout={handleLogout}
           onNavigate={navigate}
+          onFilterSelect={setFilter}
+          onNotificationClick={handleNotificationClick}
         />
 
         {/* ── Page body ──────────────────────────────────── */}
@@ -906,13 +941,17 @@ interface InboxNavProps {
   initials: string;
   userName: string;
   unreadTotal: number;
+  pendingCount: number;
+  approvedCount: number;
   dashboardPath: string;
   messagesPath: string;
   onLogout: () => void;
   onNavigate: (path: string) => void;
+  onFilterSelect: (filter: ConversationFilter) => void;
+  onNotificationClick: () => void;
 }
 
-function InboxNav({ isScrolled, isRenter, initials, userName, unreadTotal, dashboardPath, messagesPath, onLogout, onNavigate }: InboxNavProps) {
+function InboxNav({ isScrolled, isRenter, initials, userName, unreadTotal, pendingCount, approvedCount, dashboardPath, messagesPath, onLogout, onNavigate, onFilterSelect, onNotificationClick }: InboxNavProps) {
   // Build nav links based on whether this is the renter or rentee view
   const navLinks = isRenter
     ? [
@@ -963,28 +1002,64 @@ function InboxNav({ isScrolled, isRenter, initials, userName, unreadTotal, dashb
 
           {/* Right-side controls */}
           <div className="flex items-center gap-2 sm:gap-3">
-            {/* Switch role button */}
-            <Link
-              to={isRenter ? '/rentee/dashboard' : '/renter/dashboard'}
-              className="inline-flex min-h-10 items-center justify-center rounded-full border border-[#D85C2F]/36 bg-[#D85C2F]/16 px-4 text-xs font-semibold uppercase tracking-[0.14em] text-[#D85C2F] transition-colors hover:border-[#121417] hover:bg-[#121417] hover:text-white"
-            >
-              {isRenter ? 'Rent a Car' : 'List Your Car'}
-            </Link>
-
             {/* Notification bell */}
-            <button
-              type="button"
-              onClick={() => onNavigate(messagesPath)}
-              className="relative inline-flex h-10 w-10 items-center justify-center rounded-full border border-current/25 bg-white/10 transition-colors hover:border-[#121417] hover:bg-[#121417] hover:text-white"
-              aria-label="Messages"
-            >
-              <Bell className="size-4" />
-              {unreadTotal > 0 && (
-                <span className="absolute -right-1 -top-1 inline-flex min-h-5 min-w-5 items-center justify-center rounded-full bg-[#D85C2F] px-1 text-[10px] font-semibold text-white">
-                  {unreadTotal > 9 ? '9+' : unreadTotal}
-                </span>
-              )}
-            </button>
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="relative inline-flex h-10 w-10 items-center justify-center rounded-full border border-current/25 bg-white/10 transition-colors hover:border-[#121417] hover:bg-[#121417] hover:text-white"
+                  aria-label="Notifications"
+                >
+                  <Bell className="size-4" />
+                  {unreadTotal > 0 && (
+                    <span className="absolute -right-1 -top-1 inline-flex min-h-5 min-w-5 items-center justify-center rounded-full bg-[#D85C2F] px-1 text-[10px] font-semibold text-white">
+                      {unreadTotal > 9 ? '9+' : unreadTotal}
+                    </span>
+                  )}
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="end"
+                className="w-72 rounded-2xl border-[#2C2F33]/12 bg-[#FFF7EF]/95 p-2 text-[#121417] shadow-[0_18px_44px_rgba(18,20,23,0.18)] backdrop-blur-xl"
+              >
+                <DropdownMenuLabel className="rounded-xl border border-[#2C2F33]/10 bg-white/70 px-3 py-2">
+                  Notifications
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator className="my-2 bg-[#2C2F33]/12" />
+                {unreadTotal > 0 && (
+                  <DropdownMenuItem
+                    className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium focus:bg-[#D85C2F]/14 focus:text-[#121417]"
+                    onSelect={() => onNotificationClick()}
+                  >
+                    {unreadTotal} unread message{unreadTotal > 1 ? 's' : ''}
+                  </DropdownMenuItem>
+                )}
+                {pendingCount > 0 && (
+                  <DropdownMenuItem
+                    className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium focus:bg-[#D85C2F]/14 focus:text-[#121417]"
+                    onSelect={() => onFilterSelect('pending')}
+                  >
+                    {pendingCount} pending conversation{pendingCount > 1 ? 's' : ''}
+                  </DropdownMenuItem>
+                )}
+                {approvedCount > 0 && (
+                  <DropdownMenuItem
+                    className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium focus:bg-[#D85C2F]/14 focus:text-[#121417]"
+                    onSelect={() => onFilterSelect('approved')}
+                  >
+                    {approvedCount} approved conversation{approvedCount > 1 ? 's' : ''}
+                  </DropdownMenuItem>
+                )}
+                {unreadTotal === 0 && pendingCount === 0 && approvedCount === 0 && (
+                  <DropdownMenuItem
+                    className="cursor-default rounded-xl px-3 py-2 text-sm font-medium text-[#2C2F33]/64 focus:bg-transparent focus:text-[#2C2F33]/64"
+                    onSelect={(event) => event.preventDefault()}
+                  >
+                    No new notifications
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
 
             {/* Profile dropdown */}
             <DropdownMenu modal={false}>
