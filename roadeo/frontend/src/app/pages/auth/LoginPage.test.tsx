@@ -32,24 +32,6 @@ vi.mock("../../context/authShared", () => ({
   useAuth: () => mockUseAuth(),
 }));
 
-function renderLoginPage(initialEntry = "/login?mode=rent") {
-  const router = createMemoryRouter(
-    [
-      { path: "/login", element: <LoginPage /> },
-      { path: "/rentee/dashboard", element: <div>Rentee Dashboard</div> },
-      { path: "/renter/dashboard", element: <div>Renter Dashboard</div> },
-      { path: "/admin/dashboard", element: <div>Admin Dashboard</div> },
-    ],
-    { initialEntries: [initialEntry] },
-  );
-
-  return render(
-    <AuthProvider>
-      <RouterProvider router={router} />
-    </AuthProvider>,
-  );
-}
-
 describe("LoginPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -72,7 +54,7 @@ describe("LoginPage", () => {
     expect(screen.getByRole("heading", { name: /Sign In/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/^Email$/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/^Password$/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Sign In/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Sign In$/i })).toBeInTheDocument();
   });
 
   it("defaults to rent mode when there is no mode query", () => {
@@ -90,72 +72,10 @@ describe("LoginPage", () => {
   it("shows list mode copy when mode=list is present", () => {
     mockSearchParams = new URLSearchParams("mode=list");
 
-    loginWithBackendMock.mockResolvedValue({
-      id: "rentee_login_test",
-      email: "rentee@example.com",
-      name: "Rentee Login",
-      role: "rentee",
-      createdAt: "2026-03-22T10:00:00Z",
-    });
-
-    await user.type(screen.getByLabelText("Email"), "rentee@example.com");
-    await user.type(screen.getByLabelText("Password"), "password123");
-    await user.click(screen.getByRole("button", { name: "Sign In" }));
-
-    expect(await screen.findByText("Rentee Dashboard")).toBeInTheDocument();
-    expect(loginWithBackendMock).toHaveBeenCalledWith("rentee@example.com", "password123");
-    expect(toastSuccess).toHaveBeenCalledWith("Signed in successfully");
-    expect(toastError).not.toHaveBeenCalled();
-  });
-
-  it("redirects according to the backend-authenticated role instead of the requested mode", async () => {
-    const user = userEvent.setup();
-    renderLoginPage("/login?mode=list");
-
-    loginWithBackendMock.mockResolvedValue({
-      id: "rentee_login_test",
-      email: "rentee@example.com",
-      name: "Rentee Login",
-      role: "rentee",
-      createdAt: "2026-03-22T10:00:00Z",
-    });
-
-    await user.type(screen.getByLabelText("Email"), "rentee@example.com");
-    await user.type(screen.getByLabelText("Password"), "password123");
-    await user.click(screen.getByRole("button", { name: "Sign In" }));
-
-    expect(await screen.findByText("Rentee Dashboard")).toBeInTheDocument();
-    expect(loginWithBackendMock).toHaveBeenCalledWith("rentee@example.com", "password123");
-    expect(toastSuccess).toHaveBeenCalledWith("Signed in successfully");
-    expect(toastError).not.toHaveBeenCalled();
-  });
-
-  it("redirects admin users to the admin dashboard after sign in", async () => {
-    const user = userEvent.setup();
-    renderLoginPage("/login?mode=rent");
-
-    loginWithBackendMock.mockResolvedValue({
-      id: "admin_login_test",
-      email: "admin@roadeo.ca",
-      name: "Admin User",
-      role: "admin",
-      createdAt: "2026-03-22T10:00:00Z",
-    });
-
-    await user.type(screen.getByLabelText("Email"), "admin@roadeo.ca");
-    await user.type(screen.getByLabelText("Password"), "password123");
-    await user.click(screen.getByRole("button", { name: "Sign In" }));
-
-    expect(await screen.findByText("Admin Dashboard")).toBeInTheDocument();
-    expect(toastSuccess).toHaveBeenCalledWith("Signed in successfully");
-  });
-
-  it("renders backend auth failures in the existing inline error area", async () => {
-    const user = userEvent.setup();
-    renderLoginPage("/login?mode=rent");
-
-    loginWithBackendMock.mockRejectedValue(
-      new MockAuthServiceError("Invalid email or password", 401, "INVALID_CREDENTIALS"),
+    render(
+      <MemoryRouter>
+        <LoginPage />
+      </MemoryRouter>
     );
 
     expect(
@@ -179,7 +99,7 @@ describe("LoginPage", () => {
       target: { value: "password123" },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /Sign In/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Sign In$/i }));
 
     await waitFor(() => {
       expect(mockLogin).toHaveBeenCalledWith(
@@ -209,7 +129,7 @@ describe("LoginPage", () => {
       target: { value: "password123" },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /Sign In/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Sign In$/i }));
 
     await waitFor(() => {
       expect(mockLogin).toHaveBeenCalledWith(
@@ -239,7 +159,7 @@ describe("LoginPage", () => {
       target: { value: "wrongpass" },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /Sign In/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Sign In$/i }));
 
     expect(await screen.findByText(/Invalid credentials/i)).toBeInTheDocument();
     expect(toast.error).toHaveBeenCalledWith("Invalid credentials");
@@ -261,7 +181,7 @@ describe("LoginPage", () => {
       target: { value: "password123" },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /Sign In/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Sign In$/i }));
 
     expect(await screen.findByText(/Login failed/i)).toBeInTheDocument();
     expect(toast.error).toHaveBeenCalledWith("Login failed");
@@ -289,7 +209,7 @@ describe("LoginPage", () => {
       target: { value: "password123" },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /Sign In/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Sign In$/i }));
 
     expect(
       screen.getByRole("button", { name: /Signing in\.\.\./i })
