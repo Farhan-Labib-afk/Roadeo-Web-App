@@ -19,6 +19,7 @@ import { routerBasenameFromBaseUrl } from './routerBase';
 import { RenterGuard, RenteeGuard, AuthGuard, GuestRoute } from './components/ProtectedRoute';
 import { OwnerEarnings } from './pages/OwnerEarnings';
 import { VerifyStudent } from './pages/VerifyStudent';
+import { About } from './pages/AboutPage';
 
 export const router = createBrowserRouter([
   {
@@ -29,6 +30,7 @@ export const router = createBrowserRouter([
       { index: true, Component: Landing },
       { path: 'owner', Component: OwnerLanding },
       { path: 'verify-student', Component: VerifyStudent }, // [STUDENT FEATURE] Page that handles the email verification link
+      { path: 'about', Component: About },
 
       // Guest-only routes (redirect to dashboard if already logged in)
       { path: 'login', element: <GuestRoute><Login /></GuestRoute> },
