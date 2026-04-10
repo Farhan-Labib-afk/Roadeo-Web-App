@@ -3,6 +3,7 @@ import {
   inferCarType,
   deriveInventoryTraits,
   enrichInventoryItem,
+  isInventoryCarPubliclyVisible,
 } from '../services/inventory.service.js';
 
 describe('inventory.service', () => {
@@ -147,6 +148,80 @@ describe('inventory.service', () => {
 
       const result = enrichInventoryItem(smallCar);
       expect(result.cargoPresets).toEqual([]);
+    });
+  });
+
+  describe('isInventoryCarPubliclyVisible', () => {
+    it('returns true for approved listings owned by active users', () => {
+      expect(
+        isInventoryCarPubliclyVisible(
+          {
+            available: true,
+            deletedAt: null,
+            adminStatus: 'approved',
+          } as const,
+          'active',
+        ),
+      ).toBe(true);
+    });
+
+    it('returns false for listings under review', () => {
+      expect(
+        isInventoryCarPubliclyVisible(
+          {
+            available: true,
+            deletedAt: null,
+            adminStatus: 'review',
+          } as const,
+          'active',
+        ),
+      ).toBe(false);
+    });
+
+    it('returns false for hidden, deleted, unavailable, or suspended-owner listings', () => {
+      expect(
+        isInventoryCarPubliclyVisible(
+          {
+            available: false,
+            deletedAt: null,
+            adminStatus: 'approved',
+          } as const,
+          'active',
+        ),
+      ).toBe(false);
+
+      expect(
+        isInventoryCarPubliclyVisible(
+          {
+            available: true,
+            deletedAt: new Date('2026-04-10T00:00:00.000Z'),
+            adminStatus: 'approved',
+          } as const,
+          'active',
+        ),
+      ).toBe(false);
+
+      expect(
+        isInventoryCarPubliclyVisible(
+          {
+            available: true,
+            deletedAt: null,
+            adminStatus: 'hidden',
+          } as const,
+          'active',
+        ),
+      ).toBe(false);
+
+      expect(
+        isInventoryCarPubliclyVisible(
+          {
+            available: true,
+            deletedAt: null,
+            adminStatus: 'approved',
+          } as const,
+          'suspended',
+        ),
+      ).toBe(false);
     });
   });
 });

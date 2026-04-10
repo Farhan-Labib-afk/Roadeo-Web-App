@@ -330,9 +330,9 @@ describe("AuthProvider", () => {
 
     await waitFor(() => {
       expect(fetchCurrentUserMock).toHaveBeenCalledWith({ token: "sync-token" });
+      expect(screen.getByTestId("authenticated")).toHaveTextContent("yes");
     });
 
-    expect(screen.getByTestId("authenticated")).toHaveTextContent("yes");
     expect(screen.getByTestId("user-role")).toHaveTextContent("renter");
   });
 });

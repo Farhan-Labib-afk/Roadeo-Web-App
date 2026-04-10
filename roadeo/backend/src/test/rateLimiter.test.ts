@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 
-import { authLimiter, generalLimiter } from '../middleware/rateLimiter.js';
+import { authLimiter, createGeneralLimiter, generalLimiter } from '../middleware/rateLimiter.js';
 
 function makeApp(limiter: typeof generalLimiter) {
   const app = express();
@@ -69,7 +69,7 @@ describe('rateLimiter middleware', () => {
   });
 
   it('returns the general limiter message after more than 100 requests', async () => {
-    const app = makeApp(generalLimiter);
+    const app = makeApp(createGeneralLimiter('production'));
     const agent = request(app);
 
     for (let attempt = 0; attempt < 100; attempt += 1) {
@@ -91,5 +91,18 @@ describe('rateLimiter middleware', () => {
         message: 'Too many requests from this IP address. Please wait 15 minutes before trying again',
       },
     });
+  });
+
+  it('uses a much higher general limit outside production to avoid blocking local flows', async () => {
+    const app = makeApp(createGeneralLimiter('development'));
+    const agent = request(app);
+
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      const res = await agent
+        .get('/test')
+        .set('X-Forwarded-For', '203.0.113.40');
+
+      expect(res.status).toBe(200);
+    }
   });
 });
