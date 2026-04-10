@@ -201,20 +201,20 @@ export function AdminDashboard() {
   const metrics = overview?.metrics;
   const alerts = overview?.alerts ?? [];
   const recentActivity = overview?.recentActivity ?? [];
-  const users = usersQuery.data ?? [];
-  const listings = listingsQuery.data ?? [];
-  const bookings = bookingsQuery.data ?? [];
+  const users = useMemo(() => usersQuery.data ?? [], [usersQuery.data]);
+  const listings = useMemo(() => listingsQuery.data ?? [], [listingsQuery.data]);
+  const bookings = useMemo(() => bookingsQuery.data ?? [], [bookingsQuery.data]);
 
   const reviewListings = useMemo(
     () => listings.filter((listing) => listing.moderation.adminStatus === "review").length,
     [listings],
   );
-
+  
   const suspendedUsers = useMemo(
     () => users.filter((entry) => entry.accountStatus === "suspended").length,
     [users],
   );
-
+  
   const bookingsAtRisk = useMemo(
     () =>
       bookings.filter(
