@@ -116,7 +116,7 @@ export function UnifiedProfile() {
   const [editLocation, setEditLocation] = useState('');
 
   // Figure out which role context we're in based on route
-  const isRenterContext = location.pathname.startsWith('/renter');
+  const isRenterContext = location.pathname.startsWith('/renter') || user?.role === 'renter';
   const dashboardPath = isRenterContext ? '/renter/dashboard' : '/rentee/dashboard';
   const inboxPath = buildInboxPath(isRenterContext ? 'renter' : 'rentee');
   const roleLabel = isRenterContext ? 'Renter' : 'Rentee';
@@ -485,6 +485,7 @@ export function UnifiedProfile() {
             ))}
           </div>
           {/* [STUDENT FEATURE] Student Discount Card — shows verified badge or email input form */}
+          {user?.role === 'rentee' && (
           <div className="profile-item rounded-[1.6rem] border border-[#2C2F33]/10 bg-white/70 p-6 shadow-[0_8px_24px_rgba(18,20,23,0.05)] backdrop-blur sm:p-8">
             <div className="mb-4 flex items-center gap-3">
               <div className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#D85C2F]/10 text-[#D85C2F]">
@@ -552,6 +553,7 @@ export function UnifiedProfile() {
               </div>
             )}
           </div>
+          )}
 
           {/* Loading state */}
           {isLoading && (
