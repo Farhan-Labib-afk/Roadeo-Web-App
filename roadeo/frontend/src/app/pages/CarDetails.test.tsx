@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { RouterProvider, createMemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,6 +23,7 @@ const {
   sendConversationMessageMock,
   toastSuccess,
   toastError,
+  fetchMeMock,
 } =
   vi.hoisted(() => ({
     MockAuthServiceError: class MockAuthServiceError extends Error {
@@ -49,6 +51,7 @@ const {
     sendConversationMessageMock: vi.fn(),
     toastSuccess: vi.fn(),
     toastError: vi.fn(),
+    fetchMeMock: vi.fn(),
   }));
 
 vi.mock("sonner", () => ({
@@ -113,6 +116,14 @@ vi.mock("../services/messagingService", async () => {
     getOrCreateConversation: getOrCreateConversationMock,
     fetchConversationMessages: fetchConversationMessagesMock,
     sendConversationMessage: sendConversationMessageMock,
+  };
+});
+
+vi.mock("../services/profileService", async () => {
+  const actual = await vi.importActual("../services/profileService");
+  return {
+    ...actual,
+    fetchMe: fetchMeMock,
   };
 });
 
@@ -207,10 +218,16 @@ function renderCarDetailsPage(initialEntries: string[] = ["/rentee/car/car_detai
     { initialEntries },
   );
 
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
   return render(
-    <AuthProvider>
-      <RouterProvider router={router} />
-    </AuthProvider>,
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <RouterProvider router={router} />
+      </AuthProvider>
+    </QueryClientProvider>,
   );
 }
 
@@ -230,6 +247,22 @@ describe("CarDetails", () => {
     sendConversationMessageMock.mockReset();
     toastSuccess.mockClear();
     toastError.mockClear();
+    fetchMeMock.mockReset();
+    fetchMeMock.mockResolvedValue({
+      id: "rentee_detail_test",
+      name: "Detail Rentee",
+      email: "detail-rentee@example.com",
+      role: "rentee",
+      createdAt: "2026-03-22T10:00:00Z",
+      location: "Calgary, AB",
+      verification: {
+        emailVerified: true,
+        phoneVerified: false,
+        idVerified: false,
+        studentVerified: false,
+        studentEmail: null,
+      },
+    });
     localStorage.clear();
     sessionStorage.clear();
     fetchCurrentUserMock.mockRejectedValue(

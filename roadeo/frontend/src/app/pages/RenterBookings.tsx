@@ -4,6 +4,7 @@ import {
   Bell,
   CalendarDays,
   Car,
+  CheckCircle2,
   ChevronDown,
   Clock3,
   Filter,
@@ -13,6 +14,7 @@ import {
   Search,
   UserCircle2,
   X,
+  XCircle,
 } from 'lucide-react';
 import { gsap } from 'gsap';
 import {
@@ -37,6 +39,8 @@ import { useAuth } from '../context/authShared';
 import {
   approveBookingRequest,
   BookingServiceError,
+  cancelBookingRequest,
+  completeBookingRequest,
   fetchOwnerBookings,
   rejectBookingRequest,
 } from '../services/bookingService';
@@ -550,6 +554,34 @@ export function RenterBookings() {
     }
   };
 
+  const handleComplete = async (booking: Booking) => {
+    if (mutatingBookingId) return;
+    setMutatingBookingId(booking.id);
+    try {
+      const completed = await completeBookingRequest(booking.id);
+      applyUpdatedBooking(completed);
+      toast.success('Trip marked as completed');
+    } catch (error) {
+      handleBookingMutationError(error, 'Could not complete this booking. Please try again.');
+    } finally {
+      setMutatingBookingId((current) => (current === booking.id ? null : current));
+    }
+  };
+
+  const handleCancelApproved = async (booking: Booking) => {
+    if (mutatingBookingId) return;
+    setMutatingBookingId(booking.id);
+    try {
+      const cancelled = await cancelBookingRequest(booking.id);
+      applyUpdatedBooking(cancelled);
+      toast.success('Booking cancelled');
+    } catch (error) {
+      handleBookingMutationError(error, 'Could not cancel booking. Please try again.');
+    } finally {
+      setMutatingBookingId((current) => (current === booking.id ? null : current));
+    }
+  };
+
   const handleMessageRentee = (booking: Booking) => {
     if (!user) {
       navigate('/login?mode=list');
@@ -1008,7 +1040,10 @@ export function RenterBookings() {
                   <ApprovedBookingCard
                     key={row.booking.id}
                     row={row}
+                    onComplete={() => handleComplete(row.booking)}
+                    onCancel={() => handleCancelApproved(row.booking)}
                     onMessage={() => handleMessageRentee(row.booking)}
+                    isMutating={mutatingBookingId === row.booking.id}
                   />
                 ))}
               </div>
@@ -1230,10 +1265,16 @@ function PendingBookingCard({
 
 function ApprovedBookingCard({
   row,
+  onComplete,
+  onCancel,
   onMessage,
+  isMutating,
 }: {
   row: BookingCardView;
+  onComplete: () => void;
+  onCancel: () => void;
   onMessage: () => void;
+  isMutating: boolean;
 }) {
   return (
     <article className="booking-card-reveal overflow-hidden rounded-[2rem] border border-[#2C2F33]/12 bg-white shadow-[0_20px_48px_rgba(18,20,23,0.11)]">
@@ -1272,11 +1313,29 @@ function ApprovedBookingCard({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              onClick={onComplete}
+              disabled={isMutating}
+              className="inline-flex min-h-11 items-center justify-center gap-1 rounded-full border border-emerald-600/24 bg-emerald-50 px-5 text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-600 hover:text-white disabled:opacity-50"
+            >
+              <CheckCircle2 className="size-4" />
+              Mark Complete
+            </button>
+            <button
+              type="button"
+              onClick={onCancel}
+              disabled={isMutating}
+              className="inline-flex min-h-11 items-center justify-center gap-1 rounded-full border border-red-500/24 bg-red-50 px-5 text-sm font-semibold text-red-600 transition-colors hover:bg-red-600 hover:text-white disabled:opacity-50"
+            >
+              <XCircle className="size-4" />
+              Cancel
+            </button>
+            <button
+              type="button"
               onClick={onMessage}
               className="inline-flex min-h-11 items-center justify-center gap-1 rounded-full border border-[#2C2F33]/14 bg-white px-5 text-sm font-semibold text-[#121417] transition-colors hover:border-[#121417] hover:bg-[#121417] hover:text-white"
             >
               <MessageCircle className="size-4" />
-              View messages
+              Messages
             </button>
             <span className="inline-flex items-center rounded-full border border-[#2C2F33]/14 bg-[#F4EFE8] px-3 py-1 text-xs font-semibold text-[#121417]">
               Last updated {formatRequestedDate(row.booking.updatedAt)}

@@ -8,7 +8,10 @@ export function VerifyStudent() {
 
   useEffect(() => {
     const token = params.get('token');
-    if (!token) { setStatus('error'); return; }
+    if (!token) {
+      Promise.resolve().then(() => setStatus('error'));
+      return;
+    }
 
     fetch(`/api/student/verify-confirm?token=${token}`)
       .then((r) => r.ok ? setStatus('success') : setStatus('error'))
