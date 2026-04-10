@@ -262,7 +262,8 @@ describe("authService", () => {
 
     it("defaults createdAt to epoch when the field is absent", async () => {
       localStorage.setItem("roadeo_auth_token", "stored-token");
-      const { createdAt: _omit, ...withoutCreatedAt } = buildUserPayload();
+      const { id, email, name, role, phone } = buildUserPayload();
+      const withoutCreatedAt = { id, email, name, role, phone };
       fetchMock.mockResolvedValueOnce(jsonResponse(withoutCreatedAt));
 
       const user = await fetchCurrentUser();
