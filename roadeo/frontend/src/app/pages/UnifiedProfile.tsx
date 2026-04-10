@@ -120,8 +120,6 @@ export function UnifiedProfile() {
   const dashboardPath = isRenterContext ? '/renter/dashboard' : '/rentee/dashboard';
   const inboxPath = buildInboxPath(isRenterContext ? 'renter' : 'rentee');
   const roleLabel = isRenterContext ? 'Renter' : 'Rentee';
-  const switchRole = isRenterContext ? 'rentee' : 'renter';
-  const switchPath = isRenterContext ? '/rentee/dashboard' : '/renter/dashboard';
   const participantContext = useMemo<MessagingParticipantContext | null>(() => {
     if (!user) return null;
 
@@ -427,12 +425,6 @@ export function UnifiedProfile() {
                     </div>
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator className="my-2 bg-[#2C2F33]/12" />
-                  <DropdownMenuItem
-                    className="cursor-pointer rounded-xl border border-[#D85C2F]/35 bg-[#D85C2F]/16 px-3 py-2 text-sm font-semibold text-[#D85C2F] focus:bg-[#D85C2F]/24 focus:text-[#A94624]"
-                    onSelect={() => navigate(switchPath)}
-                  >
-                    Switch to {switchRole === 'renter' ? 'Renter' : 'Rentee'}
-                  </DropdownMenuItem>
                   <DropdownMenuSeparator className="my-2 bg-[#2C2F33]/12" />
                   <DropdownMenuItem
                     className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium text-[#D85C2F] focus:bg-[#D85C2F]/14 focus:text-[#D85C2F]"

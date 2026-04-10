@@ -630,7 +630,6 @@ export function RenterDashboard() {
               </div>
 
               <div className="flex items-center gap-2 sm:gap-3">
-                <MagneticLink to="/rentee/dashboard" tone="switch">Rent a Car</MagneticLink>
                 <DropdownMenu modal={false}>
                   <DropdownMenuTrigger asChild>
                     <button
@@ -738,7 +737,7 @@ export function RenterDashboard() {
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium text-[#121417] focus:bg-[#D85C2F]/14 focus:text-[#121417]"
-                      onSelect={() => navigate('/')}
+                      onSelect={() => navigate('/about')}
                     >
                       About
                     </DropdownMenuItem>
@@ -753,7 +752,7 @@ export function RenterDashboard() {
                         navigate('/renter/dashboard#support');
                       }}
                     >
-                      Support
+                      Learn
                     </DropdownMenuItem>
                     <DropdownMenuSeparator className="my-2 bg-[#2C2F33]/12" />
                     <DropdownMenuItem
