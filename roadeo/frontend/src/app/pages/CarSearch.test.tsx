@@ -195,7 +195,7 @@ describe("CarSearch", () => {
 
     await user.click(screen.getByRole("button", { name: "Filters" }));
     await user.click(screen.getByRole("button", { name: /Boxes & Furniture/i }));
-    await user.click(screen.getByRole("button", { name: "Map to cargo filters" }));
+    await user.click(screen.getByRole("button", { name: "Apply cargo filter" }));
 
     expect(await screen.findByText("Mapped that to bulk cargo filters.")).toBeInTheDocument();
     expect(interpretCargoAssistantPromptMock).toHaveBeenCalledWith(
@@ -228,7 +228,7 @@ describe("CarSearch", () => {
 
     await user.click(screen.getByRole("button", { name: "Filters" }));
     await user.type(screen.getByLabelText("Describe what you are moving"), "Tell me a joke");
-    await user.click(screen.getByRole("button", { name: "Map to cargo filters" }));
+    await user.click(screen.getByRole("button", { name: "Apply cargo filter" }));
 
     expect(await screen.findByText("Please describe what you need to move or carry in the car.")).toBeInTheDocument();
   });

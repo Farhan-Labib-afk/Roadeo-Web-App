@@ -15,6 +15,7 @@ import { RenterBookings } from './pages/RenterBookings';
 import { InboxPage } from './pages/Inbox';
 import { UnifiedProfile } from './pages/UnifiedProfile';
 import { PublicProfile } from './pages/PublicProfile';
+import { CargoQuiz } from './pages/CargoQuiz';
 import { Root } from './Root';
 import { routerBasenameFromBaseUrl } from './routerBase';
 import { RenterGuard, RenteeGuard, AuthGuard, GuestRoute, AdminGuard } from './components/ProtectedRoute';
@@ -52,6 +53,7 @@ export const router = createBrowserRouter([
 
       // Rentee routes
       { path: 'rentee/dashboard', element: <RenteeGuard><RenteeDashboard /></RenteeGuard> },
+      { path: 'rentee/cargo-quiz', element: <RenteeGuard><CargoQuiz /></RenteeGuard> },
       { path: 'rentee/trip-details', element: <RenteeGuard><TripDetailsFilters /></RenteeGuard> },
       { path: 'rentee/search', element: <RenteeGuard><CarSearch /></RenteeGuard> },
       { path: 'rentee/car/:id', element: <RenteeGuard><CarDetails /></RenteeGuard> },

@@ -18,6 +18,7 @@ import {
   Search,
   Send,
   ShieldCheck,
+  ShoppingBag,
   Star,
   UserCircle2,
 } from 'lucide-react';
@@ -870,6 +871,31 @@ export function RenteeDashboard() {
                 <div className="pointer-events-none absolute inset-x-0 bottom-0 h-8 rounded-b-[2.2rem] bg-gradient-to-t from-[#F4EFE8] via-[#F4EFE8]/72 to-transparent" />
               </div>
             </div>
+          </div>
+        </section>
+
+        <section className="px-4 pb-8 pt-4 sm:px-6">
+          <div className="mx-auto w-[min(100%,1200px)] 2xl:w-[min(100%,1440px)]">
+            <button
+              type="button"
+              onClick={() => navigate('/rentee/cargo-quiz')}
+              className="group w-full rounded-[2.2rem] border border-[#D85C2F]/20 bg-gradient-to-r from-[#D85C2F]/8 via-[#FFF7EF] to-[#D85C2F]/6 p-6 text-left shadow-[0_12px_36px_rgba(216,92,47,0.1)] transition-all duration-300 hover:border-[#D85C2F]/40 hover:shadow-[0_16px_44px_rgba(216,92,47,0.18)] active:scale-[0.995] sm:p-7"
+            >
+              <div className="flex items-center gap-4">
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#D85C2F]/12 transition-transform duration-300 group-hover:scale-110">
+                  <ShoppingBag className="size-6 text-[#D85C2F]" />
+                </div>
+                <div className="flex-1">
+                  <h3 className="text-xl font-semibold text-[#121417] sm:text-2xl">
+                    Will It Fit?
+                  </h3>
+                  <p className="mt-1 text-sm text-[#2C2F33]/68">
+                    Take the guided cargo quiz to map luggage, stroller, gear, or moving boxes into the same filters used in search.
+                  </p>
+                </div>
+                <ChevronRight className="size-5 text-[#D85C2F] transition-transform duration-300 group-hover:translate-x-1" />
+              </div>
+            </button>
           </div>
         </section>
 

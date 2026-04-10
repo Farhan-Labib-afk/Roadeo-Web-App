@@ -1336,6 +1336,8 @@ export function CarSearch() {
                 onChoiceIdChange={setCargoAssistantChoiceId}
                 inputValue={cargoAssistantInput}
                 onInputValueChange={setCargoAssistantInput}
+                applyLabel="Apply cargo filter"
+                description="Choose a common load or describe what you need to move. We'll convert it into the exact cargo filters Roadeo already uses."
               />
 
               <div className="mt-4 rounded-3xl border border-[#2C2F33]/12 bg-white p-3">
