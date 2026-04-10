@@ -34,7 +34,11 @@ vi.mock('../services/cargoFit.service.js', () => ({
   inferCargoSpecsFromCar: mockInferCargoSpecsFromCar,
 }));
 
-import { estimateCargoDimensions, estimateFeatures } from '../services/cargoEstimate.service.js';
+import {
+  estimateCargoDimensions,
+  estimateFeatures,
+  interpretCargoSearchPrompt,
+} from '../services/cargoEstimate.service.js';
 
 const sampleInput = {
   make: 'Toyota',
@@ -174,6 +178,82 @@ describe('cargoEstimate.service estimateFeatures', () => {
       source: 'fallback',
       fallbackReason: 'LLM response missing features array',
       vehicleLabel: '2024 Toyota RAV4',
+    });
+  });
+});
+
+describe('cargoEstimate.service interpretCargoSearchPrompt', () => {
+  it('uses fallback heuristics when the LLM key is not configured', async () => {
+    mockEnv.LLM_API_KEY = undefined;
+
+    const result = await interpretCargoSearchPrompt({
+      prompt: 'Need to move three boxes and a desk chair.',
+    });
+
+    expect(mockAnthropic).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      valid: true,
+      message: 'Mapped that to bulk cargo filters.',
+      summary: 'Boxes and furniture',
+      filters: {
+        cargoPreset: null,
+        minCargoVolumeL: 760,
+        requiresSeatsFoldFlat: true,
+      },
+      source: 'fallback',
+      fallbackReason: 'LLM_API_KEY is not configured',
+    });
+  });
+
+  it('returns validated AI cargo interpretation JSON', async () => {
+    mockCreate.mockResolvedValueOnce({
+      content: [{
+        type: 'text',
+        text: '```json\n{"valid":true,"message":"Mapped that to family cargo filters.","summary":"Stroller and baby gear","filters":{"cargoPreset":"stroller","minCargoVolumeL":"430","requiresSeatsFoldFlat":true}}\n```',
+      }],
+    });
+
+    const result = await interpretCargoSearchPrompt({
+      prompt: 'I need room for a stroller and diaper bag.',
+    });
+
+    expect(result).toEqual({
+      valid: true,
+      message: 'Mapped that to family cargo filters.',
+      summary: 'Stroller and baby gear',
+      filters: {
+        cargoPreset: 'stroller',
+        minCargoVolumeL: 430,
+        requiresSeatsFoldFlat: true,
+      },
+      source: 'ai',
+      fallbackReason: undefined,
+    });
+  });
+
+  it('tells the user to enter something valid when the prompt is irrelevant', async () => {
+    mockCreate.mockResolvedValueOnce({
+      content: [{
+        type: 'text',
+        text: '{"valid":false,"message":"Please describe what you need to move or carry in the car.","summary":null,"filters":{"cargoPreset":null,"minCargoVolumeL":null,"requiresSeatsFoldFlat":null}}',
+      }],
+    });
+
+    const result = await interpretCargoSearchPrompt({
+      prompt: 'Can you tell me a joke?',
+    });
+
+    expect(result).toEqual({
+      valid: false,
+      message: 'Please describe what you need to move or carry in the car.',
+      summary: undefined,
+      filters: {
+        cargoPreset: null,
+        minCargoVolumeL: null,
+        requiresSeatsFoldFlat: null,
+      },
+      source: 'ai',
+      fallbackReason: undefined,
     });
   });
 });

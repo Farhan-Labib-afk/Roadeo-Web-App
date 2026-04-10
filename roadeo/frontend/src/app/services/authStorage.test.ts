@@ -1,9 +1,13 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  AUTH_USER_STORAGE_KEY,
   AUTH_TOKEN_STORAGE_KEY,
   LEGACY_AUTH_TOKEN_STORAGE_KEY,
   clearAuthToken,
+  clearCachedAuthUser,
   readAuthToken,
+  readCachedAuthUser,
+  writeCachedAuthUser,
   writeAuthToken,
 } from "./authStorage";
 
@@ -51,5 +55,38 @@ describe("authStorage", () => {
     expect(localStorage.getItem(LEGACY_AUTH_TOKEN_STORAGE_KEY)).toBeNull();
     expect(sessionStorage.getItem(AUTH_TOKEN_STORAGE_KEY)).toBeNull();
     expect(sessionStorage.getItem(LEGACY_AUTH_TOKEN_STORAGE_KEY)).toBeNull();
+  });
+
+  it("round-trips the cached authenticated user", () => {
+    writeCachedAuthUser({
+      id: "user_cached",
+      email: "cached@example.com",
+      name: "Cached User",
+      role: "rentee",
+      createdAt: "2026-04-08T10:00:00Z",
+    });
+
+    expect(readCachedAuthUser()).toEqual({
+      id: "user_cached",
+      email: "cached@example.com",
+      name: "Cached User",
+      role: "rentee",
+      createdAt: "2026-04-08T10:00:00Z",
+    });
+  });
+
+  it("clears the cached authenticated user", () => {
+    localStorage.setItem(AUTH_USER_STORAGE_KEY, JSON.stringify({
+      id: "user_cached",
+      email: "cached@example.com",
+      name: "Cached User",
+      role: "renter",
+      createdAt: "2026-04-08T10:00:00Z",
+    }));
+
+    clearCachedAuthUser();
+
+    expect(readCachedAuthUser()).toBeNull();
+    expect(localStorage.getItem(AUTH_USER_STORAGE_KEY)).toBeNull();
   });
 });

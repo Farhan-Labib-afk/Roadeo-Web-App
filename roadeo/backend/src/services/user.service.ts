@@ -2,6 +2,7 @@ import { eq, and, sql } from 'drizzle-orm';
 import { db } from '../config/database.js';
 import { cars, users, userProfiles, userPreferences } from '../db/schema.js';
 import { AppError } from '../middleware/errorHandler.js';
+import { hashPassword, verifyPassword } from './auth.service.js';
 
 type UnifiedProfile = {
   id: string;
@@ -320,6 +321,38 @@ export async function updatePreferences(userId: string, data: {
     .where(eq(userPreferences.userId, userId));
 
   return getPreferences(userId);
+}
+
+/**
+ * Change the authenticated user's password.
+ * Verifies the current password before updating to the new hash.
+ *
+ * Throws INVALID_CREDENTIALS if currentPassword does not match.
+ * Throws NOT_FOUND if the user no longer exists.
+ */
+export async function changePassword(
+  userId: string,
+  currentPassword: string,
+  newPassword: string,
+): Promise<void> {
+  const result = await db.select({ id: users.id, passwordHash: users.passwordHash })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+
+  if (result.length === 0) {
+    throw new AppError(404, 'NOT_FOUND', 'User account not found');
+  }
+
+  const valid = await verifyPassword(currentPassword, result[0].passwordHash);
+  if (!valid) {
+    throw new AppError(401, 'INVALID_CREDENTIALS', 'Current password is incorrect');
+  }
+
+  const newHash = await hashPassword(newPassword);
+  await db.update(users)
+    .set({ passwordHash: newHash })
+    .where(eq(users.id, userId));
 }
 
 /**

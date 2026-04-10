@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { RouterProvider, createMemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "../context/AuthContext";
@@ -154,6 +155,23 @@ function renderEditListingPage() {
   );
 }
 
+function renderCreateListingPage() {
+  const router = createMemoryRouter(
+    [
+      { path: "/renter/listings/new", element: <NewListing /> },
+      { path: "/renter/listings", element: <div>Listings</div> },
+      { path: "/login", element: <div>Login</div> },
+    ],
+    { initialEntries: ["/renter/listings/new"] },
+  );
+
+  return render(
+    <AuthProvider>
+      <RouterProvider router={router} />
+    </AuthProvider>,
+  );
+}
+
 describe("NewListing", () => {
   beforeEach(() => {
     fetchCurrentUserMock.mockReset();
@@ -188,5 +206,35 @@ describe("NewListing", () => {
       screen.getByRole("button", { name: "Update listing" }),
     ).toBeInTheDocument();
     expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("restores a create-listing draft from local storage after a remount", async () => {
+    seedOwnerSession();
+    const user = userEvent.setup();
+
+    const firstRender = renderCreateListingPage();
+
+    const makeInput = await screen.findByLabelText("Make *");
+    await user.type(makeInput, "Subaru");
+    await user.type(screen.getByLabelText("Model *"), "Outback");
+    await user.type(screen.getByLabelText("Specific location *"), "Kensington");
+    await user.type(
+      screen.getByLabelText("Describe your car *"),
+      "Handles mountain drives well.",
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Autosaves locally")).toBeInTheDocument();
+    });
+
+    firstRender.unmount();
+
+    renderCreateListingPage();
+
+    expect(await screen.findByDisplayValue("Subaru")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Outback")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Kensington")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Handles mountain drives well.")).toBeInTheDocument();
+    expect(screen.getByText("Draft restored")).toBeInTheDocument();
   });
 });

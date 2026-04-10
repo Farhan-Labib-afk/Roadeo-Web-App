@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { validateQuery, validateParams } from '../middleware/validate.js';
+import { validate, validateQuery, validateParams } from '../middleware/validate.js';
 import { getInventoryDetail, searchInventory } from '../services/inventory.service.js';
+import { interpretCargoSearchPrompt } from '../services/cargoEstimate.service.js';
 
 const router = Router();
 
@@ -55,10 +56,23 @@ const inventoryIdParamSchema = z.object({
   id: z.string().min(1, 'Car ID is required'),
 });
 
+const interpretCargoSchema = z.object({
+  prompt: z.string().trim().min(3, 'Please describe what you need to carry').max(500),
+}).strip();
+
 router.get('/inventory', validateQuery(searchQuerySchema), async (req, res, next) => {
   try {
     const results = await searchInventory(req.query as Parameters<typeof searchInventory>[0]);
     res.status(200).json(results);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/inventory/interpret-cargo', validate(interpretCargoSchema), async (req, res, next) => {
+  try {
+    const result = await interpretCargoSearchPrompt(req.body);
+    res.status(200).json(result);
   } catch (err) {
     next(err);
   }

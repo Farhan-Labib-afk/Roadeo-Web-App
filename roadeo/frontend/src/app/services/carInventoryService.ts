@@ -89,6 +89,21 @@ export type InventoryResult = {
   totalAvailable: number;
 };
 
+export type CargoAssistantFilters = {
+  cargoPreset?: CargoPreset | null;
+  minCargoVolumeL?: number | null;
+  requiresSeatsFoldFlat?: boolean | null;
+};
+
+export type CargoAssistantResult = {
+  valid: boolean;
+  message: string;
+  summary?: string;
+  filters: CargoAssistantFilters;
+  source: 'ai' | 'fallback';
+  fallbackReason?: string;
+};
+
 const DEFAULT_API_BASE_URL =
   typeof window !== 'undefined' ? window.location.origin : 'http://localhost:4000';
 
@@ -353,6 +368,42 @@ function normalizeInventoryResultResponse(payload: unknown): InventoryResult | n
   };
 }
 
+function normalizeCargoAssistantFilters(value: unknown): CargoAssistantFilters {
+  const record = asRecord(value);
+
+  return {
+    cargoPreset:
+      record?.cargoPreset === 'carry_on_2' ||
+      record?.cargoPreset === 'suitcase_large_3' ||
+      record?.cargoPreset === 'stroller'
+        ? record.cargoPreset
+        : null,
+    minCargoVolumeL: readOptionalNumber(record?.minCargoVolumeL) ?? null,
+    requiresSeatsFoldFlat:
+      typeof record?.requiresSeatsFoldFlat === 'boolean' ? record.requiresSeatsFoldFlat : null,
+  };
+}
+
+function normalizeCargoAssistantResponse(payload: unknown): CargoAssistantResult {
+  const unwrapped = unwrapDataEnvelope(payload);
+  const record = asRecord(unwrapped);
+
+  if (!record || typeof record.valid !== 'boolean' || typeof record.message !== 'string') {
+    throw new Error('Invalid cargo assistant payload');
+  }
+
+  const source = record.source === 'ai' ? 'ai' : 'fallback';
+
+  return {
+    valid: record.valid,
+    message: record.message.trim(),
+    summary: readOptionalString(record.summary),
+    filters: normalizeCargoAssistantFilters(record.filters),
+    source,
+    fallbackReason: readOptionalString(record.fallbackReason),
+  };
+}
+
 function normalizeInventoryListResponse(payload: unknown): Car[] {
   const unwrapped = unwrapDataEnvelope(payload);
   const record = asRecord(unwrapped);
@@ -591,6 +642,26 @@ export async function fetchCarInventory(filters: InventoryFilters): Promise<Inve
     hiddenByCargoCount: cargoIncompatible.length,
     totalAvailable: carsWithCargo.length,
   };
+}
+
+export async function interpretCargoAssistantPrompt(prompt: string): Promise<CargoAssistantResult> {
+  const response = await fetch(buildApiUrl('/api/inventory/interpret-cargo'), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ prompt }),
+  });
+
+  const payload = await parseJsonResponse(response);
+
+  if (!response.ok) {
+    const errorRecord = asRecord(asRecord(payload)?.error);
+    const message = readOptionalString(errorRecord?.message);
+    throw new Error(message || `Cargo assistant request failed with status ${response.status}`);
+  }
+
+  return normalizeCargoAssistantResponse(payload);
 }
 
 export async function fetchInventoryCarDetail(
