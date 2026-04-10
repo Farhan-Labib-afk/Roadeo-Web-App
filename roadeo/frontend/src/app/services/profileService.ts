@@ -378,3 +378,21 @@ export async function fetchOwnerStatus(userId: string): Promise<OwnerStatus> {
 
   return normalizeOwnerStatus(payload);
 }
+
+export type PublicProfile = {
+  id: string;
+  name: string;
+  location: string;
+  createdAt: string;
+  verification: {
+    idVerified: boolean;
+  };
+};
+
+export async function fetchPublicProfile(userId: string): Promise<PublicProfile> {
+  const payload = await requestJson<PublicProfile>(`/api/users/${userId}/public`, {
+    method: "GET",
+  });
+
+  return payload;
+}
