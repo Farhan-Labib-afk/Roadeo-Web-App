@@ -920,6 +920,7 @@ function InboxNav({ isScrolled, isRenter, initials, userName, unreadTotal, dashb
         { to: '/renter/listings', label: 'Listings' },
         { to: '/renter/bookings', label: 'Bookings' },
         { to: '/renter/messages', label: 'Messages', active: true },
+        { to: '/renter/earnings', label: 'Earnings' },
       ]
     : [
         { to: '/rentee/dashboard', label: 'Dashboard' },
@@ -1016,6 +1017,11 @@ function InboxNav({ isScrolled, isRenter, initials, userName, unreadTotal, dashb
                 <DropdownMenuItem className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium focus:bg-[#D85C2F]/14 focus:text-[#121417]" onSelect={() => onNavigate('/profile')}>Profile</DropdownMenuItem>
                 <DropdownMenuItem className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium focus:bg-[#D85C2F]/14 focus:text-[#121417]" onSelect={() => onNavigate(dashboardPath)}>Dashboard</DropdownMenuItem>
                 <DropdownMenuItem className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium focus:bg-[#D85C2F]/14 focus:text-[#121417]" onSelect={() => onNavigate(messagesPath)}>Messages</DropdownMenuItem>
+                {isRenter && (
+                  <DropdownMenuItem className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium focus:bg-[#D85C2F]/14 focus:text-[#121417]" onSelect={() => onNavigate('/renter/earnings')}>
+                    Earnings
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium focus:bg-[#D85C2F]/14 focus:text-[#121417]" onSelect={() => onNavigate(`${dashboardPath}#support`)}>
                   <LifeBuoy className="mr-2 size-4" />
                   Support

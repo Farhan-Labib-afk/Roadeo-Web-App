@@ -626,7 +626,7 @@ export function RenterDashboard() {
                 <Link to="/renter/listings" className="text-sm font-medium transition-colors hover:text-[#D85C2F]">Listings</Link>
                 <Link to="/renter/bookings" className="text-sm font-medium transition-colors hover:text-[#D85C2F]">Bookings</Link>
                 <Link to="/renter/messages" className="text-sm font-medium transition-colors hover:text-[#D85C2F]">Messages</Link>
-                <Link to="/renter/earnings">Earnings</Link>
+                <Link to="/renter/earnings" className="text-sm font-medium transition-colors hover:text-[#D85C2F]">Earnings</Link>
               </div>
 
               <div className="flex items-center gap-2 sm:gap-3">
@@ -772,6 +772,7 @@ export function RenterDashboard() {
               <MobileRoute to="/renter/listings">Listings</MobileRoute>
               <MobileRoute to="/renter/bookings">Bookings</MobileRoute>
               <MobileRoute to="/renter/messages">Messages</MobileRoute>
+              <MobileRoute to="/renter/earnings">Earnings</MobileRoute>
             </div>
           </div>
         </nav>

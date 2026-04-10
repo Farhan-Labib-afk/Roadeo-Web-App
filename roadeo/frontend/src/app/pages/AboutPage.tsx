@@ -53,6 +53,11 @@ export function About() {
   const [isNavSolid, setIsNavSolid] = useState(false);
   const [activeStep, setActiveStep] = useState(0);
   const { user } = useAuth();
+  const dashboardPath = user?.role === 'renter'
+    ? '/renter/dashboard'
+    : user?.role === 'rentee'
+      ? '/rentee/dashboard'
+      : '/';
   const initials = useMemo(() => {
     if (!user?.name) return null;
     const parts = user.name.split(' ').filter(Boolean).slice(0, 2);
@@ -93,7 +98,7 @@ export function About() {
   }, []);
 
   return (
-    <div ref={pageRef} className="relative overflow-x-clip bg-[#F4EFE8] text-[#121417] [font-family:'Plus_Jakarta_Sans','Outfit',sans-serif]">
+    <div id="top" ref={pageRef} className="relative overflow-x-clip bg-[#F4EFE8] text-[#121417] [font-family:'Plus_Jakarta_Sans','Outfit',sans-serif]">
       <div className="pointer-events-none fixed inset-0 z-[1] opacity-[0.04] mix-blend-multiply" style={{ backgroundImage: NOISE_TEXTURE }} />
 
       <div className="relative z-20">
@@ -102,10 +107,10 @@ export function About() {
           <div className={`pointer-events-auto flex items-center justify-between rounded-full px-8 py-4 transition-all duration-700 ${isNavSolid ? 'border border-[#2C2F33]/10 bg-[#F4EFE8]/90 text-[#121417] shadow-xl backdrop-blur-xl' : 'border border-[#2C2F33]/10 bg-white/80 text-[#121417] backdrop-blur-xl'}`} style={{ transitionTimingFunction: 'cubic-bezier(0.87, 0, 0.13, 1)' }}>
             <Link to="/" className="flex items-center gap-2 text-sm font-semibold tracking-[0.14em]"><Car className="size-5" />ROADEO</Link>
             <div className="hidden items-center gap-8 text-sm font-medium tracking-wide md:flex">
-              <Link to="/rentee/search" className="transition-colors hover:text-[#D85C2F]">Browse Cars</Link>
+              <Link to={dashboardPath} className="transition-colors hover:text-[#D85C2F]">Dashboard</Link>
               <a href="#how-it-works" className="transition-colors hover:text-[#D85C2F]">How it Works</a>
               <a href="#why-renters" className="transition-colors hover:text-[#D85C2F]">Why Roadeo</a>
-              <Link to="/about" className="text-[#D85C2F] font-semibold">About</Link>
+              <a href="#top" className="text-[#D85C2F] font-semibold">About</a>
             </div>
             <div className="flex items-center gap-4">
               <Link to="/owner" className="hidden text-sm font-medium transition-colors hover:text-[#D85C2F] md:block">List Your Car</Link>
