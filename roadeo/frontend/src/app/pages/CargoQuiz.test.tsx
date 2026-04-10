@@ -106,7 +106,7 @@ describe('CargoQuiz', () => {
 
     const { router } = renderCargoQuiz();
 
-    expect(await screen.findByRole('heading', { name: 'Will It Fit?' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Cargo assistant' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Light & Easy/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /2 Carry-ons/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /3 Large Suitcases/i })).toBeInTheDocument();

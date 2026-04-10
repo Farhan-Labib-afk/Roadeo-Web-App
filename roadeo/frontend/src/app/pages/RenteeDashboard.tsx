@@ -887,7 +887,7 @@ export function RenteeDashboard() {
                 </div>
                 <div className="flex-1">
                   <h3 className="text-xl font-semibold text-[#121417] sm:text-2xl">
-                    Will It Fit?
+                    Cargo assistant
                   </h3>
                   <p className="mt-1 text-sm text-[#2C2F33]/68">
                     Take the guided cargo quiz to map luggage, stroller, gear, or moving boxes into the same filters used in search.

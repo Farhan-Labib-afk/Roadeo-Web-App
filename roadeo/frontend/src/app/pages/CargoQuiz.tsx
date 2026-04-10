@@ -142,7 +142,7 @@ export function CargoQuiz() {
                   <ShoppingBag className="size-6 text-[#D85C2F]" />
                 </div>
                 <div>
-                  <h1 className="text-3xl font-semibold leading-tight sm:text-4xl">Will It Fit?</h1>
+                  <h1 className="text-3xl font-semibold leading-tight sm:text-4xl">Cargo assistant</h1>
                   <p className="mt-1 text-sm text-[#2C2F33]/72">
                     Pick what you&apos;re hauling or describe it in your own words. We&apos;ll map it to the exact cargo filters Roadeo already uses.
                   </p>
@@ -177,6 +177,7 @@ export function CargoQuiz() {
                 onChoiceIdChange={setCargoAssistantChoiceId}
                 inputValue={cargoAssistantInput}
                 onInputValueChange={setCargoAssistantInput}
+                title="Cargo assistant"
                 applyLabel="Apply cargo filter"
                 description="Choose a common load or describe what you need to move. We'll convert it into the exact cargo filters Roadeo already uses."
               />
