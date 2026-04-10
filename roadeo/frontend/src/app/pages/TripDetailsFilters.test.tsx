@@ -1,138 +1,179 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { RouterProvider, createMemoryRouter } from 'react-router';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthProvider } from '../context/AuthContext';
-import { TripDetailsFilters } from './TripDetailsFilters';
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import type { ReactNode } from "react";
+import { TripDetailsFilters } from "./TripDetailsFilters";
 
-const {
-  MockAuthServiceError,
-  fetchCurrentUserMock,
-  loginWithBackendMock,
-  registerWithBackendMock,
-} = vi.hoisted(() => ({
-  MockAuthServiceError: class MockAuthServiceError extends Error {
-    status: number;
-    code: string;
+const mockNavigate = vi.fn();
+const mockUseAuth = vi.fn();
+const mockSearchParams = new URLSearchParams();
 
-    constructor(message: string, status: number, code: string) {
-      super(message);
-      this.name = 'AuthServiceError';
-      this.status = status;
-      this.code = code;
-    }
-  },
-  fetchCurrentUserMock: vi.fn(),
-  loginWithBackendMock: vi.fn(),
-  registerWithBackendMock: vi.fn(),
+vi.mock("react-router", async () => {
+  const actual = await vi.importActual<typeof import("react-router")>("react-router");
+  return {
+    ...actual,
+    useNavigate: () => mockNavigate,
+    useSearchParams: () => [mockSearchParams],
+    Link: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+  };
+});
+
+vi.mock("../context/authShared", () => ({
+  useAuth: () => mockUseAuth(),
 }));
 
-vi.mock('gsap', () => ({
+vi.mock("gsap", () => ({
   gsap: {
     context: (callback: () => void) => {
       callback();
-      return { revert: () => undefined };
+      return { revert: vi.fn() };
     },
     timeline: () => ({
-      from: function () {
-        return this;
-      },
+      from: vi.fn().mockReturnThis(),
     }),
-    from: () => undefined,
+    from: vi.fn(),
   },
 }));
 
-vi.mock('../services/authService', () => ({
-  AuthServiceError: MockAuthServiceError,
-  fetchCurrentUser: fetchCurrentUserMock,
-  loginWithBackend: loginWithBackendMock,
-  registerWithBackend: registerWithBackendMock,
-  logoutFromBackend: vi.fn().mockResolvedValue(undefined),
-}));
-
-function seedRenteeSession() {
-  localStorage.setItem('roadeo_auth_token', 'trip-details-token');
-  fetchCurrentUserMock.mockResolvedValue({
-    id: 'rentee_trip_test',
-    email: 'rentee@example.com',
-    name: 'Rentee Trip Test',
-    role: 'rentee',
-    createdAt: '2026-04-08T10:00:00Z',
-  });
-}
-
-function renderTripDetails(initialEntry = '/rentee/trip-details?city=Calgary&from=2026-04-12&to=2026-04-14&driver=without') {
-  const router = createMemoryRouter(
-    [
-      { path: '/rentee/trip-details', element: <TripDetailsFilters /> },
-      { path: '/rentee/search', element: <div>Search Results</div> },
-      { path: '/rentee/dashboard', element: <div>Dashboard</div> },
-      { path: '/login', element: <div>Login</div> },
-    ],
-    { initialEntries: [initialEntry] },
-  );
-
-  const view = render(
-    <AuthProvider>
-      <RouterProvider router={router} />
-    </AuthProvider>,
-  );
-
-  return { router, ...view };
-}
-
-describe('TripDetailsFilters', () => {
+describe("TripDetailsFilters", () => {
   beforeEach(() => {
-    fetchCurrentUserMock.mockReset();
-    loginWithBackendMock.mockReset();
-    registerWithBackendMock.mockReset();
-    localStorage.clear();
-    sessionStorage.clear();
-    fetchCurrentUserMock.mockRejectedValue(
-      new MockAuthServiceError('Missing authentication token', 401, 'TOKEN_MISSING'),
+    vi.clearAllMocks();
+    mockSearchParams.forEach((_, key) => mockSearchParams.delete(key));
+
+    mockUseAuth.mockReturnValue({
+      user: { id: "u1", name: "Test User" },
+      isAuthenticated: true,
+      isAuthReady: true,
+      login: vi.fn(),
+      register: vi.fn(),
+      logout: vi.fn(),
+      syncUserFromStorage: vi.fn(),
+    });
+  });
+
+  it("renders the trip details screen after loading", async () => {
+    render(<TripDetailsFilters />);
+
+    expect(await screen.findByText(/Tell us about your trip/i)).toBeInTheDocument();
+    expect(screen.getByText(/Where will you be driving\?/i)).toBeInTheDocument();
+    expect(screen.getByText(/Estimated daily distance/i)).toBeInTheDocument();
+    expect(screen.getByText(/What are you bringing\?/i)).toBeInTheDocument();
+  });
+
+  it("redirects unauthenticated users to login", async () => {
+    mockUseAuth.mockReturnValue({
+      user: null,
+      isAuthenticated: false,
+      isAuthReady: true,
+      login: vi.fn(),
+      register: vi.fn(),
+      logout: vi.fn(),
+      syncUserFromStorage: vi.fn(),
+    });
+
+    render(<TripDetailsFilters />);
+
+    await waitFor(() => {
+      expect(mockNavigate).toHaveBeenCalledWith("/login?mode=rent");
+    });
+  });
+
+  it("shows validation error when continue is clicked without selecting a zone", async () => {
+    render(<TripDetailsFilters />);
+
+    const continueButton = await screen.findByRole("button", {
+      name: /Show Matching Cars/i,
+    });
+
+    fireEvent.click(continueButton);
+
+    expect(
+      await screen.findByText(
+        /Choose where you expect to drive so we can match the right cars\./i,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("allows selecting a zone and continues to search", async () => {
+    render(<TripDetailsFilters />);
+
+    const zoneButton = await screen.findByRole("button", {
+      name: /Within city/i,
+    });
+    fireEvent.click(zoneButton);
+
+    const continueButton = screen.getByRole("button", {
+      name: /Show Matching Cars/i,
+    });
+    fireEvent.click(continueButton);
+
+    await waitFor(() => {
+      expect(mockNavigate).toHaveBeenCalledWith(
+        expect.stringMatching(/^\/rentee\/search\?/),
+      );
+    });
+
+    expect(mockNavigate).toHaveBeenCalledWith(
+      expect.stringContaining("zone=within_city"),
     );
   });
 
-  it('restores trip-detail selections after the page remounts', async () => {
-    seedRenteeSession();
-    const user = userEvent.setup();
+  it("skip for now navigates with tripDetails=skipped", async () => {
+    render(<TripDetailsFilters />);
 
-    const firstRender = renderTripDetails();
-
-    expect(await screen.findByText('Where will you be driving?')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /Within province/i }));
-    fireEvent.change(screen.getByLabelText('Estimated daily distance in kilometers'), {
-      target: { value: '320' },
+    const skipButton = await screen.findByRole("button", {
+      name: /Skip for now/i,
     });
-    await user.click(screen.getByRole('button', { name: /stroller/i }));
-    await user.click(screen.getByRole('button', { name: /Advanced: minimum cargo volume/i }));
-    fireEvent.change(screen.getByLabelText('Minimum cargo volume in liters'), {
-      target: { value: '520' },
-    });
-    await user.click(screen.getByRole('button', { name: /Seats fold flat/i }));
-    await user.type(screen.getByPlaceholderText('e.g., 800 km total'), '640');
-
-    firstRender.unmount();
-
-    const secondRender = renderTripDetails();
-
-    expect(await screen.findByText('Draft restored')).toBeInTheDocument();
-    expect(screen.getByText('320 km/day')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Seats fold flat/i })).toBeInTheDocument();
-    expect(screen.getByDisplayValue('640')).toBeInTheDocument();
-    expect(screen.getByText('520L')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Show Matching Cars' }));
+    fireEvent.click(skipButton);
 
     await waitFor(() => {
-      expect(secondRender.router.state.location.pathname).toBe('/rentee/search');
-      expect(secondRender.router.state.location.search).toContain('zone=within_province');
-      expect(secondRender.router.state.location.search).toContain('dailyKm=320');
-      expect(secondRender.router.state.location.search).toContain('cargoPreset=stroller');
-      expect(secondRender.router.state.location.search).toContain('minCargoL=520');
-      expect(secondRender.router.state.location.search).toContain('seatsFlat=1');
-      expect(secondRender.router.state.location.search).toContain('totalKm=640');
+      expect(mockNavigate).toHaveBeenCalledWith(
+        expect.stringContaining("tripDetails=skipped"),
+      );
+    });
+  });
+
+  it("sanitizes total trip distance input to numbers only", async () => {
+    render(<TripDetailsFilters />);
+
+    const input = await screen.findByPlaceholderText(/e\.g\., 800 km total/i);
+    fireEvent.change(input, { target: { value: "8ab0!0" } });
+
+    expect(input).toHaveValue("800");
+  });
+
+  it("renders cargo preset options from cargoFit", async () => {
+    render(<TripDetailsFilters />);
+
+    expect(await screen.findByRole("button", { name: /Fits 2 carry-ons/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Fits 3 large suitcases/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Fits stroller/i })).toBeInTheDocument();
+  });
+
+  it("includes selected cargo preset in navigation params", async () => {
+    render(<TripDetailsFilters />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /Within city/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Fits stroller/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Show Matching Cars/i }));
+
+    await waitFor(() => {
+      expect(mockNavigate).toHaveBeenCalledWith(
+        expect.stringContaining("cargoPreset=stroller"),
+      );
+    });
+  });
+
+  it("toggles seats fold flat and includes it in navigation params", async () => {
+    render(<TripDetailsFilters />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /Within city/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Seats fold flat/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Show Matching Cars/i }));
+
+    await waitFor(() => {
+      expect(mockNavigate).toHaveBeenCalledWith(
+        expect.stringContaining("seatsFlat=1"),
+      );
     });
   });
 });

@@ -1,136 +1,223 @@
-import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { RouterProvider, createMemoryRouter, useLocation } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AUTH_TOKEN_STORAGE_KEY } from "../../services/authStorage";
-import { AuthProvider } from "../../context/AuthContext";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import type { ReactNode } from "react";
 import { RegisterPage } from "./RegisterPage";
+import { toast } from "sonner";
 
-const {
-  MockAuthServiceError,
-  fetchCurrentUserMock,
-  loginWithBackendMock,
-  registerWithBackendMock,
-  logoutFromBackendMock,
-  toastSuccess,
-  toastError,
-} = vi.hoisted(() => {
-  class MockAuthServiceError extends Error {
-    status: number;
-    code: string;
+const mockNavigate = vi.fn();
+const mockRegister = vi.fn();
 
-    constructor(message: string, status: number, code: string) {
-      super(message);
-      this.name = "AuthServiceError";
-      this.status = status;
-      this.code = code;
-    }
-  }
-
+vi.mock("react-router", async () => {
+  const actual = await vi.importActual<typeof import("react-router")>("react-router");
   return {
-    MockAuthServiceError,
-    fetchCurrentUserMock: vi.fn(),
-    loginWithBackendMock: vi.fn(),
-    registerWithBackendMock: vi.fn(),
-    logoutFromBackendMock: vi.fn(),
-    toastSuccess: vi.fn(),
-    toastError: vi.fn(),
+    ...actual,
+    useNavigate: () => mockNavigate,
+    Link: ({ children, to }: { children: ReactNode; to: string }) => (
+      <a href={to}>{children}</a>
+    ),
   };
 });
 
+vi.mock("../../context/authShared", () => ({
+  useAuth: () => ({
+    register: mockRegister,
+  }),
+}));
+
 vi.mock("sonner", () => ({
   toast: {
-    success: toastSuccess,
-    error: toastError,
+    success: vi.fn(),
+    error: vi.fn(),
   },
 }));
 
-vi.mock("../../services/authService", () => ({
-  AuthServiceError: MockAuthServiceError,
-  fetchCurrentUser: fetchCurrentUserMock,
-  loginWithBackend: loginWithBackendMock,
-  registerWithBackend: registerWithBackendMock,
-  logoutFromBackend: logoutFromBackendMock,
-}));
-
-function LoginLocation() {
-  const location = useLocation();
-  return <div>{`${location.pathname}${location.search}`}</div>;
-}
-
-function renderRegisterPage() {
-  const router = createMemoryRouter(
-    [
-      { path: "/register", element: <RegisterPage /> },
-      { path: "/login", element: <LoginLocation /> },
-    ],
-    { initialEntries: ["/register"] },
-  );
-
-  return render(
-    <AuthProvider>
-      <RouterProvider router={router} />
-    </AuthProvider>,
-  );
-}
-
 describe("RegisterPage", () => {
   beforeEach(() => {
-    fetchCurrentUserMock.mockReset();
-    loginWithBackendMock.mockReset();
-    registerWithBackendMock.mockReset();
-    logoutFromBackendMock.mockReset();
-    toastSuccess.mockClear();
-    toastError.mockClear();
-    localStorage.clear();
-    sessionStorage.clear();
-
-    fetchCurrentUserMock.mockRejectedValue(
-      new MockAuthServiceError("Missing authentication token", 401, "TOKEN_MISSING"),
-    );
-    logoutFromBackendMock.mockResolvedValue(undefined);
+    vi.clearAllMocks();
   });
 
-  it("keeps registration on the explicit sign-in flow without auto-login", async () => {
-    const user = userEvent.setup();
-    registerWithBackendMock.mockResolvedValue(undefined);
+  it("renders the registration form", () => {
+    render(<RegisterPage />);
 
-    renderRegisterPage();
+    expect(screen.getByLabelText(/Full Name/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Email$/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Phone Number \(optional\)/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Password$/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Create Account/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Create Account/i })).toBeInTheDocument();
+  });
 
-    await user.type(screen.getByLabelText("Full Name"), "Owner User");
-    await user.type(screen.getByLabelText("Email"), "owner@example.com");
-    await user.type(screen.getByLabelText("Password"), "password123");
-    await user.click(screen.getByRole("radio", { name: /List my car/i }));
-    await user.click(screen.getByRole("button", { name: "Create Account" }));
+  it("updates form fields when the user types", () => {
+    render(<RegisterPage />);
 
-    expect(await screen.findByText("/login?mode=list")).toBeInTheDocument();
-    expect(registerWithBackendMock).toHaveBeenCalledWith({
-      email: "owner@example.com",
-      password: "password123",
-      name: "Owner User",
-      role: "renter",
-      phone: "",
+    fireEvent.change(screen.getByLabelText(/Full Name/i), {
+      target: { value: "Jane Doe" },
     });
-    expect(localStorage.getItem(AUTH_TOKEN_STORAGE_KEY)).toBeNull();
-    expect(toastSuccess).toHaveBeenCalledWith("Account created. Please sign in.");
+    fireEvent.change(screen.getByLabelText(/^Email$/i), {
+      target: { value: "jane@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText(/Phone Number \(optional\)/i), {
+      target: { value: "+1 555-0123" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Password$/i), {
+      target: { value: "password123" },
+    });
+
+    expect(screen.getByLabelText(/Full Name/i)).toHaveValue("Jane Doe");
+    expect(screen.getByLabelText(/^Email$/i)).toHaveValue("jane@example.com");
+    expect(screen.getByLabelText(/Phone Number \(optional\)/i)).toHaveValue("+1 555-0123");
+    expect(screen.getByLabelText(/^Password$/i)).toHaveValue("password123");
   });
 
-  it("surfaces backend registration errors through the existing inline error UI", async () => {
-    const user = userEvent.setup();
-    registerWithBackendMock.mockRejectedValue(
-      new MockAuthServiceError("An account with this email already exists", 409, "CONFLICT"),
+  it("submits rentee registration successfully and redirects to rent login", async () => {
+    mockRegister.mockResolvedValue({ success: true });
+
+    render(<RegisterPage />);
+
+    fireEvent.change(screen.getByLabelText(/Full Name/i), {
+      target: { value: "Jane Doe" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Email$/i), {
+      target: { value: "jane@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Password$/i), {
+      target: { value: "password123" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Create Account/i }));
+
+    await waitFor(() => {
+      expect(mockRegister).toHaveBeenCalledWith({
+        name: "Jane Doe",
+        email: "jane@example.com",
+        phone: "",
+        password: "password123",
+        role: "rentee",
+      });
+    });
+
+    expect(toast.success).toHaveBeenCalledWith("Account created. Please sign in.");
+    expect(mockNavigate).toHaveBeenCalledWith("/login?mode=rent", { replace: true });
+  });
+
+  it("submits renter registration successfully and redirects to list login", async () => {
+    mockRegister.mockResolvedValue({ success: true });
+
+    render(<RegisterPage />);
+
+    fireEvent.change(screen.getByLabelText(/Full Name/i), {
+      target: { value: "John Owner" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Email$/i), {
+      target: { value: "john@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Password$/i), {
+      target: { value: "password123" },
+    });
+
+    fireEvent.click(screen.getByLabelText(/List my car/i));
+    fireEvent.click(screen.getByRole("button", { name: /Create Account/i }));
+
+    await waitFor(() => {
+      expect(mockRegister).toHaveBeenCalledWith({
+        name: "John Owner",
+        email: "john@example.com",
+        phone: "",
+        password: "password123",
+        role: "renter",
+      });
+    });
+
+    expect(mockNavigate).toHaveBeenCalledWith("/login?mode=list", { replace: true });
+  });
+
+  it("shows returned error message when registration fails", async () => {
+    mockRegister.mockResolvedValue({
+      success: false,
+      error: "Email already registered",
+    });
+
+    render(<RegisterPage />);
+
+    fireEvent.change(screen.getByLabelText(/Full Name/i), {
+      target: { value: "Jane Doe" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Email$/i), {
+      target: { value: "jane@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Password$/i), {
+      target: { value: "password123" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Create Account/i }));
+
+    expect(await screen.findByText("Email already registered")).toBeInTheDocument();
+    expect(toast.error).toHaveBeenCalledWith("Email already registered");
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it("falls back to generic error message when registration fails without error text", async () => {
+    mockRegister.mockResolvedValue({
+      success: false,
+    });
+
+    render(<RegisterPage />);
+
+    fireEvent.change(screen.getByLabelText(/Full Name/i), {
+      target: { value: "Jane Doe" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Email$/i), {
+      target: { value: "jane@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Password$/i), {
+      target: { value: "password123" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Create Account/i }));
+
+    expect(await screen.findByText("Registration failed")).toBeInTheDocument();
+    expect(toast.error).toHaveBeenCalledWith("Registration failed");
+  });
+
+  it("disables the submit button and shows loading text while submitting", async () => {
+    let resolveRegister: (value: { success: boolean; error?: string }) => void = () => {};
+    mockRegister.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveRegister = resolve;
+        }),
     );
 
-    renderRegisterPage();
+    render(<RegisterPage />);
 
-    await user.type(screen.getByLabelText("Full Name"), "Existing User");
-    await user.type(screen.getByLabelText("Email"), "existing@example.com");
-    await user.type(screen.getByLabelText("Password"), "password123");
-    await user.click(screen.getByRole("button", { name: "Create Account" }));
+    fireEvent.change(screen.getByLabelText(/Full Name/i), {
+      target: { value: "Jane Doe" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Email$/i), {
+      target: { value: "jane@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Password$/i), {
+      target: { value: "password123" },
+    });
 
-    expect(
-      await screen.findByText("An account with this email already exists"),
-    ).toBeInTheDocument();
-    expect(toastError).toHaveBeenCalledWith("An account with this email already exists");
+    fireEvent.click(screen.getByRole("button", { name: /Create Account/i }));
+
+    expect(screen.getByRole("button", { name: /Creating account\.\.\./i })).toBeDisabled();
+
+    resolveRegister({ success: true });
+
+    await waitFor(() => {
+      expect(mockNavigate).toHaveBeenCalled();
+    });
+  });
+
+  it("updates the sign-in link when the selected role changes", () => {
+    render(<RegisterPage />);
+
+    const signInLink = screen.getByRole("link", { name: /Sign in/i });
+    expect(signInLink).toHaveAttribute("href", "/login?mode=rent");
+
+    fireEvent.click(screen.getByLabelText(/List my car/i));
+    expect(signInLink).toHaveAttribute("href", "/login?mode=list");
   });
 });
