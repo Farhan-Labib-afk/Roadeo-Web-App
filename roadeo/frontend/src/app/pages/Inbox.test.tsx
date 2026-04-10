@@ -556,4 +556,48 @@ describe('InboxPage', () => {
     expect(screen.getByText('Mar 1, 2024')).toBeInTheDocument();
     expect(screen.getByText('Mar 2, 2024')).toBeInTheDocument();
   });
+
+  it('restores a per-thread message draft after remounting the same conversation', async () => {
+    seedRenterInboxSession();
+
+    fetchConversationsMock.mockResolvedValue([
+      buildConversation({
+        id: 'conv_restore',
+        carId: 'car_restore',
+        participants: {
+          renterId: 'owner_inbox_test',
+          renterName: 'Owner Inbox Test',
+          renteeId: 'rentee_restore',
+          renteeName: 'Alex Rider',
+        },
+      }),
+    ]);
+    fetchOwnerBookingsMock.mockResolvedValue([
+      buildBooking({
+        id: 'booking_restore',
+        carId: 'car_restore',
+        renteeId: 'rentee_restore',
+        status: 'approved',
+      }),
+    ]);
+    fetchConversationMessagesMock.mockResolvedValue({ messages: [] });
+    markConversationReadMock.mockResolvedValue({ marked: true });
+
+    const user = userEvent.setup();
+    const firstRender = renderInboxPage('/renter/messages/conv_restore?carId=car_restore');
+
+    const draftInput = await screen.findByPlaceholderText('Type your message...');
+    await user.type(draftInput, 'Still drafting pickup details');
+
+    await waitFor(() => {
+      expect(screen.getByText('Message drafts save locally on this device.')).toBeInTheDocument();
+    });
+
+    firstRender.unmount();
+
+    renderInboxPage('/renter/messages/conv_restore?carId=car_restore');
+
+    expect(await screen.findByDisplayValue('Still drafting pickup details')).toBeInTheDocument();
+    expect(screen.getByText('Draft restored from this device.')).toBeInTheDocument();
+  });
 });

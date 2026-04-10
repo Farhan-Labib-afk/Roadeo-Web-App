@@ -5,12 +5,24 @@ import { ArrowLeft, CalendarRange, Car, Check, ChevronDown, Gauge, MapPin, Route
 import type { LucideIcon } from 'lucide-react';
 import { gsap } from 'gsap';
 import { useAuth } from '../context/authShared';
+import { clearStoredDraft, readStoredDraft, writeStoredDraft } from '../services/draftStorage';
 import type { CargoPreset } from '../types';
 import { CARGO_PRESET_OPTIONS, cargoPresetLabel } from '../utils/cargoFit';
 
 type DriverMode = 'with' | 'without';
 type TripZone = 'within_city' | 'within_province' | 'cross_province' | 'not_sure';
 type PresetKey = 'city' | 'day' | 'long';
+type TripDetailsDraft = {
+  cargoPreset: CargoPreset | null;
+  dailyKm: number;
+  minCargoVolumeL: number | null;
+  requiresSeatsFoldFlat: boolean;
+  showCargoAdvanced: boolean;
+  totalKm: string;
+  zone: TripZone | null;
+};
+
+const TRIP_DETAILS_DRAFT_STORAGE_PREFIX = 'roadeo_trip_details_draft';
 
 const NOISE_TEXTURE = `url("data:image/svg+xml,${encodeURIComponent(
   "<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/></filter><rect width='180' height='180' filter='url(%23n)'/></svg>"
@@ -103,6 +115,18 @@ function normalizeCargoPreset(value: string | null): CargoPreset | null {
   return null;
 }
 
+function formatSavedAt(savedAt: string | null): string | null {
+  if (!savedAt) return null;
+
+  const parsed = new Date(savedAt);
+  if (Number.isNaN(parsed.getTime())) return null;
+
+  return new Intl.DateTimeFormat('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(parsed);
+}
+
 export function TripDetailsFilters() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
@@ -113,6 +137,8 @@ export function TripDetailsFilters() {
   const defaultTo = useMemo(() => toInputDate(addDays(new Date(), 2)), []);
 
   const [isPreparing, setIsPreparing] = useState(true);
+  const [draftRestored, setDraftRestored] = useState(false);
+  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
   const [zone, setZone] = useState<TripZone | null>(() => normalizeZone(searchParams.get('zone')));
   const [zoneError, setZoneError] = useState('');
   const [dailyKm, setDailyKm] = useState(() => {
@@ -138,6 +164,17 @@ export function TripDetailsFilters() {
 
   const activePreset = useMemo(() => presetFromKm(dailyKm), [dailyKm]);
   const progressPct = 66;
+  const draftHydratedRef = useRef(false);
+  const tripDraftStorageKey = user?.id
+    ? [
+        TRIP_DETAILS_DRAFT_STORAGE_PREFIX,
+        user.id,
+        pickup.trim().toLowerCase(),
+        fromDate,
+        toDate,
+        driverMode,
+      ].join(':')
+    : null;
 
   useEffect(() => {
     if (!isAuthReady) return;
@@ -182,7 +219,72 @@ export function TripDetailsFilters() {
     return () => ctx.revert();
   }, [isPreparing]);
 
+  useEffect(() => {
+    draftHydratedRef.current = false;
+    const restoreTimer = window.setTimeout(() => {
+      setDraftRestored(false);
+      setDraftSavedAt(null);
+
+      if (!tripDraftStorageKey) {
+        return;
+      }
+
+      const storedDraft = readStoredDraft<TripDetailsDraft>(tripDraftStorageKey);
+      if (storedDraft) {
+        setZone(storedDraft.value.zone);
+        setDailyKm(storedDraft.value.dailyKm);
+        setTotalKm(storedDraft.value.totalKm);
+        setCargoPreset(storedDraft.value.cargoPreset);
+        setMinCargoVolumeL(storedDraft.value.minCargoVolumeL);
+        setShowCargoAdvanced(storedDraft.value.showCargoAdvanced);
+        setRequiresSeatsFoldFlat(storedDraft.value.requiresSeatsFoldFlat);
+        setDraftRestored(true);
+        setDraftSavedAt(storedDraft.savedAt);
+      }
+
+      draftHydratedRef.current = true;
+    }, 0);
+
+    return () => window.clearTimeout(restoreTimer);
+  }, [tripDraftStorageKey]);
+
+  useEffect(() => {
+    if (!tripDraftStorageKey || !draftHydratedRef.current) {
+      return;
+    }
+
+    const storedDraft = writeStoredDraft<TripDetailsDraft>(tripDraftStorageKey, {
+      zone,
+      dailyKm,
+      totalKm,
+      cargoPreset,
+      minCargoVolumeL,
+      showCargoAdvanced,
+      requiresSeatsFoldFlat,
+    });
+
+    if (!storedDraft) {
+      return;
+    }
+
+    const saveTimer = window.setTimeout(() => {
+      setDraftSavedAt(storedDraft.savedAt);
+    }, 0);
+
+    return () => window.clearTimeout(saveTimer);
+  }, [
+    cargoPreset,
+    dailyKm,
+    minCargoVolumeL,
+    requiresSeatsFoldFlat,
+    showCargoAdvanced,
+    totalKm,
+    tripDraftStorageKey,
+    zone,
+  ]);
+
   if (!user) return null;
+  const formattedDraftSavedAt = formatSavedAt(draftSavedAt);
 
   const buildBaseParams = () => {
     const params = new URLSearchParams();
@@ -202,6 +304,12 @@ export function TripDetailsFilters() {
   };
 
   const onSkip = () => {
+    if (tripDraftStorageKey) {
+      clearStoredDraft(tripDraftStorageKey);
+      setDraftRestored(false);
+      setDraftSavedAt(null);
+    }
+
     const params = buildBaseParams();
     params.set('tripDetails', 'skipped');
     navigate(`/rentee/search?${params.toString()}`);
@@ -224,6 +332,12 @@ export function TripDetailsFilters() {
     if (cargoPreset) params.set('cargoPreset', cargoPreset);
     if (typeof minCargoVolumeL === 'number') params.set('minCargoL', String(minCargoVolumeL));
     if (requiresSeatsFoldFlat) params.set('seatsFlat', '1');
+
+    if (tripDraftStorageKey) {
+      clearStoredDraft(tripDraftStorageKey);
+      setDraftRestored(false);
+      setDraftSavedAt(null);
+    }
 
     navigate(`/rentee/search?${params.toString()}`);
   };
@@ -277,6 +391,16 @@ export function TripDetailsFilters() {
                 <p className="mt-3 max-w-2xl text-sm text-[#2C2F33]/74 sm:text-base">
                   Helps us show cars that fit your route and rules. Takes ~30 seconds.
                 </p>
+                <div className="mt-4 inline-flex flex-wrap items-center gap-2 rounded-full border border-[#D85C2F]/24 bg-white px-3 py-2 text-xs font-semibold text-[#121417]">
+                  <span className="rounded-full bg-[#D85C2F]/12 px-2.5 py-1 text-[#D85C2F]">
+                    {draftRestored ? 'Draft restored' : 'Autosaves locally'}
+                  </span>
+                  <span>
+                    {formattedDraftSavedAt
+                      ? `Last saved at ${formattedDraftSavedAt}`
+                      : 'Trip choices stay on this device if your connection drops.'}
+                  </span>
+                </div>
 
                 <div className="mt-6 flex flex-wrap gap-2">
                   <SummaryPill icon={MapPin} label={`Pickup: ${pickup}`} />
@@ -519,13 +643,20 @@ export function TripDetailsFilters() {
 
         <div className="trip-filter-footer fixed inset-x-0 bottom-0 z-40 border-t border-[#2C2F33]/12 bg-[#F4EFE8]/92 backdrop-blur-xl">
           <div className="mx-auto flex w-[min(100%,980px)] flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <p className="text-xs text-[#2C2F33]/66">
+                {draftRestored
+                  ? 'Draft restored from this device.'
+                  : 'Draft saves locally while you adjust trip needs.'}
+              </p>
+              <div className="flex items-center gap-2">
               <MagneticActionButton tone="ghost" onClick={onBack}>
                 Back
               </MagneticActionButton>
               <MagneticActionButton tone="ghost" onClick={onSkip}>
                 Skip for now
               </MagneticActionButton>
+              </div>
             </div>
             <MagneticActionButton tone="primary" onClick={onContinue} className="w-full sm:w-auto">
               Show Matching Cars

@@ -1,7 +1,10 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
-import { useEffect } from "react";
+import { StrictMode, useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AUTH_TOKEN_STORAGE_KEY } from "../services/authStorage";
+import {
+  AUTH_TOKEN_STORAGE_KEY,
+  writeCachedAuthUser,
+} from "../services/authStorage";
 import { AuthProvider } from "./AuthContext";
 import type { AuthContextType } from "./authShared";
 import { useAuth } from "./authShared";
@@ -65,6 +68,16 @@ function renderAuthProvider() {
   );
 }
 
+function renderStrictAuthProvider() {
+  return render(
+    <StrictMode>
+      <AuthProvider>
+        <AuthProbe />
+      </AuthProvider>
+    </StrictMode>,
+  );
+}
+
 describe("AuthProvider", () => {
   beforeEach(() => {
     latestAuth = null;
@@ -106,6 +119,30 @@ describe("AuthProvider", () => {
     expect(screen.getByTestId("user-role")).toHaveTextContent("rentee");
   });
 
+  it("rehydrates correctly in Strict Mode when a stored token exists", async () => {
+    localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, "strict-token");
+    fetchCurrentUserMock.mockResolvedValue({
+      id: "user_strict",
+      email: "strict@example.com",
+      name: "Strict User",
+      role: "renter",
+      createdAt: "2026-03-22T10:00:00Z",
+    });
+
+    renderStrictAuthProvider();
+
+    expect(screen.getByTestId("ready")).toHaveTextContent("pending");
+
+    await waitFor(() => {
+      expect(fetchCurrentUserMock).toHaveBeenCalledWith({ token: "strict-token" });
+      expect(screen.getByTestId("ready")).toHaveTextContent("ready");
+    });
+
+    expect(screen.getByTestId("authenticated")).toHaveTextContent("yes");
+    expect(screen.getByTestId("user-email")).toHaveTextContent("strict@example.com");
+    expect(screen.getByTestId("user-role")).toHaveTextContent("renter");
+  });
+
   it("clears stale tokens when bootstrap rehydration returns 401", async () => {
     localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, "stale-token");
     fetchCurrentUserMock.mockRejectedValue(
@@ -121,6 +158,28 @@ describe("AuthProvider", () => {
     expect(screen.getByTestId("authenticated")).toHaveTextContent("no");
     expect(screen.getByTestId("user-email")).toHaveTextContent("none");
     expect(localStorage.getItem(AUTH_TOKEN_STORAGE_KEY)).toBeNull();
+  });
+
+  it("falls back to the cached authenticated user when bootstrap hits a connectivity error", async () => {
+    localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, "offline-token");
+    writeCachedAuthUser({
+      id: "user_cached",
+      email: "cached@example.com",
+      name: "Cached User",
+      role: "renter",
+      createdAt: "2026-04-08T10:00:00Z",
+    });
+    fetchCurrentUserMock.mockRejectedValue(new TypeError("Failed to fetch"));
+
+    renderAuthProvider();
+
+    await waitFor(() => {
+      expect(screen.getByTestId("ready")).toHaveTextContent("ready");
+    });
+
+    expect(screen.getByTestId("authenticated")).toHaveTextContent("yes");
+    expect(screen.getByTestId("user-email")).toHaveTextContent("cached@example.com");
+    expect(screen.getByTestId("user-role")).toHaveTextContent("renter");
   });
 
   it("logs in with backend-authenticated user data and ignores the requested session role", async () => {

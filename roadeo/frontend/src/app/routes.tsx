@@ -14,6 +14,7 @@ import { NewListing } from './pages/NewListing';
 import { RenterBookings } from './pages/RenterBookings';
 import { InboxPage } from './pages/Inbox';
 import { UnifiedProfile } from './pages/UnifiedProfile';
+import { PublicProfile } from './pages/PublicProfile';
 import { Root } from './Root';
 import { routerBasenameFromBaseUrl } from './routerBase';
 import { RenterGuard, RenteeGuard, AuthGuard, GuestRoute } from './components/ProtectedRoute';
@@ -61,6 +62,7 @@ export const router = createBrowserRouter([
       { path: 'renter/earnings', element: <RenterGuard><OwnerEarnings /></RenterGuard> },
       // Role-agnostic authenticated routes
       { path: 'profile', element: <AuthGuard><UnifiedProfile /></AuthGuard> },
+      { path: 'user/:id', element: <AuthGuard><PublicProfile /></AuthGuard> },
 
       // Catch-all
       { path: '*', element: <Navigate to="/" replace /> },

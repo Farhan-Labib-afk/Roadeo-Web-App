@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { gsap } from 'gsap';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -23,6 +24,7 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu';
 import { useAuth } from '../context/authShared';
+import { clearStoredDraft, readStoredDraft, writeStoredDraft } from '../services/draftStorage';
 import {
   fetchOwnerBookings,
   fetchRenteeBookings,
@@ -46,6 +48,7 @@ import { toast } from 'sonner';
 
 /* ── filter types ─────────────────────────────────────────── */
 type ConversationFilter = 'all' | 'unread' | 'pending' | 'approved';
+const INBOX_DRAFT_STORAGE_PREFIX = 'roadeo_message_draft';
 
 /* ── noise overlay shared across all owner-studio pages ──── */
 const NOISE_TEXTURE = `url("data:image/svg+xml,${encodeURIComponent(
@@ -100,6 +103,18 @@ function roleFromPath(pathname: string): UserRole {
   return pathname.startsWith('/renter') ? 'renter' : 'rentee';
 }
 
+function formatSavedAt(savedAt: string | null): string | null {
+  if (!savedAt) return null;
+
+  const parsed = new Date(savedAt);
+  if (Number.isNaN(parsed.getTime())) return null;
+
+  return new Intl.DateTimeFormat('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(parsed);
+}
+
 /* ─────────────────────────────────────────────────────────── */
 /*  Main component                                            */
 /* ─────────────────────────────────────────────────────────── */
@@ -111,10 +126,12 @@ export function InboxPage() {
   const isMountedRef = useRef(true);
   const conversationsLoadIdRef = useRef(0);
   const messagesLoadIdRef = useRef(0);
+  const draftHydratedRef = useRef(false);
   const navigate = useNavigate();
   const location = useLocation();
   const { threadId: routeThreadId } = useParams<{ threadId?: string }>();
   const { user, logout, isAuthReady } = useAuth();
+  const { isOnline } = useOnlineStatus();
   const userId = user?.id;
 
   // Determine whether this is the renter or rentee view
@@ -143,6 +160,8 @@ export function InboxPage() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
+  const [draftRestored, setDraftRestored] = useState(false);
+  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
 
   const participantContext = useMemo<MessagingParticipantContext | null>(() => {
     if (!userId) {
@@ -155,6 +174,9 @@ export function InboxPage() {
       activeRole,
     };
   }, [activeRole, user?.name, userId]);
+  const messageDraftStorageKey = userId && selectedConvId
+    ? `${INBOX_DRAFT_STORAGE_PREFIX}:${activeRole}:${userId}:${selectedConvId}`
+    : null;
 
   /* ── redirect if not authenticated ───────────────────── */
   useEffect(() => {
@@ -347,6 +369,45 @@ export function InboxPage() {
     });
   }, [loadSelectedThread, selectedConvId]);
 
+  useEffect(() => {
+    draftHydratedRef.current = false;
+    setDraftRestored(false);
+    setDraftSavedAt(null);
+
+    if (!messageDraftStorageKey) {
+      setDraft('');
+      return;
+    }
+
+    const storedDraft = readStoredDraft<string>(messageDraftStorageKey);
+    if (storedDraft) {
+      setDraft(storedDraft.value);
+      setDraftRestored(true);
+      setDraftSavedAt(storedDraft.savedAt);
+    } else {
+      setDraft('');
+    }
+
+    draftHydratedRef.current = true;
+  }, [messageDraftStorageKey]);
+
+  useEffect(() => {
+    if (!messageDraftStorageKey || !draftHydratedRef.current) {
+      return;
+    }
+
+    if (!draft.trim()) {
+      clearStoredDraft(messageDraftStorageKey);
+      setDraftSavedAt(null);
+      return;
+    }
+
+    const storedDraft = writeStoredDraft(messageDraftStorageKey, draft);
+    if (storedDraft) {
+      setDraftSavedAt(storedDraft.savedAt);
+    }
+  }, [draft, messageDraftStorageKey]);
+
   // Sync the canonical thread route (and legacy query fallback) → selected conversation
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -477,17 +538,19 @@ export function InboxPage() {
         carId: selectedConversation?.carId,
       }),
     );
-    setDraft('');
   };
 
   const handleBack = () => {
     navigate(messagesPath);
-    setDraft('');
   };
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!draft.trim() || !selectedConv || !participantContext) return;
+    if (!isOnline) {
+      toast.error('You are offline. Your draft is saved locally until you reconnect.');
+      return;
+    }
 
     setIsSending(true);
 
@@ -514,7 +577,12 @@ export function InboxPage() {
             new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime(),
         );
       });
+      if (messageDraftStorageKey) {
+        clearStoredDraft(messageDraftStorageKey);
+      }
       setDraft('');
+      setDraftRestored(false);
+      setDraftSavedAt(null);
       toast.success('Message sent');
       void loadInboxData();
 
@@ -536,6 +604,7 @@ export function InboxPage() {
   /* ── guard: wait for auth ────────────────────────────── */
   if (!user) return null;
   const initials = initialsFromName(user.name);
+  const formattedDraftSavedAt = formatSavedAt(draftSavedAt);
 
   /* ── decide mobile visibility ────────────────────────── */
   const hasActiveThread = selectedConvId !== null;
@@ -773,26 +842,35 @@ export function InboxPage() {
                     </div>
 
                     {/* Message input */}
-                    <form
-                      onSubmit={handleSend}
-                      className="flex items-center gap-2 border-t border-[#2C2F33]/10 px-4 py-3 sm:px-5"
-                    >
-                      <input
-                        ref={inputRef}
-                        value={draft}
-                        onChange={(e) => setDraft(e.target.value)}
-                        placeholder="Type your message..."
-                        className="h-11 flex-1 rounded-full border border-[#2C2F33]/14 bg-[#F4EFE8]/60 px-4 text-sm text-[#121417] outline-none transition-colors placeholder:text-[#2C2F33]/45 focus:border-[#D85C2F]/45"
-                      />
-                      <button
-                        type="submit"
-                        disabled={!draft.trim() || isSending}
-                        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#D85C2F] text-white transition-colors hover:bg-[#121417] disabled:cursor-not-allowed disabled:opacity-40"
-                        aria-label="Send message"
-                      >
-                        <Send className="size-4" />
-                      </button>
-                    </form>
+                    <div className="border-t border-[#2C2F33]/10 px-4 py-3 sm:px-5">
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#2C2F33]/64">
+                        <p>
+                          {!isOnline
+                            ? 'Offline right now. This thread draft is saved locally until you reconnect.'
+                            : draftRestored
+                              ? 'Draft restored from this device.'
+                              : 'Message drafts save locally on this device.'}
+                        </p>
+                        {formattedDraftSavedAt && <span>Saved at {formattedDraftSavedAt}</span>}
+                      </div>
+                      <form onSubmit={handleSend} className="flex items-center gap-2">
+                        <input
+                          ref={inputRef}
+                          value={draft}
+                          onChange={(e) => setDraft(e.target.value)}
+                          placeholder="Type your message..."
+                          className="h-11 flex-1 rounded-full border border-[#2C2F33]/14 bg-[#F4EFE8]/60 px-4 text-sm text-[#121417] outline-none transition-colors placeholder:text-[#2C2F33]/45 focus:border-[#D85C2F]/45"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!draft.trim() || isSending || !isOnline}
+                          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#D85C2F] text-white transition-colors hover:bg-[#121417] disabled:cursor-not-allowed disabled:opacity-40"
+                          aria-label="Send message"
+                        >
+                          <Send className="size-4" />
+                        </button>
+                      </form>
+                    </div>
                   </>
                 ) : (
                   /* ─ Empty state: no conversation selected ─ */

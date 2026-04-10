@@ -42,6 +42,7 @@ import {
   fetchOwnerListingDetail,
   updateOwnerListing,
 } from '../services/listingService';
+import { clearStoredDraft, readStoredDraft, writeStoredDraft } from '../services/draftStorage';
 
 const FEATURE_OPTIONS = [
   'Bluetooth',
@@ -66,10 +67,35 @@ const MIN_CARGO_VOLUME_L = 120;
 const MAX_CARGO_VOLUME_L = 1200;
 const MIN_DIMENSION_CM = 40;
 const MAX_DIMENSION_CM = 240;
+const LISTING_DRAFT_STORAGE_PREFIX = 'roadeo_listing_draft';
 
 const NOISE_TEXTURE = `url("data:image/svg+xml,${encodeURIComponent(
   "<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/></filter><rect width='180' height='180' filter='url(%23n)'/></svg>"
 )}")`;
+
+const DEFAULT_LISTING_FORM_DATA = {
+  make: '',
+  model: '',
+  year: new Date().getFullYear(),
+  pricePerDay: '',
+  location: '',
+  city: 'Calgary',
+  transmission: 'automatic' as 'automatic' | 'manual',
+  fuelType: 'petrol' as 'petrol' | 'diesel' | 'electric' | 'hybrid',
+  seats: 5,
+  driverOption: 'both' as DriverOption,
+  description: '',
+  features: [] as string[],
+  images: [] as string[],
+  cargoVolumeL: 430,
+  trunkDepthCm: 90,
+  trunkWidthCm: 104,
+  trunkHeightCm: 50,
+  seatsFoldFlat: false,
+};
+
+type ListingFormData = typeof DEFAULT_LISTING_FORM_DATA;
+type ListingDraftData = Omit<ListingFormData, 'images'>;
 
 function parseDate(value: string): Date | undefined {
   const date = new Date(value);
@@ -155,6 +181,18 @@ function normalizeListingImages(images: string[]): string[] {
   ).slice(0, MAX_IMAGES);
 }
 
+function formatSavedAt(savedAt: string | null): string | null {
+  if (!savedAt) return null;
+
+  const parsed = new Date(savedAt);
+  if (Number.isNaN(parsed.getTime())) return null;
+
+  return new Intl.DateTimeFormat('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(parsed);
+}
+
 export function NewListing() {
   const { user, logout, isAuthReady } = useAuth();
   const navigate = useNavigate();
@@ -169,9 +207,12 @@ export function NewListing() {
   const [isDragActive, setIsDragActive] = useState(false);
   const [isEstimating, setIsEstimating] = useState(false);
   const [isEstimatingFeatures, setIsEstimatingFeatures] = useState(false);
+  const [listingDraftRestored, setListingDraftRestored] = useState(false);
+  const [listingDraftSavedAt, setListingDraftSavedAt] = useState<string | null>(null);
 
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [ownerConversations, setOwnerConversations] = useState<Conversation[]>([]);
+  const listingDraftHydratedRef = useRef(false);
 
   const participantContext = useMemo<MessagingParticipantContext | null>(() => {
     if (!user) return null;
@@ -183,26 +224,10 @@ export function NewListing() {
     };
   }, [user]);
 
-  const [formData, setFormData] = useState({
-    make: '',
-    model: '',
-    year: new Date().getFullYear(),
-    pricePerDay: '',
-    location: '',
-    city: 'Calgary',
-    transmission: 'automatic' as 'automatic' | 'manual',
-    fuelType: 'petrol' as 'petrol' | 'diesel' | 'electric' | 'hybrid',
-    seats: 5,
-    driverOption: 'both' as DriverOption,
-    description: '',
-    features: [] as string[],
-    images: [] as string[],
-    cargoVolumeL: 430,
-    trunkDepthCm: 90,
-    trunkWidthCm: 104,
-    trunkHeightCm: 50,
-    seatsFoldFlat: false,
-  });
+  const [formData, setFormData] = useState(DEFAULT_LISTING_FORM_DATA);
+  const listingDraftStorageKey = !isEditMode && user?.id
+    ? `${LISTING_DRAFT_STORAGE_PREFIX}:${user.id}`
+    : null;
 
   useEffect(() => {
     if (!isAuthReady) return;
@@ -317,6 +342,59 @@ export function NewListing() {
       cancelled = true;
     };
   }, [id, isEditMode, navigate, user]);
+
+  useEffect(() => {
+    listingDraftHydratedRef.current = false;
+    setListingDraftRestored(false);
+    setListingDraftSavedAt(null);
+
+    if (!listingDraftStorageKey) {
+      return;
+    }
+
+    const storedDraft = readStoredDraft<ListingDraftData>(listingDraftStorageKey);
+    if (storedDraft) {
+      setFormData((current) => ({
+        ...DEFAULT_LISTING_FORM_DATA,
+        ...storedDraft.value,
+        images: current.images,
+      }));
+      setListingDraftRestored(true);
+      setListingDraftSavedAt(storedDraft.savedAt);
+    }
+
+    listingDraftHydratedRef.current = true;
+  }, [listingDraftStorageKey]);
+
+  useEffect(() => {
+    if (!listingDraftStorageKey || !listingDraftHydratedRef.current) {
+      return;
+    }
+
+    const draftValue: ListingDraftData = {
+      make: formData.make,
+      model: formData.model,
+      year: formData.year,
+      pricePerDay: formData.pricePerDay,
+      location: formData.location,
+      city: formData.city,
+      transmission: formData.transmission,
+      fuelType: formData.fuelType,
+      seats: formData.seats,
+      driverOption: formData.driverOption,
+      description: formData.description,
+      features: formData.features,
+      cargoVolumeL: formData.cargoVolumeL,
+      trunkDepthCm: formData.trunkDepthCm,
+      trunkWidthCm: formData.trunkWidthCm,
+      trunkHeightCm: formData.trunkHeightCm,
+      seatsFoldFlat: formData.seatsFoldFlat,
+    };
+    const storedDraft = writeStoredDraft(listingDraftStorageKey, draftValue);
+    if (storedDraft) {
+      setListingDraftSavedAt(storedDraft.savedAt);
+    }
+  }, [formData, listingDraftStorageKey]);
 
   const ownerBookings = useMemo(
     () => bookings.filter((booking) => booking.ownerId === user?.id),
@@ -563,6 +641,11 @@ export function NewListing() {
         ...listingPayload,
         available: true,
       });
+      if (listingDraftStorageKey) {
+        clearStoredDraft(listingDraftStorageKey);
+        setListingDraftRestored(false);
+        setListingDraftSavedAt(null);
+      }
       toast.success('Car listing created successfully!');
       navigate('/renter/listings');
     } catch (error) {
@@ -588,6 +671,7 @@ export function NewListing() {
   if (!user) return null;
 
   const initials = initialsFromName(user.name);
+  const formattedListingDraftSavedAt = formatSavedAt(listingDraftSavedAt);
 
   return (
     <div className="relative min-h-screen overflow-x-clip bg-[#F4EFE8] text-[#121417] [font-family:'Plus_Jakarta_Sans','Outfit',sans-serif]">
@@ -775,6 +859,23 @@ export function NewListing() {
                   <p className="mt-3 max-w-2xl text-sm text-[#2C2F33]/74 sm:text-base">
                     Add complete details and upload at least {MIN_IMAGES} photos so rentees can book with confidence.
                   </p>
+                  {!isEditMode && (
+                    <>
+                      <div className="mt-4 inline-flex flex-wrap items-center gap-2 rounded-full border border-[#D85C2F]/28 bg-[#FFF7EF] px-3 py-2 text-xs font-semibold text-[#121417]">
+                        <span className="rounded-full bg-[#D85C2F]/12 px-2.5 py-1 text-[#D85C2F]">
+                          {listingDraftRestored ? 'Draft restored' : 'Autosaves locally'}
+                        </span>
+                        <span>
+                          {formattedListingDraftSavedAt
+                            ? `Last saved at ${formattedListingDraftSavedAt}`
+                            : 'Vehicle details stay on this device if the internet drops.'}
+                        </span>
+                      </div>
+                      <p className="mt-2 text-xs text-[#2C2F33]/62">
+                        Text, pricing, cargo specs, and features restore after a reconnect or refresh. Re-add photos after a full reload if needed.
+                      </p>
+                    </>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap gap-2">
