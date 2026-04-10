@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { validate, validateParams } from '../middleware/validate.js';
 import { authenticate } from '../middleware/auth.js';
-import { getCurrentProfile, updateProfile, getPreferences, updatePreferences, getPublicProfile, getOwnerStatus } from '../services/user.service.js';
+import { getCurrentProfile, updateProfile, getPreferences, updatePreferences, getPublicProfile, getOwnerStatus, changePassword } from '../services/user.service.js';
 
 const router = Router();
 const phoneSchema = z.string().trim().regex(/^[0-9+(). -]{7,20}$/, 'Phone number format is invalid');
@@ -81,6 +81,26 @@ router.patch('/me', authenticate, validate(updateProfileSchema), async (req, res
     await updateProfile(req.user!.userId, req.body);
     const user = await getCurrentProfile(req.user!.userId);
     res.status(200).json(user);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * PATCH /api/me/password
+ *
+ * Change the authenticated user's password.
+ * Requires the current password for verification before applying the new one.
+ */
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, 'Current password is required'),
+  newPassword: z.string().min(8, 'New password must be at least 8 characters'),
+});
+
+router.patch('/me/password', authenticate, validate(changePasswordSchema), async (req, res, next) => {
+  try {
+    await changePassword(req.user!.userId, req.body.currentPassword, req.body.newPassword);
+    res.status(200).json({ message: 'Password updated successfully' });
   } catch (err) {
     next(err);
   }
