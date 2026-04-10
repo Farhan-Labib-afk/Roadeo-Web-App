@@ -45,6 +45,7 @@ import {
 } from '../services/messagingNavigation';
 import type { Booking, Conversation, Message, UserRole } from '../types';
 import { toast } from 'sonner';
+import { formatDateOnlyRange } from '../utils/dateOnly';
 
 /* ── filter types ─────────────────────────────────────────── */
 type ConversationFilter = 'all' | 'unread' | 'pending' | 'approved';
@@ -948,9 +949,7 @@ function BookingContextCard({ booking, carInfo }: { booking: Booking; carInfo?: 
     cancelled: 'border-[#2C2F33]/20 bg-[#F4EFE8] text-[#2C2F33]',
   };
 
-  const startDate = new Date(booking.startDate);
-  const endDate = new Date(booking.endDate);
-  const dateFormatter = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+  const bookingDates = formatDateOnlyRange(booking.startDate, booking.endDate);
 
   return (
     <div className="border-b border-[#2C2F33]/10 bg-[#FFF7EF]/60 px-4 py-3 sm:px-5">
@@ -961,7 +960,7 @@ function BookingContextCard({ booking, carInfo }: { booking: Booking; carInfo?: 
             {getBookingContextCarLabel(booking, carInfo)}
           </span>
           <span className="text-[#2C2F33]/40">·</span>
-          <span>{dateFormatter.format(startDate)} – {dateFormatter.format(endDate)}</span>
+          <span>{bookingDates}</span>
           <span className="text-[#2C2F33]/40">·</span>
           <span>${booking.totalPrice} total</span>
         </div>

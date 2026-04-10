@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { RouterProvider, createMemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -153,8 +154,8 @@ function buildOwnerBooking(owner: User, car: Car, overrides: Partial<Booking>): 
     renteeName: overrides.renteeName ?? "Rentee Dashboard",
     renteeEmail: overrides.renteeEmail ?? "rentee-dashboard@example.com",
     ownerId: owner.id,
-    startDate: overrides.startDate ?? "2026-04-10T09:00:00Z",
-    endDate: overrides.endDate ?? "2026-04-12T18:00:00Z",
+    startDate: overrides.startDate ?? "2026-04-10",
+    endDate: overrides.endDate ?? "2026-04-12",
     totalPrice: overrides.totalPrice ?? 234,
     status: overrides.status ?? "pending",
     message: overrides.message,
@@ -198,6 +199,14 @@ function buildConversation(owner: User, car: Car, overrides: Partial<Conversatio
 }
 
 function renderRenterDashboardPage() {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+      },
+    },
+  });
+
   const router = createMemoryRouter(
     [
       { path: "/renter/dashboard", element: <RenterDashboard /> },
@@ -210,9 +219,11 @@ function renderRenterDashboardPage() {
   );
 
   return render(
-    <AuthProvider>
-      <RouterProvider router={router} />
-    </AuthProvider>,
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <RouterProvider router={router} />
+      </AuthProvider>
+    </QueryClientProvider>,
   );
 }
 
@@ -251,8 +262,8 @@ describe("RenterDashboard", () => {
         id: "booking_approved_dashboard",
         status: "approved",
         renteeName: "Approved Guest",
-        startDate: "2026-04-18T09:00:00Z",
-        endDate: "2026-04-20T18:00:00Z",
+        startDate: "2026-04-18",
+        endDate: "2026-04-20",
       }),
     ]);
     fetchOwnerListingsMock.mockResolvedValue([ownerCar]);
@@ -262,6 +273,43 @@ describe("RenterDashboard", () => {
     expect(await screen.findByText("Pending Guest")).toBeInTheDocument();
     expect(screen.getByText("Upcoming bookings")).toBeInTheDocument();
     expect(screen.getAllByText("Mazda CX-5 2024").length).toBeGreaterThan(0);
+  });
+
+  it("moves an approved request from pending to upcoming through the shared owner booking cache", async () => {
+    const user = userEvent.setup();
+    const { owner, ownerCar } = seedRenterDashboardSession();
+    seedBackendAuthToken();
+
+    const pendingBooking = buildOwnerBooking(owner, ownerCar, {
+      id: "booking_sync_dashboard",
+      status: "pending",
+      renteeName: "Sync Guest",
+      startDate: "2026-04-18",
+      endDate: "2026-04-20",
+    });
+    const approvedBooking: Booking = {
+      ...pendingBooking,
+      status: "approved",
+      updatedAt: "2026-03-25T10:00:00Z",
+    };
+
+    fetchOwnerBookingsMock.mockResolvedValueOnce([pendingBooking]).mockResolvedValue([approvedBooking]);
+    fetchOwnerListingsMock.mockResolvedValue([ownerCar]);
+    approveBookingRequestMock.mockResolvedValue(approvedBooking);
+
+    renderRenterDashboardPage();
+
+    expect(await screen.findByText("Sync Guest")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+
+    await waitFor(() => {
+      expect(approveBookingRequestMock).toHaveBeenCalledWith("booking_sync_dashboard");
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("No pending requests right now.")).toBeInTheDocument();
+      expect(screen.getByText("Apr 18 - Apr 20")).toBeInTheDocument();
+    });
   });
 
   it("loads unread summaries from backend conversations and opens canonical renter threads", async () => {

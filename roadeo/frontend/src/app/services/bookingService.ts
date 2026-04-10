@@ -1,5 +1,11 @@
 import type { Booking, BookingStatus, Car } from "../types";
 import { readAuthToken } from "./authStorage";
+import {
+  compareDateOnly,
+  isDateOnly,
+  normalizeDateOnly,
+  todayDateOnly,
+} from "../utils/dateOnly";
 
 const DEFAULT_API_BASE_URL = "http://localhost:4000";
 
@@ -139,6 +145,10 @@ function readString(value: unknown, field: string): string {
   throw new Error(`Invalid booking payload: expected string for ${field}`);
 }
 
+function readDateOnly(value: unknown, field: string): string {
+  return normalizeDateOnly(readString(value, field));
+}
+
 function readOptionalString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value : undefined;
 }
@@ -235,8 +245,8 @@ export function normalizeBooking(value: unknown): Booking {
     renteeName,
     renteeEmail,
     ownerId: readString(record.ownerId, "booking.ownerId"),
-    startDate: readString(record.startDate, "booking.startDate"),
-    endDate: readString(record.endDate, "booking.endDate"),
+    startDate: readDateOnly(record.startDate, "booking.startDate"),
+    endDate: readDateOnly(record.endDate, "booking.endDate"),
     totalPrice: readNumber(record.totalPrice, "booking.totalPrice"),
     status: readString(record.status, "booking.status") as BookingStatus,
     message: readOptionalString(record.message),
@@ -265,14 +275,14 @@ export function normalizeBookedDateRanges(value: unknown): BookedDateRange[] {
     }
 
     return {
-      startDate: readString(record.startDate, "bookedDates.startDate"),
-      endDate: readString(record.endDate, "bookedDates.endDate"),
+      startDate: readDateOnly(record.startDate, "bookedDates.startDate"),
+      endDate: readDateOnly(record.endDate, "bookedDates.endDate"),
     };
   });
 }
 
 export function isUpcomingBooking(booking: Booking, now = new Date()): boolean {
-  return booking.status === "approved" && new Date(booking.endDate).getTime() >= now.getTime();
+  return booking.status === "approved" && compareDateOnly(booking.endDate, todayDateOnly(now)) > 0;
 }
 
 export function buildBookingListQuery(filters: BookingListFilters = {}): BookingListQuery {
@@ -365,11 +375,17 @@ export function buildCreateBookingRequestBody(
   input: CreateBookingPayload,
 ): CreateBookingRequestBody {
   const message = input.message?.trim();
+  const startDate = input.startDate.trim();
+  const endDate = input.endDate.trim();
+
+  if (!isDateOnly(startDate) || !isDateOnly(endDate)) {
+    throw new Error("Booking dates must use YYYY-MM-DD format");
+  }
 
   return {
     carId: input.carId.trim(),
-    startDate: input.startDate.trim(),
-    endDate: input.endDate.trim(),
+    startDate,
+    endDate,
     ...(message ? { message } : {}),
   };
 }

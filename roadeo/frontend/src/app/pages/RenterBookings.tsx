@@ -1,5 +1,6 @@
 ﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bell,
   CalendarDays,
@@ -55,6 +56,15 @@ import { buildInboxPath } from '../services/messagingNavigation';
 import type { Booking, Car as CarType, Conversation } from '../types';
 import { toast } from 'sonner';
 import { readAuthToken } from '../services/authStorage';
+import { ownerBookingsQueryKey, upsertOwnerBookingInCache } from '../services/ownerBookingQueries';
+import {
+  compareDateOnly,
+  dateOnlyToCalendarDate,
+  dateOnlyToUtcMs,
+  daysBetweenDateOnly,
+  formatDateOnlyRange,
+  todayDateOnly,
+} from '../utils/dateOnly';
 
 type TabKey = 'pending' | 'approved' | 'history';
 type SortMode = 'latest' | 'start_soonest' | 'price_high' | 'price_low';
@@ -85,25 +95,12 @@ function parseDate(value: string): Date | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
-function floorDay(value: Date): Date {
-  const next = new Date(value);
-  next.setHours(0, 0, 0, 0);
-  return next;
-}
-
 function formatDateRange(startDate: string, endDate: string): string {
-  const start = parseDate(startDate);
-  const end = parseDate(endDate);
-  if (!start || !end) return 'Dates pending';
-  const formatter = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
-  return `${formatter.format(start)} - ${formatter.format(end)}`;
+  return formatDateOnlyRange(startDate, endDate);
 }
 
 function daysBetween(startDate: string, endDate: string): number {
-  const start = parseDate(startDate);
-  const end = parseDate(endDate);
-  if (!start || !end) return 1;
-  return Math.max(1, Math.ceil((end.getTime() - start.getTime()) / DAY_MS));
+  return Math.max(1, daysBetweenDateOnly(startDate, endDate));
 }
 
 function formatRequestedDate(value: string): string {
@@ -119,12 +116,7 @@ function formatRequestedDate(value: string): string {
 }
 
 function startsInLabel(startDate: string): string {
-  const start = parseDate(startDate);
-  if (!start) return 'Trip dates pending';
-
-  const today = floorDay(new Date());
-  const tripStart = floorDay(start);
-  const deltaDays = Math.ceil((tripStart.getTime() - today.getTime()) / DAY_MS);
+  const deltaDays = Math.ceil((dateOnlyToUtcMs(startDate) - dateOnlyToUtcMs(todayDateOnly())) / DAY_MS);
 
   if (deltaDays > 1) return `Starts in ${deltaDays} days`;
   if (deltaDays === 1) return 'Starts tomorrow';
@@ -165,9 +157,9 @@ function sortBookingsByRecentActivity(bookings: Booking[]): Booking[] {
 
 export function RenterBookings() {
   const pageRef = useRef<HTMLDivElement | null>(null);
-  const loadingTimerRef = useRef<number | null>(null);
 
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { user, logout, isAuthReady } = useAuth();
   const participantContext = useMemo<MessagingParticipantContext | null>(() => {
     if (!user) {
@@ -181,12 +173,8 @@ export function RenterBookings() {
     };
   }, [user]);
 
-  const [bookings, setBookings] = useState<Booking[]>([]);
-  const [cars, setCars] = useState<CarType[]>([]);
   const [ownerConversations, setOwnerConversations] = useState<Conversation[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
   const [isScrolled, setIsScrolled] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<TabKey>('pending');
   const [searchValue, setSearchValue] = useState('');
@@ -196,6 +184,27 @@ export function RenterBookings() {
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
   const [rejectNote, setRejectNote] = useState('');
   const [mutatingBookingId, setMutatingBookingId] = useState<string | null>(null);
+
+  const ownerBookingsQuery = useQuery({
+    queryKey: ownerBookingsQueryKey(user?.id),
+    queryFn: async () => {
+      const authToken = readAuthToken();
+      return sortBookingsByRecentActivity(
+        await fetchOwnerBookings(undefined, authToken ? { token: authToken } : undefined)
+      );
+    },
+    enabled: !!user,
+  });
+  const bookings = ownerBookingsQuery.data ?? [];
+  const cars = useMemo(
+    () =>
+      bookings
+        .map((booking) => booking.car)
+        .filter((car): car is CarType => Boolean(car)),
+    [bookings]
+  );
+  const isLoading = ownerBookingsQuery.isLoading;
+  const errorMessage = ownerBookingsQuery.isError ? 'Could not load booking requests right now.' : null;
 
   useEffect(() => {
     if (!isAuthReady) return;
@@ -229,52 +238,8 @@ export function RenterBookings() {
     }
   }, [participantContext]);
 
-  const loadOwnerBookings = useCallback(
-    async (showSkeleton: boolean) => {
-      if (!user) return;
-
-      if (loadingTimerRef.current) {
-        window.clearTimeout(loadingTimerRef.current);
-        loadingTimerRef.current = null;
-      }
-
-      if (showSkeleton) setIsLoading(true);
-      setErrorMessage(null);
-
-      try {
-        const authToken = readAuthToken();
-        const resolvedBookings = sortBookingsByRecentActivity(
-          await fetchOwnerBookings(undefined, authToken ? { token: authToken } : undefined)
-        );
-
-        setCars(
-          resolvedBookings
-            .map((booking) => booking.car)
-            .filter((car): car is CarType => Boolean(car))
-        );
-        setBookings(resolvedBookings);
-
-        if (showSkeleton) {
-          loadingTimerRef.current = window.setTimeout(() => {
-            setIsLoading(false);
-            loadingTimerRef.current = null;
-          }, 340);
-        } else {
-          setIsLoading(false);
-        }
-      } catch {
-        setErrorMessage('Could not load booking requests right now.');
-        setIsLoading(false);
-      }
-    },
-    [user]
-  );
-
   useEffect(() => {
     if (!user) return;
-    const initialLoadId = window.setTimeout(() => {
-      void loadOwnerBookings(true);
-    }, 0);
     const initialConversationsLoadId = window.setTimeout(() => {
       void loadOwnerConversationSummaries();
     }, 0);
@@ -282,20 +247,10 @@ export function RenterBookings() {
       void loadOwnerConversationSummaries();
     }, 5000);
     return () => {
-      window.clearTimeout(initialLoadId);
       window.clearTimeout(initialConversationsLoadId);
       window.clearInterval(intervalId);
     };
-  }, [loadOwnerBookings, loadOwnerConversationSummaries, user]);
-
-  useEffect(() => {
-    return () => {
-      if (loadingTimerRef.current) {
-        window.clearTimeout(loadingTimerRef.current);
-        loadingTimerRef.current = null;
-      }
-    };
-  }, []);
+  }, [loadOwnerConversationSummaries, user]);
 
   const conversationsByBookingKey = useMemo(() => {
     const map = new Map<string, Conversation>();
@@ -371,10 +326,7 @@ export function RenterBookings() {
 
     return searched.sort((a, b) => {
       if (sortMode === 'start_soonest') {
-        return (
-          (parseDate(a.booking.startDate)?.getTime() ?? Number.POSITIVE_INFINITY) -
-          (parseDate(b.booking.startDate)?.getTime() ?? Number.POSITIVE_INFINITY)
-        );
+        return compareDateOnly(a.booking.startDate, b.booking.startDate);
       }
       if (sortMode === 'price_high') {
         return b.booking.totalPrice - a.booking.totalPrice;
@@ -396,7 +348,7 @@ export function RenterBookings() {
     const earlier: BookingCardView[] = [];
 
     filteredRows.forEach((row) => {
-      const referenceDate = parseDate(row.booking.updatedAt) || parseDate(row.booking.endDate);
+      const referenceDate = parseDate(row.booking.updatedAt) || dateOnlyToCalendarDate(row.booking.endDate);
       if (!referenceDate) {
         earlier.push(row);
         return;
@@ -422,11 +374,8 @@ export function RenterBookings() {
   );
 
   const upcomingApprovedCount = useMemo(() => {
-    const today = floorDay(new Date());
-    return approvedRows.filter((row) => {
-      const endDate = parseDate(row.booking.endDate);
-      return endDate ? floorDay(endDate) >= today : false;
-    }).length;
+    const today = todayDateOnly();
+    return approvedRows.filter((row) => compareDateOnly(row.booking.endDate, today) > 0).length;
   }, [approvedRows]);
 
   useEffect(() => {
@@ -450,13 +399,13 @@ export function RenterBookings() {
 
   const clearSearch = () => setSearchValue('');
 
-  const applyUpdatedBooking = useCallback((updated: Booking) => {
-    setBookings((current) =>
-      sortBookingsByRecentActivity(
-        current.map((item) => (item.id === updated.id ? updated : item))
-      )
-    );
-  }, []);
+  const applyUpdatedBooking = useCallback(
+    (updated: Booking) => {
+      upsertOwnerBookingInCache(queryClient, user?.id, updated);
+      void queryClient.invalidateQueries({ queryKey: ownerBookingsQueryKey(user?.id) });
+    },
+    [queryClient, user?.id]
+  );
 
   const handleBookingMutationError = useCallback(
     (error: unknown, fallbackMessage: string) => {
@@ -998,7 +947,7 @@ export function RenterBookings() {
                 <p className="mt-2 text-sm text-[#2C2F33]/74">Please try loading your requests again.</p>
                 <button
                   type="button"
-                  onClick={() => void loadOwnerBookings(true)}
+                  onClick={() => void ownerBookingsQuery.refetch()}
                   className="mt-5 inline-flex min-h-11 items-center justify-center rounded-full border border-[#2C2F33]/14 bg-white px-5 text-sm font-semibold text-[#121417] transition-colors hover:border-[#121417] hover:bg-[#121417] hover:text-white"
                 >
                   Retry

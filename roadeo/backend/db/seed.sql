@@ -191,32 +191,48 @@ INSERT INTO cars (id, owner_id, owner_name_snapshot, make, model, year, image_ur
     true, '["8 Seats", "AWD", "Large Cargo Space", "Parking Assist"]', '2026-02-02T14:55:00Z')
 ON CONFLICT (id) DO NOTHING;
 
+UPDATE cars
+SET featured_by_admin = true
+WHERE id IN ('car_4', 'car_10');
+
+UPDATE cars
+SET
+  admin_status = 'review',
+  admin_status_reason = 'Waiting on refreshed interior photos before the listing can go live again.'
+WHERE id = 'car_6';
+
+UPDATE cars
+SET
+  admin_status = 'hidden',
+  admin_status_reason = 'Temporarily hidden while vehicle coverage details are reviewed.'
+WHERE id = 'car_16';
+
 -- ============================================================
 -- Bookings (various states for demo)
 -- ============================================================
 INSERT INTO bookings (id, car_id, rentee_id, owner_id, rentee_name_snapshot, rentee_email_snapshot, start_date, end_date, total_price, status, message, created_at) VALUES
   ('booking_1', 'car_1', 'user_2', 'user_1', 'Alex Chen', 'alex@example.com',
-    '2026-03-14T00:00:00Z', '2026-03-17T00:00:00Z', 147.00, 'approved',
+    '2026-03-14', '2026-03-17', 147.00, 'approved',
     'Need a car for a weekend trip to Banff!', '2026-03-10T09:00:00Z'),
 
   ('booking_2', 'car_4', 'user_2', 'mock_owner_2', 'Alex Chen', 'alex@example.com',
-    '2026-03-20T00:00:00Z', '2026-03-25T00:00:00Z', 460.00, 'pending',
+    '2026-04-20', '2026-04-25', 460.00, 'pending',
     'Would love to try the Tesla for a road trip.', '2026-03-15T14:30:00Z'),
 
   ('booking_3', 'car_7', 'user_2', 'mock_owner_5', 'Alex Chen', 'alex@example.com',
-    '2026-02-01T00:00:00Z', '2026-02-05T00:00:00Z', 296.00, 'completed',
+    '2026-02-01', '2026-02-05', 296.00, 'completed',
     'Needed a car for moving.', '2026-01-28T11:00:00Z'),
 
   ('booking_4', 'car_5', 'user_2', 'mock_owner_3', 'Alex Chen', 'alex@example.com',
-    '2026-03-01T00:00:00Z', '2026-03-03T00:00:00Z', 256.00, 'rejected',
+    '2026-03-01', '2026-03-03', 256.00, 'rejected',
     'Hoping to take the M3 for a spin.', '2026-02-25T16:00:00Z'),
 
   ('booking_5', 'car_2', 'user_2', 'user_1', 'Alex Chen', 'alex@example.com',
-    '2026-04-01T00:00:00Z', '2026-04-05T00:00:00Z', 272.00, 'pending',
+    '2026-04-15', '2026-04-19', 272.00, 'pending',
     'Planning a family trip.', '2026-03-20T10:00:00Z'),
 
   ('booking_6', 'car_10', 'user_2', 'mock_owner_8', 'Alex Chen', 'alex@example.com',
-    '2026-01-15T00:00:00Z', '2026-01-20T00:00:00Z', 485.00, 'completed',
+    '2026-01-15', '2026-01-20', 485.00, 'completed',
     'Ski trip with friends.', '2026-01-10T08:00:00Z')
 ON CONFLICT (id) DO NOTHING;
 

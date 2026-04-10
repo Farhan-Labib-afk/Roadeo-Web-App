@@ -5,6 +5,7 @@ import {
   hasActiveCargoFilters,
   type CargoFitStatus,
 } from '../utils/cargoFit';
+import { normalizeDateOnly } from '../utils/dateOnly';
 
 export type DriverMode = 'with' | 'without';
 export type TravelZone = 'city' | 'province' | 'canada' | 'unsure';
@@ -246,6 +247,14 @@ function normalizeInventoryCar(value: unknown): Car {
     seatsFoldFlat: readBoolean(record.seatsFoldFlat, 'car.seatsFoldFlat'),
     description: readString(record.description, 'car.description'),
     available: readBoolean(record.available, 'car.available'),
+    adminStatus:
+      record.adminStatus === 'approved' ||
+      record.adminStatus === 'review' ||
+      record.adminStatus === 'hidden'
+        ? record.adminStatus
+        : undefined,
+    adminStatusReason: readOptionalString(record.adminStatusReason),
+    featuredByAdmin: typeof record.featuredByAdmin === 'boolean' ? record.featuredByAdmin : undefined,
     features: Array.isArray(record.features)
       ? record.features.filter((item): item is string => typeof item === 'string')
       : [],
@@ -279,8 +288,8 @@ function normalizeBookedDateRanges(value: unknown): InventoryBookedDateRange[] {
 
       try {
         return {
-          startDate: readString(record.startDate, 'bookedDateRanges.startDate'),
-          endDate: readString(record.endDate, 'bookedDateRanges.endDate'),
+          startDate: normalizeDateOnly(readString(record.startDate, 'bookedDateRanges.startDate')),
+          endDate: normalizeDateOnly(readString(record.endDate, 'bookedDateRanges.endDate')),
         };
       } catch {
         return null;
@@ -500,6 +509,7 @@ export function deriveInventoryTraits(car: Car): InventoryTraits {
     carType,
     zoneBadge,
     badges: [
+      ...(car.featuredByAdmin ? ['Featured by Roadeo'] : []),
       `${includedKmPerDay} km/day included`,
       zoneBadge,
       driverBadge,

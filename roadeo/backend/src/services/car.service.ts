@@ -10,6 +10,24 @@ const MIN_CAR_IMAGES = 3;
 const MAX_CAR_IMAGES = 6;
 const ARCHIVE_RETENTION_DAYS = 90;
 const ARCHIVE_RETENTION_MS = ARCHIVE_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+const BOOKING_TIME_ZONE = 'America/Edmonton';
+
+function todayDateOnly(): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: BOOKING_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const year = parts.find((part) => part.type === 'year')?.value;
+  const month = parts.find((part) => part.type === 'month')?.value;
+  const day = parts.find((part) => part.type === 'day')?.value;
+  return `${year}-${month}-${day}`;
+}
+
+function normalizeDateOnly(value: string | Date): string {
+  return value instanceof Date ? value.toISOString().slice(0, 10) : value;
+}
 
 function normalizeImageUrls(imageUrls: string[] | undefined): string[] {
   if (!Array.isArray(imageUrls)) {
@@ -340,7 +358,12 @@ export async function getCarById(carId: string) {
     .from(cars)
     .innerJoin(users, eq(cars.ownerId, users.id))
     .leftJoin(userProfiles, eq(cars.ownerId, userProfiles.userId))
-    .where(and(eq(cars.id, carId), sql`${cars.deletedAt} IS NULL`))
+    .where(and(
+      eq(cars.id, carId),
+      sql`${cars.deletedAt} IS NULL`,
+      eq(cars.adminStatus, 'approved'),
+      eq(users.accountStatus, 'active'),
+    ))
     .limit(1);
 
   if (result.length === 0) {
@@ -384,7 +407,12 @@ export async function getInventoryCarById(carId: string) {
     .where(eq(cars.id, carId))
     .limit(1);
 
-  if (result.length === 0 || !result[0].car.available || result[0].car.deletedAt !== null) {
+  if (
+    result.length === 0 ||
+    !result[0].car.available ||
+    result[0].car.deletedAt !== null ||
+    result[0].car.adminStatus !== 'approved'
+  ) {
     throw new AppError(404, 'NOT_FOUND', 'Car listing not found');
   }
 
@@ -418,7 +446,10 @@ export async function getInventoryCarById(carId: string) {
     },
     traits,
     cargoPresets,
-    bookedDateRanges,
+    bookedDateRanges: bookedDateRanges.map((range) => ({
+      startDate: normalizeDateOnly(range.startDate),
+      endDate: normalizeDateOnly(range.endDate),
+    })),
   };
 }
 
@@ -501,6 +532,9 @@ export async function createCar(ownerId: string, data: {
     seatsFoldFlat: sanitizedCargo.seatsFoldFlat,
     description: data.description,
     features: data.features || [],
+    adminStatus: 'review',
+    adminStatusReason: 'New listing is waiting for platform review.',
+    featuredByAdmin: false,
   }).returning();
 
   return mapCarRecordToApiCar(result[0]);
@@ -581,6 +615,27 @@ export async function updateCar(carId: string, ownerId: string, data: {
   if (data.available !== undefined) updates.available = data.available;
   if (data.features !== undefined) updates.features = data.features;
 
+  const moderationSensitiveUpdate =
+    data.make !== undefined ||
+    data.model !== undefined ||
+    data.year !== undefined ||
+    data.imageUrl !== undefined ||
+    data.imageUrls !== undefined ||
+    data.location !== undefined ||
+    data.city !== undefined ||
+    data.description !== undefined ||
+    data.pricePerDay !== undefined ||
+    data.features !== undefined ||
+    data.transmission !== undefined ||
+    data.fuelType !== undefined ||
+    data.seats !== undefined ||
+    data.driverOption !== undefined ||
+    data.cargoVolumeL !== undefined ||
+    data.trunkDepthCm !== undefined ||
+    data.trunkWidthCm !== undefined ||
+    data.trunkHeightCm !== undefined ||
+    data.seatsFoldFlat !== undefined;
+
   const cargoInputsTouched =
     data.make !== undefined ||
     data.model !== undefined ||
@@ -613,6 +668,11 @@ export async function updateCar(carId: string, ownerId: string, data: {
     updates.trunkWidthCm = sanitizedCargo.trunkWidthCm;
     updates.trunkHeightCm = sanitizedCargo.trunkHeightCm;
     updates.seatsFoldFlat = sanitizedCargo.seatsFoldFlat;
+  }
+
+  if (moderationSensitiveUpdate && existing[0].adminStatus === 'approved') {
+    updates.adminStatus = 'review';
+    updates.adminStatusReason = 'Listing changes are waiting for platform review.';
   }
 
   const result = await db.update(cars)
@@ -697,7 +757,7 @@ export async function deleteCar(carId: string, ownerId: string) {
     throw new AppError(403, 'NOT_OWNER', 'You can only delete your own listings');
   }
 
-  const now = new Date();
+  const today = todayDateOnly();
 
   const blockingBookings = await db.select({
     id: bookings.id,
@@ -709,7 +769,7 @@ export async function deleteCar(carId: string, ownerId: string) {
       eq(bookings.carId, carId),
       sql`(
         ${bookings.status} = 'pending'
-        OR (${bookings.status} = 'approved' AND ${bookings.endDate} >= ${now})
+        OR (${bookings.status} = 'approved' AND ${bookings.endDate} > ${today})
       )`,
     ))
     .limit(1);
@@ -758,11 +818,13 @@ export async function searchCars(filters: {
 
   const conditions = [];
 
-  conditions.push(sql`${cars.deletedAt} IS NULL`);
+    conditions.push(sql`${cars.deletedAt} IS NULL`);
 
   if (filters.available !== false) {
     conditions.push(eq(cars.available, true));
   }
+
+  conditions.push(eq(cars.adminStatus, 'approved'));
 
   if (filters.city) {
     conditions.push(sql`LOWER(${cars.city}) = LOWER(${filters.city})`);
@@ -827,7 +889,7 @@ export async function searchCars(filters: {
     .from(cars)
     .innerJoin(users, eq(cars.ownerId, users.id))
     .leftJoin(userProfiles, eq(cars.ownerId, userProfiles.userId))
-    .where(whereClause)
+    .where(and(whereClause, eq(users.accountStatus, 'active')))
     .orderBy(orderClause)
     .limit(limit)
     .offset(offset);

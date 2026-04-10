@@ -70,6 +70,7 @@ import {
 } from '../services/messagingService';
 import { buildInboxPath } from '../services/messagingNavigation';
 import { readAuthToken } from '../services/authStorage';
+import { compareDateOnly, formatDateOnly, formatDateOnlyRange, todayDateOnly } from '../utils/dateOnly';
 
 type FilterSection =
   | 'pickup'
@@ -302,13 +303,12 @@ function buildSearchParams(state: URLFilterState): URLSearchParams {
 
 function formatDate(value?: string): string {
   if (!value) return 'Flexible';
-  const parsed = new Date(`${value}T00:00:00`);
-  if (Number.isNaN(parsed.getTime())) return 'Flexible';
-  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(parsed);
+  return formatDateOnly(value);
 }
 
 function formatDateRange(from?: string, to?: string): string {
   if (!from && !to) return 'Flexible dates';
+  if (from && to) return formatDateOnlyRange(from, to);
   return `${formatDate(from)} - ${formatDate(to)}`;
 }
 
@@ -532,14 +532,13 @@ export function CarSearch() {
 
   const renterNotificationMeta = useMemo(() => {
     const bookings = bookingsNotificationQuery.data ?? [];
-    const now = new Date();
+    const today = todayDateOnly();
 
     return {
       pendingCount: bookings.filter((booking) => booking.status === 'pending').length,
       upcomingCount: bookings.filter((booking) => {
         if (booking.status !== 'approved') return false;
-        const end = new Date(booking.endDate);
-        return !Number.isNaN(end.getTime()) && end.getTime() >= now.getTime();
+        return compareDateOnly(booking.endDate, today) > 0;
       }).length,
     };
   }, [bookingsNotificationQuery.data]);

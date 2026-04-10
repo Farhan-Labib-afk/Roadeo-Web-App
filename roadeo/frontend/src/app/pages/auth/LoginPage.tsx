@@ -31,7 +31,14 @@ export function LoginPage() {
     if (!isAuthenticated || !user) {
       return;
     }
-    navigate(user.role === "renter" ? "/renter/dashboard" : "/rentee/dashboard", { replace: true });
+    navigate(
+      user.role === "renter"
+        ? "/renter/dashboard"
+        : user.role === "admin"
+          ? "/admin/dashboard"
+          : "/rentee/dashboard",
+      { replace: true },
+    );
   }, [isAuthenticated, navigate, user]);
 
   const onModeSelect = (mode: LoginMode) => {

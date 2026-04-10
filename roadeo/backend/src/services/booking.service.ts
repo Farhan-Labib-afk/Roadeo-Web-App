@@ -23,6 +23,67 @@ const VALID_TRANSITIONS: Record<string, { to: MutableBookingStatus; by: 'owner' 
   ],
 };
 
+const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const BOOKING_TIME_ZONE = 'America/Edmonton';
+
+function todayDateOnly(): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: BOOKING_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const year = parts.find((part) => part.type === 'year')?.value;
+  const month = parts.find((part) => part.type === 'month')?.value;
+  const day = parts.find((part) => part.type === 'day')?.value;
+  return `${year}-${month}-${day}`;
+}
+
+function normalizeDateOnly(value: string | Date): string {
+  if (value instanceof Date) {
+    return value.toISOString().slice(0, 10);
+  }
+
+  if (DATE_ONLY_RE.test(value)) {
+    return value;
+  }
+
+  const parsed = new Date(value);
+  if (!Number.isNaN(parsed.getTime())) {
+    return parsed.toISOString().slice(0, 10);
+  }
+
+  return value;
+}
+
+function readBookingDateInput(value: string, label: 'Start date' | 'End date'): string {
+  if (!DATE_ONLY_RE.test(value)) {
+    throw new AppError(400, 'VALIDATION_ERROR', `${label} must use YYYY-MM-DD format`);
+  }
+  if (new Date(dateOnlyToUtcMs(value)).toISOString().slice(0, 10) !== value) {
+    throw new AppError(400, 'VALIDATION_ERROR', `${label} must be a valid calendar date`);
+  }
+  return value;
+}
+
+function dateOnlyToUtcMs(value: string): number {
+  const [year, month, day] = value.split('-').map(Number);
+  return Date.UTC(year, month - 1, day);
+}
+
+function daysBetweenDateOnly(startDate: string, endDate: string): number {
+  return Math.ceil((dateOnlyToUtcMs(endDate) - dateOnlyToUtcMs(startDate)) / DAY_MS);
+}
+
+function serializeBookingDates<T extends { startDate: string | Date; endDate: string | Date }>(booking: T) {
+  return {
+    ...booking,
+    startDate: normalizeDateOnly(booking.startDate),
+    endDate: normalizeDateOnly(booking.endDate),
+  };
+}
+
 export async function getUserBookings(userId: string, filters: {
   role?: 'as_owner' | 'as_rentee';
   status?: string;
@@ -50,7 +111,7 @@ export async function getUserBookings(userId: string, filters: {
   }
 
   if (filters.upcomingOnly) {
-    conditions.push(sql`${bookings.endDate} > NOW()`);
+    conditions.push(sql`${bookings.endDate} > ${todayDateOnly()}`);
     conditions.push(eq(bookings.status, 'approved'));
   }
 
@@ -87,7 +148,7 @@ export async function getUserBookings(userId: string, filters: {
 
   return {
     bookings: results.map(({ booking, car, ownerName, renteeName }) => ({
-      ...booking,
+      ...serializeBookingDates(booking),
       car: mapCarRecordToApiCar(car, ownerName),
       ownerName,
       renteeName,
@@ -131,7 +192,7 @@ export async function getBookingById(bookingId: string, userId: string) {
   }
 
   return {
-    ...booking,
+    ...serializeBookingDates(booking),
     car: mapCarRecordToApiCar(car, ownerName),
     ownerName,
     renteeName,
@@ -165,16 +226,13 @@ export async function createBooking(data: {
     throw new AppError(400, 'VALIDATION_ERROR', 'You cannot book your own car');
   }
 
-  const startDate = new Date(data.startDate);
-  const endDate = new Date(data.endDate);
-  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
-    throw new AppError(400, 'VALIDATION_ERROR', 'Start date and end date must be valid ISO date strings');
-  }
+  const startDate = readBookingDateInput(data.startDate, 'Start date');
+  const endDate = readBookingDateInput(data.endDate, 'End date');
   if (endDate <= startDate) {
     throw new AppError(400, 'VALIDATION_ERROR', 'End date must be after start date');
   }
-  if (startDate <= new Date()) {
-    throw new AppError(400, 'VALIDATION_ERROR', 'Start date must be in the future');
+  if (startDate < todayDateOnly()) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Start date cannot be in the past');
   }
 
   const renteeResult = await db.select({
@@ -194,8 +252,8 @@ export async function createBooking(data: {
     .where(and(
       eq(bookings.carId, data.carId),
       eq(bookings.status, 'approved'),
-      sql`${bookings.startDate} < ${endDate.toISOString()}`,
-      sql`${bookings.endDate} > ${startDate.toISOString()}`
+      sql`${bookings.startDate} < ${endDate}`,
+      sql`${bookings.endDate} > ${startDate}`
     ))
     .limit(1);
 
@@ -203,7 +261,7 @@ export async function createBooking(data: {
     throw new AppError(409, 'DATE_CONFLICT', 'This car already has an approved booking that overlaps with your requested dates');
   }
 
-  const days = Math.ceil((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24));
+  const days = daysBetweenDateOnly(startDate, endDate);
   const basePrice = days * parseFloat(car.pricePerDay);
   // [STUDENT FEATURE] Apply 20% discount for verified UofC students
   const profileResult = await db.select({ studentVerified: userProfiles.studentVerified })
@@ -232,7 +290,7 @@ export async function createBooking(data: {
     message: data.message || null,
   }).returning();
 
-  return result[0];
+  return serializeBookingDates(result[0]);
 }
 
 export async function updateBookingStatus(
@@ -252,6 +310,9 @@ export async function updateBookingStatus(
 
   const booking = result[0];
   const currentStatus = booking.status as BookingStatus;
+  const startDate = normalizeDateOnly(booking.startDate);
+  const endDate = normalizeDateOnly(booking.endDate);
+  const today = todayDateOnly();
   const isOwner = booking.ownerId === userId;
   const isRentee = booking.renteeId === userId;
 
@@ -277,9 +338,8 @@ export async function updateBookingStatus(
   }
 
   if (currentStatus === 'approved' && newStatus === 'cancelled') {
-    const hoursUntilStart = (booking.startDate.getTime() - Date.now()) / (1000 * 60 * 60);
-    if (hoursUntilStart < 24) {
-      throw new AppError(400, 'VALIDATION_ERROR', 'Bookings can only be cancelled at least 24 hours before the start date');
+    if (today >= startDate) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Approved bookings can only be cancelled before the start date');
     }
   }
 
@@ -288,20 +348,28 @@ export async function updateBookingStatus(
   }
 
   if (newStatus === 'approved') {
+    if (startDate < today) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Booking requests cannot be approved after their start date');
+    }
+
     const conflicts = await db.select({ id: bookings.id })
       .from(bookings)
       .where(and(
         eq(bookings.carId, booking.carId),
         eq(bookings.status, 'approved'),
         sql`${bookings.id} != ${bookingId}`,
-        sql`${bookings.startDate} < ${booking.endDate.toISOString()}`,
-        sql`${bookings.endDate} > ${booking.startDate.toISOString()}`
+        sql`${bookings.startDate} < ${endDate}`,
+        sql`${bookings.endDate} > ${startDate}`
       ))
       .limit(1);
 
     if (conflicts.length > 0) {
       throw new AppError(409, 'DATE_CONFLICT', 'Another approved booking already exists for these dates');
     }
+  }
+
+  if (newStatus === 'completed' && today < endDate) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Bookings can only be completed on or after the end date');
   }
 
   const updateData: Record<string, unknown> = {
@@ -318,7 +386,7 @@ export async function updateBookingStatus(
     .where(eq(bookings.id, bookingId))
     .returning();
 
-  return updated[0];
+  return serializeBookingDates(updated[0]);
 }
 
 export async function getCarBookedDates(carId: string) {
@@ -333,5 +401,5 @@ export async function getCarBookedDates(carId: string) {
     ))
     .orderBy(sql`${bookings.startDate} ASC`);
 
-  return result;
+  return result.map(serializeBookingDates);
 }

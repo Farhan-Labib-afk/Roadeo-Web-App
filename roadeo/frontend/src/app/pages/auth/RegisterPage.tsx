@@ -2,16 +2,10 @@ import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { Car } from "lucide-react";
-import { useAuth } from "../../context/authShared";
+import { useAuth, type RegisterData } from "../../context/authShared";
 import type { UserRole } from "../../types";
 
-type RegisterFormState = {
-  name: string;
-  email: string;
-  phone: string;
-  password: string;
-  role: UserRole;
-};
+type RegisterFormState = RegisterData;
 
 function loginModeFromRole(role: UserRole): "rent" | "list" {
   return role === "renter" ? "list" : "rent";

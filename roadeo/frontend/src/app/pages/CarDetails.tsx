@@ -21,6 +21,7 @@ import {
   Settings,
   Share2,
   ShieldCheck,
+  Sparkles,
   Star,
   Users,
 } from 'lucide-react';
@@ -61,12 +62,17 @@ import {
 } from '../services/listingService';
 import { readAuthToken } from '../services/authStorage';
 import type { Car as CarType } from '../types';
+import {
+  dateOnlyFromCalendarDate,
+  dateOnlyToCalendarDate,
+  daysBetweenDateOnly,
+  formatDateOnly,
+} from '../utils/dateOnly';
 
 const NOISE_TEXTURE = `url("data:image/svg+xml,${encodeURIComponent(
   "<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/></filter><rect width='180' height='180' filter='url(%23n)'/></svg>"
 )}")`;
 
-const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const FALLBACK_OWNER_AVATAR = 'RS';
 type TripContext = {
   city?: string;
@@ -111,12 +117,11 @@ function parsePositiveInt(value: string | null): number | undefined {
 
 function toDateFromInput(value?: string): Date | undefined {
   if (!value) return undefined;
-  const parsed = new Date(`${value}T00:00:00`);
-  return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+  return dateOnlyToCalendarDate(value);
 }
 
 function toInputDate(value: Date): string {
-  return value.toISOString().slice(0, 10);
+  return dateOnlyFromCalendarDate(value);
 }
 
 function startOfLocalDay(value: Date): Date {
@@ -127,9 +132,11 @@ function startOfLocalDay(value: Date): Date {
 
 function formatDate(value?: string): string {
   if (!value) return 'Flexible';
-  const parsed = toDateFromInput(value);
-  if (!parsed) return 'Flexible';
-  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(parsed);
+  try {
+    return formatDateOnly(value);
+  } catch {
+    return 'Flexible';
+  }
 }
 
 function formatDateRange(from?: string, to?: string): string {
@@ -138,10 +145,8 @@ function formatDateRange(from?: string, to?: string): string {
 }
 
 function dayDifference(from?: string, to?: string): number {
-  const start = toDateFromInput(from);
-  const end = toDateFromInput(to);
-  if (!start || !end) return 0;
-  const days = Math.ceil((end.getTime() - start.getTime()) / ONE_DAY_MS);
+  if (!from || !to) return 0;
+  const days = daysBetweenDateOnly(from, to);
   return days > 0 ? days : 0;
 }
 
@@ -413,9 +418,12 @@ export function CarDetails() {
       if (day < today) return true;
 
       return bookedDateRanges.some((range) => {
-        const rangeStart = startOfLocalDay(new Date(range.startDate)).getTime();
-        const rangeEnd = startOfLocalDay(new Date(range.endDate)).getTime();
-        return day >= rangeStart && day <= rangeEnd;
+        const rangeStartDate = dateOnlyToCalendarDate(range.startDate);
+        const rangeEndDate = dateOnlyToCalendarDate(range.endDate);
+        if (!rangeStartDate || !rangeEndDate) return false;
+        const rangeStart = startOfLocalDay(rangeStartDate).getTime();
+        const rangeEnd = startOfLocalDay(rangeEndDate).getTime();
+        return day >= rangeStart && day < rangeEnd;
       });
     },
     [bookedDateRanges],
@@ -429,7 +437,6 @@ export function CarDetails() {
     enabled: !!user,
   });
   const isStudent = myProfile?.verification.studentVerified ?? false;
-  console.log('myProfile:', myProfile, 'isStudent:', isStudent);
   const STUDENT_DISCOUNT = 0.20; // 20% discount
   const originalPrice = useMemo(
     () => (car ? car.pricePerDay * rentalDays : 0),
@@ -778,11 +785,23 @@ export function CarDetails() {
   const detailBackHref = ownerDetailsMode ? '/renter/listings' : backToSearchHref;
   const ownerEditHref = `/renter/listings/edit/${car.id}`;
   const ownerInboxHref = buildInboxPath('renter');
-  const ownerStatusLabel = car.available ? 'Published' : 'Paused';
+  const ownerStatusLabel =
+    car.adminStatus === 'review'
+      ? 'In Review'
+      : car.adminStatus === 'hidden'
+        ? 'Hidden'
+        : car.available
+          ? 'Published'
+          : 'Paused';
   const ownerDriverLabel = ownerDriverOptionLabel(car.driverOption, traits.driverAvailable);
-  const ownerVisibilityNote = car.available
-    ? 'Your listing is live and visible to rentees right now.'
-    : 'This listing is paused and hidden from new requests.';
+  const ownerVisibilityNote =
+    car.adminStatus === 'review'
+      ? car.adminStatusReason || 'Your listing is waiting for admin review before renters can discover it.'
+      : car.adminStatus === 'hidden'
+        ? car.adminStatusReason || 'This listing is hidden from renter discovery until an admin clears it.'
+        : car.available
+          ? 'Your listing is live and visible to rentees right now.'
+          : 'This listing is paused and hidden from new requests.';
   const featureList =
     Array.isArray(car.features) && car.features.length > 0
       ? car.features
@@ -955,6 +974,7 @@ export function CarDetails() {
                   <SummaryChip icon={MapPin} label={cityName} />
                   <SummaryChip icon={ShieldCheck} label={ownerDriverLabel} />
                   <SummaryChip icon={Gauge} label={`${car.cargoVolumeL}L cargo`} />
+                  {car.featuredByAdmin && <SummaryChip icon={Sparkles} label="Featured by Roadeo" />}
                 </>
               ) : (
                 <>
@@ -1188,7 +1208,9 @@ export function CarDetails() {
 
               <article className="rounded-[2.3rem] border border-[#2C2F33]/12 bg-white p-6 shadow-[0_18px_46px_rgba(18,20,23,0.08)] sm:p-7">
                 <h2 className="text-2xl font-semibold">Price estimate</h2>
-                <p className="mt-2 text-sm text-[#2C2F33]/72">Transparent estimate before checkout.</p>
+                <p className="mt-2 text-sm text-[#2C2F33]/72">
+                  The saved booking total is the base rental. Driver, distance, and taxes are estimates for planning.
+                </p>
 
                 <div className="mt-5 space-y-3 text-sm">
                   {/* [STUDENT FEATURE] Show discount line item only for verified students */}
@@ -1196,19 +1218,21 @@ export function CarDetails() {
                   {isStudent && ( 
                     <BreakdownRow label="Student discount (20%)" value={`-$${(originalPrice * STUDENT_DISCOUNT).toFixed(2)}`} />
                   )}
+                  <BreakdownRow label="Saved booking total" value={`$${basePrice.toFixed(2)}`} strong />
+                  <div className="my-2 h-px bg-[#2C2F33]/12" />
                   <BreakdownRow
-                    label="Driver fee"
+                    label="Optional driver estimate"
                     value={driverFee > 0 ? `$${driverFee.toFixed(2)}` : '$0.00'}
                     muted={tripContext.driverMode !== 'with'}
                   />
                   <BreakdownRow
-                    label="Estimated extra distance"
+                    label="Extra distance estimate"
                     value={overKmFee > 0 ? `$${overKmFee.toFixed(2)}` : '$0.00'}
                     muted={overKmFee === 0}
                   />
-                  <BreakdownRow label="Estimated taxes/fees" value={`$${estimatedTaxes.toFixed(2)}`} muted />
+                  <BreakdownRow label="Tax/fee estimate" value={`$${estimatedTaxes.toFixed(2)}`} muted />
                   <div className="my-2 h-px bg-[#2C2F33]/12" />
-                  <BreakdownRow label="Total estimate" value={`$${totalEstimate.toFixed(2)}`} strong />
+                  <BreakdownRow label="Planning estimate" value={`$${totalEstimate.toFixed(2)}`} />
                 </div>
 
                 <label className="mt-5 block">

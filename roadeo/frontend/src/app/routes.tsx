@@ -17,10 +17,11 @@ import { UnifiedProfile } from './pages/UnifiedProfile';
 import { PublicProfile } from './pages/PublicProfile';
 import { Root } from './Root';
 import { routerBasenameFromBaseUrl } from './routerBase';
-import { RenterGuard, RenteeGuard, AuthGuard, GuestRoute } from './components/ProtectedRoute';
+import { RenterGuard, RenteeGuard, AuthGuard, GuestRoute, AdminGuard } from './components/ProtectedRoute';
 import { OwnerEarnings } from './pages/OwnerEarnings';
 import { VerifyStudent } from './pages/VerifyStudent';
 import { About } from './pages/AboutPage';
+import { AdminDashboard } from './pages/AdminDashboard';
 
 export const router = createBrowserRouter([
   {
@@ -60,6 +61,9 @@ export const router = createBrowserRouter([
       { path: 'rentee/inbox', element: <RenteeGuard><InboxPage /></RenteeGuard> },
       { path: 'rentee/profile', element: <RenteeGuard><UnifiedProfile /></RenteeGuard> },
       { path: 'renter/earnings', element: <RenterGuard><OwnerEarnings /></RenterGuard> },
+      // Admin routes
+      { path: 'admin/dashboard', element: <AdminGuard><AdminDashboard /></AdminGuard> },
+
       // Role-agnostic authenticated routes
       { path: 'profile', element: <AuthGuard><UnifiedProfile /></AuthGuard> },
       { path: 'user/:id', element: <AuthGuard><PublicProfile /></AuthGuard> },

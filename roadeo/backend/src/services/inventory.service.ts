@@ -129,6 +129,7 @@ export function deriveInventoryTraits(car: {
   pricePerDay: string | number;
   seats: number;
   driverOption: string | null;
+  featuredByAdmin?: boolean;
 }, ownerData?: {
   ratingAvg: string | number | null;
   ratingCount: number | null;
@@ -167,6 +168,7 @@ export function deriveInventoryTraits(car: {
     carType,
     zoneBadge,
     badges: [
+      ...(car.featuredByAdmin ? ['Featured by Roadeo'] : []),
       `${includedKmPerDay} km/day included`,
       zoneBadge,
       driverBadge,
@@ -186,6 +188,7 @@ export function enrichInventoryItem(car: {
   pricePerDay: string | number;
   seats: number;
   driverOption: string | null;
+  featuredByAdmin?: boolean;
   imageUrl: string;
   location: string;
   city: string;
@@ -241,6 +244,10 @@ function isValidDateRange(from?: string, to?: string): { fromDate: Date; toDate:
   return { fromDate, toDate };
 }
 
+function normalizeDateOnly(value: string | Date): string {
+  return value instanceof Date ? value.toISOString().slice(0, 10) : value;
+}
+
 type InventoryQueryRow = {
   car: InventoryCarRecord;
   ownerName: string;
@@ -282,6 +289,8 @@ export async function searchInventory(filters: InventorySearchFilters) {
   const conditions = [
     sql`${cars.deletedAt} IS NULL`,
     eq(cars.available, true),
+    eq(cars.adminStatus, 'approved'),
+    eq(users.accountStatus, 'active'),
   ];
 
   const trimmedCity = filters.city?.trim();
@@ -308,8 +317,8 @@ export async function searchInventory(filters: InventorySearchFilters) {
       FROM bookings b
       WHERE b.car_id = ${cars.id}
         AND b.status = 'approved'
-        AND b.start_date < ${dateRange.toDate.toISOString()}
-        AND b.end_date > ${dateRange.fromDate.toISOString()}
+        AND b.start_date < ${dateRange.toDate.toISOString().slice(0, 10)}
+        AND b.end_date > ${dateRange.fromDate.toISOString().slice(0, 10)}
     )`);
   }
 
@@ -398,10 +407,15 @@ export async function getInventoryDetail(carId: string) {
     .from(cars)
     .innerJoin(users, eq(cars.ownerId, users.id))
     .leftJoin(userProfiles, eq(cars.ownerId, userProfiles.userId))
-    .where(eq(cars.id, carId))
+    .where(and(eq(cars.id, carId), eq(users.accountStatus, 'active')))
     .limit(1);
 
-  if (result.length === 0 || !result[0].car.available || result[0].car.deletedAt !== null) {
+  if (
+    result.length === 0 ||
+    !result[0].car.available ||
+    result[0].car.deletedAt !== null ||
+    result[0].car.adminStatus !== 'approved'
+  ) {
     throw new AppError(404, 'NOT_FOUND', 'Car listing not found');
   }
 
@@ -438,8 +452,8 @@ export async function getInventoryDetail(carId: string) {
     traits,
     cargoPresets,
     bookedDateRanges: bookedDateRanges.map((range) => ({
-      startDate: range.startDate.toISOString(),
-      endDate: range.endDate.toISOString(),
+      startDate: normalizeDateOnly(range.startDate),
+      endDate: normalizeDateOnly(range.endDate),
     })),
     reviews: carReviewData.reviews,
     carRatingAvg: carReviewData.ratingAvg,
