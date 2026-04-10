@@ -15,6 +15,7 @@ import {
   Star,
   UserCircle2,
   X,
+  XCircle,
 } from 'lucide-react';
 import { gsap } from 'gsap';
 import { useQuery } from '@tanstack/react-query';
@@ -27,7 +28,7 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu';
 import { useAuth } from '../context/authShared';
-import { fetchRenteeBookings } from '../services/bookingService';
+import { fetchRenteeBookings, cancelBookingRequest } from '../services/bookingService';
 import {
   buildCreateConversationPayloadForBooking,
   fetchConversations,
@@ -192,6 +193,7 @@ export function RenteeTrips() {
   const [visiblePastCount, setVisiblePastCount] = useState(6);
   const [reviewedBookings, setReviewedBookings] = useState<Set<string>>(new Set());
   const [reviewModal, setReviewModal] = useState<TripRecord | null>(null);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isAuthReady) return;
@@ -330,6 +332,21 @@ export function RenteeTrips() {
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to submit review';
       toast.error(message);
+    }
+  };
+
+  const handleCancelTrip = async (bookingId: string) => {
+    if (cancellingId) return;
+    setCancellingId(bookingId);
+    try {
+      await cancelBookingRequest(bookingId);
+      toast.success('Booking cancelled successfully.');
+      void tripsQuery.refetch();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to cancel booking';
+      toast.error(message);
+    } finally {
+      setCancellingId(null);
     }
   };
 
@@ -660,6 +677,8 @@ export function RenteeTrips() {
                               trip={nextRideTrip}
                               countdown={startsInCopy(nextRideTrip.booking.startDate)}
                               onMessageOwner={() => handleMessageOwner(nextRideTrip)}
+                              onCancel={() => handleCancelTrip(nextRideTrip.booking.id)}
+                              isCancelling={cancellingId === nextRideTrip.booking.id}
                             />
                           ) : null}
 
@@ -671,6 +690,8 @@ export function RenteeTrips() {
                                   trip={trip}
                                   primaryLabel="View Trip"
                                   statusOverride="approved"
+                                  onCancel={() => handleCancelTrip(trip.booking.id)}
+                                  isCancelling={cancellingId === trip.booking.id}
                                   onMessageOwner={() => handleMessageOwner(trip)}
                                 />
                               ))}
@@ -694,7 +715,7 @@ export function RenteeTrips() {
                                 key={trip.booking.id}
                                 trip={trip}
                                 primaryLabel="Trip Details"
-                                statusOverride={trip.booking.status === 'approved' ? 'completed' : trip.booking.status}
+                                statusOverride={trip.booking.status}
                                 onReview={trip.booking.status === 'completed' ? () => setReviewModal(trip) : undefined}
                                 isReviewed={reviewedBookings.has(trip.booking.id)}
                               />
@@ -752,6 +773,8 @@ export function RenteeTrips() {
                         trip={nextRideTrip}
                         countdown={startsInCopy(nextRideTrip.booking.startDate)}
                         onMessageOwner={() => handleMessageOwner(nextRideTrip)}
+                        onCancel={() => handleCancelTrip(nextRideTrip.booking.id)}
+                        isCancelling={cancellingId === nextRideTrip.booking.id}
                       />
                     ) : null}
 
@@ -993,6 +1016,8 @@ function TripCard({
   statusOverride,
   helper,
   onMessageOwner,
+  onCancel,
+  isCancelling,
   onReview,
   isReviewed,
 }: {
@@ -1001,6 +1026,8 @@ function TripCard({
   statusOverride?: BookingStatus;
   helper?: string;
   onMessageOwner?: () => void;
+  onCancel?: () => void;
+  isCancelling?: boolean;
   onReview?: () => void;
   isReviewed?: boolean;
 }) {
@@ -1060,6 +1087,16 @@ function TripCard({
               <Star className="size-4" />
               Leave Review
             </button>
+          ) : onCancel ? (
+            <button
+              type="button"
+              onClick={onCancel}
+              disabled={isCancelling}
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-red-200 bg-red-50 px-4 text-sm font-semibold text-red-600 transition duration-300 hover:-translate-y-0.5 hover:border-red-500 hover:bg-red-500 hover:text-white active:scale-[0.99] disabled:opacity-50"
+            >
+              <XCircle className="size-4" />
+              {isCancelling ? 'Cancelling...' : 'Cancel'}
+            </button>
           ) : onMessageOwner ? (
             <button
               type="button"
@@ -1080,10 +1117,14 @@ function NextRideCard({
   trip,
   countdown,
   onMessageOwner,
+  onCancel,
+  isCancelling,
 }: {
   trip: TripRecord;
   countdown: string;
   onMessageOwner: () => void;
+  onCancel?: () => void;
+  isCancelling?: boolean;
 }) {
   const tripHref = buildTripHref(trip);
 
@@ -1131,6 +1172,17 @@ function NextRideCard({
               <MessageCircle className="size-4" />
               Message Owner
             </button>
+            {onCancel ? (
+              <button
+                type="button"
+                onClick={onCancel}
+                disabled={isCancelling}
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-red-200 bg-red-50 px-4 text-sm font-semibold text-red-600 transition duration-300 hover:-translate-y-0.5 hover:border-red-500 hover:bg-red-500 hover:text-white active:scale-[0.99] disabled:opacity-50 sm:col-span-2"
+              >
+                <XCircle className="size-4" />
+                {isCancelling ? 'Cancelling...' : 'Cancel Booking'}
+              </button>
+            ) : null}
           </div>
         </div>
       </div>
