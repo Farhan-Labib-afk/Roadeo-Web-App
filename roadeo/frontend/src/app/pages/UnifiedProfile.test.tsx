@@ -234,4 +234,53 @@ describe("UnifiedProfile", () => {
       expect(toastErrorMock).toHaveBeenCalledWith("Email already used");
     });
   });
+
+  it("uses the shared notifications switch and saves preference changes", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByRole("heading", { name: "Test User" });
+    await user.click(screen.getByRole("button", { name: /preferences/i }));
+
+    const notificationSwitch = await screen.findByRole("switch", {
+      name: "Toggle notifications",
+    });
+    expect(notificationSwitch).toHaveAttribute("aria-checked", "true");
+
+    await user.click(notificationSwitch);
+
+    await waitFor(() => {
+      expect(patchMePreferencesMock).toHaveBeenCalledWith("user_1", {
+        notificationsEnabled: false,
+      });
+    });
+    expect(toastSuccessMock).toHaveBeenCalledWith("Preferences saved");
+  });
+
+  it("toggles owner driver offering from the preferences screen", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByRole("heading", { name: "Test User" });
+    await user.click(screen.getByRole("button", { name: /preferences/i }));
+
+    const driverSwitch = await screen.findByRole("switch", {
+      name: "Toggle driver offering",
+    });
+
+    await user.click(driverSwitch);
+
+    await waitFor(() => {
+      expect(patchMePreferencesMock).toHaveBeenCalledWith("user_1", {
+        owner: {
+          ownerEnabled: false,
+          defaultTravelZoneAllowed: "province",
+          defaultDailyKmIncluded: 200,
+          extraKmFeeDefault: "",
+          withDriverOffering: true,
+          defaultDriverRate: "",
+        },
+      });
+    });
+  });
 });

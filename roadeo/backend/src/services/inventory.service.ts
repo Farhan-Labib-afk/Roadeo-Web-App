@@ -254,8 +254,23 @@ type InventoryQueryRow = {
   ownerLocation: string | null;
   ownerRatingAvg: string | null;
   ownerRatingCount: number | null;
+  ownerAccountStatus: string;
   ownerCreatedAt: Date;
 };
+
+export function isInventoryCarPubliclyVisible(
+  car: Pick<InventoryCarRecord, 'available' | 'deletedAt' | 'adminStatus'>,
+  ownerAccountStatus?: string | null,
+): boolean {
+  return (
+    car.available === true &&
+    car.deletedAt === null &&
+    car.adminStatus === 'approved' &&
+    (ownerAccountStatus === undefined ||
+      ownerAccountStatus === null ||
+      ownerAccountStatus === 'active')
+  );
+}
 
 function buildInventoryItem(row: InventoryQueryRow, cargoFilters: CargoFitFilters): InventoryItem {
   const { car, ownerName, ownerRatingAvg, ownerRatingCount } = row;
@@ -328,6 +343,7 @@ export async function searchInventory(filters: InventorySearchFilters) {
     ownerLocation: userProfiles.location,
     ownerRatingAvg: userProfiles.ratingAvg,
     ownerRatingCount: userProfiles.ratingCount,
+    ownerAccountStatus: users.accountStatus,
     ownerCreatedAt: users.createdAt,
   })
     .from(cars)
@@ -342,7 +358,11 @@ export async function searchInventory(filters: InventorySearchFilters) {
   };
   const cargoFiltersActive = hasActiveCargoFilters(cargoFilters);
 
-  const baseItems = rows
+  const visibleRows = rows.filter((row) =>
+    isInventoryCarPubliclyVisible(row.car, row.ownerAccountStatus),
+  );
+
+  const baseItems = visibleRows
     .map((row) => buildInventoryItem(row, cargoFilters))
     .filter((item) => !filters.carType || filters.carType === 'all' || item.carType === filters.carType);
 
@@ -412,9 +432,7 @@ export async function getInventoryDetail(carId: string) {
 
   if (
     result.length === 0 ||
-    !result[0].car.available ||
-    result[0].car.deletedAt !== null ||
-    result[0].car.adminStatus !== 'approved'
+    !isInventoryCarPubliclyVisible(result[0].car, 'active')
   ) {
     throw new AppError(404, 'NOT_FOUND', 'Car listing not found');
   }
