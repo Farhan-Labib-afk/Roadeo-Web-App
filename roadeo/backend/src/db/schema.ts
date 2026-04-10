@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { pgTable, text, boolean, integer, numeric, timestamp, jsonb, unique, uniqueIndex } from 'drizzle-orm/pg-core';
+import { pgTable, text, boolean, integer, numeric, timestamp, jsonb, unique, uniqueIndex, date } from 'drizzle-orm/pg-core';
 
 // 1. Users
 export const users = pgTable('users', {
@@ -87,8 +87,8 @@ export const bookings = pgTable('bookings', {
   ownerId: text('owner_id').notNull().references(() => users.id),
   renteeNameSnapshot: text('rentee_name_snapshot'),
   renteeEmailSnapshot: text('rentee_email_snapshot'),
-  startDate: timestamp('start_date', { withTimezone: true }).notNull(),
-  endDate: timestamp('end_date', { withTimezone: true }).notNull(),
+  startDate: date('start_date', { mode: 'string' }).notNull(),
+  endDate: date('end_date', { mode: 'string' }).notNull(),
   totalPrice: numeric('total_price', { precision: 10, scale: 2 }).notNull(),
   status: text('status').notNull().default('pending'),
   message: text('message'),

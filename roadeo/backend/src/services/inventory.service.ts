@@ -241,6 +241,10 @@ function isValidDateRange(from?: string, to?: string): { fromDate: Date; toDate:
   return { fromDate, toDate };
 }
 
+function normalizeDateOnly(value: string | Date): string {
+  return value instanceof Date ? value.toISOString().slice(0, 10) : value;
+}
+
 type InventoryQueryRow = {
   car: InventoryCarRecord;
   ownerName: string;
@@ -308,8 +312,8 @@ export async function searchInventory(filters: InventorySearchFilters) {
       FROM bookings b
       WHERE b.car_id = ${cars.id}
         AND b.status = 'approved'
-        AND b.start_date < ${dateRange.toDate.toISOString()}
-        AND b.end_date > ${dateRange.fromDate.toISOString()}
+        AND b.start_date < ${dateRange.toDate.toISOString().slice(0, 10)}
+        AND b.end_date > ${dateRange.fromDate.toISOString().slice(0, 10)}
     )`);
   }
 
@@ -438,8 +442,8 @@ export async function getInventoryDetail(carId: string) {
     traits,
     cargoPresets,
     bookedDateRanges: bookedDateRanges.map((range) => ({
-      startDate: range.startDate.toISOString(),
-      endDate: range.endDate.toISOString(),
+      startDate: normalizeDateOnly(range.startDate),
+      endDate: normalizeDateOnly(range.endDate),
     })),
     reviews: carReviewData.reviews,
     carRatingAvg: carReviewData.ratingAvg,

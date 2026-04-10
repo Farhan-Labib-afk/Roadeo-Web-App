@@ -105,6 +105,20 @@ export function errorHandler(
     return;
   }
 
+  // Postgres exclusion constraint violation (booking date overlap)
+  if (pgCode === '23P01') {
+    const constraintName = (err as unknown as Record<string, unknown>).constraint;
+    res.status(409).json({
+      error: {
+        code: constraintName === 'ex_bookings_approved_no_overlap' ? 'DATE_CONFLICT' : 'CONFLICT',
+        message: constraintName === 'ex_bookings_approved_no_overlap'
+          ? 'This car already has an approved booking that overlaps with those dates'
+          : 'This record conflicts with an existing record',
+      },
+    });
+    return;
+  }
+
   // Postgres foreign key violation (referenced record doesn't exist)
   if (pgCode === '23503') {
     res.status(400).json({

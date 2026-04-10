@@ -5,6 +5,7 @@ import {
   hasActiveCargoFilters,
   type CargoFitStatus,
 } from '../utils/cargoFit';
+import { normalizeDateOnly } from '../utils/dateOnly';
 
 export type DriverMode = 'with' | 'without';
 export type TravelZone = 'city' | 'province' | 'canada' | 'unsure';
@@ -279,8 +280,8 @@ function normalizeBookedDateRanges(value: unknown): InventoryBookedDateRange[] {
 
       try {
         return {
-          startDate: readString(record.startDate, 'bookedDateRanges.startDate'),
-          endDate: readString(record.endDate, 'bookedDateRanges.endDate'),
+          startDate: normalizeDateOnly(readString(record.startDate, 'bookedDateRanges.startDate')),
+          endDate: normalizeDateOnly(readString(record.endDate, 'bookedDateRanges.endDate')),
         };
       } catch {
         return null;

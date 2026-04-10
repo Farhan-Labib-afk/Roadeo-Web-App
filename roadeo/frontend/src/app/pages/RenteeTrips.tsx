@@ -42,6 +42,13 @@ import { readAuthToken } from '../services/authStorage';
 import { fetchBookingReviewStatus, submitReview } from '../services/reviewService';
 import type { Booking, BookingStatus, Car as CarType } from '../types';
 import { toast } from 'sonner';
+import {
+  compareDateOnly,
+  dateOnlyToUtcMs,
+  formatDateOnlyRange,
+  normalizeDateOnly,
+  todayDateOnly,
+} from '../utils/dateOnly';
 
 const NOISE_TEXTURE = `url("data:image/svg+xml,${encodeURIComponent(
   "<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/></filter><rect width='180' height='180' filter='url(%23n)'/></svg>"
@@ -64,41 +71,20 @@ function isTripsTab(value: string | null): value is TripsTab {
   return value === 'all' || value === 'pending' || value === 'upcoming' || value === 'past';
 }
 
-function toStartOfDay(value: Date): Date {
-  const next = new Date(value);
-  next.setHours(0, 0, 0, 0);
-  return next;
-}
-
-function parseDate(value: string): Date | undefined {
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return undefined;
-  return parsed;
-}
-
 function toInputDate(value: string): string | undefined {
-  const parsed = parseDate(value);
-  if (!parsed) return undefined;
-  return parsed.toISOString().slice(0, 10);
-}
-
-function formatDate(value: string): string {
-  const parsed = parseDate(value);
-  if (!parsed) return 'Date unavailable';
-  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(parsed);
+  try {
+    return normalizeDateOnly(value);
+  } catch {
+    return undefined;
+  }
 }
 
 function formatDateRange(startDate: string, endDate: string): string {
-  return `${formatDate(startDate)} - ${formatDate(endDate)}`;
+  return formatDateOnlyRange(startDate, endDate, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 function startsInCopy(startDate: string): string {
-  const parsed = parseDate(startDate);
-  if (!parsed) return 'Starts soon';
-
-  const today = toStartOfDay(new Date());
-  const start = toStartOfDay(parsed);
-  const diff = Math.round((start.getTime() - today.getTime()) / ONE_DAY_MS);
+  const diff = Math.round((dateOnlyToUtcMs(startDate) - dateOnlyToUtcMs(todayDateOnly())) / ONE_DAY_MS);
 
   if (diff <= -1) return 'Already in progress';
   if (diff === 0) return 'Starts today';
@@ -129,7 +115,7 @@ function statusBadgeClass(status: BookingStatus): string {
 }
 
 function compareByStartAsc(a: TripRecord, b: TripRecord): number {
-  return new Date(a.booking.startDate).getTime() - new Date(b.booking.startDate).getTime();
+  return compareDateOnly(a.booking.startDate, b.booking.startDate);
 }
 
 function compareByCreatedDesc(a: TripRecord, b: TripRecord): number {
@@ -137,7 +123,7 @@ function compareByCreatedDesc(a: TripRecord, b: TripRecord): number {
 }
 
 function compareByEndDesc(a: TripRecord, b: TripRecord): number {
-  return new Date(b.booking.endDate).getTime() - new Date(a.booking.endDate).getTime();
+  return compareDateOnly(b.booking.endDate, a.booking.endDate);
 }
 
 function buildTripHref(trip: TripRecord): string {
@@ -261,7 +247,7 @@ export function RenteeTrips() {
   });
 
   const allTrips = tripsQuery.data ?? EMPTY_TRIPS;
-  const today = useMemo(() => toStartOfDay(new Date()), []);
+  const today = useMemo(() => todayDateOnly(), []);
 
   const pendingTrips = useMemo(
     () => allTrips.filter((trip) => trip.booking.status === 'pending').sort(compareByCreatedDesc),
@@ -271,10 +257,7 @@ export function RenteeTrips() {
   const upcomingTrips = useMemo(() => {
     return allTrips
       .filter((trip) => trip.booking.status === 'approved')
-      .filter((trip) => {
-        const end = parseDate(trip.booking.endDate);
-        return !!end && toStartOfDay(end).getTime() >= today.getTime();
-      })
+      .filter((trip) => compareDateOnly(trip.booking.endDate, today) > 0)
       .sort(compareByStartAsc);
   }, [allTrips, today]);
 
@@ -285,8 +268,7 @@ export function RenteeTrips() {
           return true;
         }
         if (trip.booking.status === 'approved') {
-          const end = parseDate(trip.booking.endDate);
-          return !!end && toStartOfDay(end).getTime() < today.getTime();
+          return compareDateOnly(trip.booking.endDate, today) <= 0;
         }
         return false;
       })

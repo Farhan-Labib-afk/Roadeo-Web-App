@@ -280,6 +280,7 @@ describe("RenteeTrips", () => {
     expect(
       await screen.findByRole("heading", { name: "2024 Honda Civic" }),
     ).toBeInTheDocument();
+    expect(screen.getByText("Apr 20, 2026 - Apr 22, 2026")).toBeInTheDocument();
     expect(
       screen.queryByRole("heading", { name: "2023 Toyota Corolla" }),
     ).not.toBeInTheDocument();

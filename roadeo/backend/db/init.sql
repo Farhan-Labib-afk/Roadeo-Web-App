@@ -3,6 +3,8 @@
 
 BEGIN;
 
+CREATE EXTENSION IF NOT EXISTS btree_gist;
+
 -- 1. Users
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
@@ -109,8 +111,8 @@ CREATE TABLE IF NOT EXISTS bookings (
   owner_id TEXT NOT NULL REFERENCES users(id),
   rentee_name_snapshot TEXT,
   rentee_email_snapshot TEXT,
-  start_date TIMESTAMPTZ NOT NULL,
-  end_date TIMESTAMPTZ NOT NULL,
+  start_date DATE NOT NULL,
+  end_date DATE NOT NULL,
   total_price NUMERIC(10,2) NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending',
   message TEXT,
@@ -122,6 +124,22 @@ CREATE TABLE IF NOT EXISTS bookings (
   CONSTRAINT chk_bookings_status CHECK (status IN ('pending', 'approved', 'rejected', 'completed', 'cancelled')),
   CONSTRAINT chk_bookings_price CHECK (total_price >= 0)
 );
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name = 'bookings'
+      AND column_name IN ('start_date', 'end_date')
+      AND data_type <> 'date'
+  ) THEN
+    ALTER TABLE bookings
+      ALTER COLUMN start_date TYPE DATE USING start_date::date,
+      ALTER COLUMN end_date TYPE DATE USING end_date::date;
+  END IF;
+END $$;
 
 -- 6. Reviews
 CREATE TABLE IF NOT EXISTS reviews (
@@ -187,6 +205,24 @@ CREATE INDEX IF NOT EXISTS idx_cars_price ON cars(available, price_per_day);
 CREATE INDEX IF NOT EXISTS idx_bookings_owner ON bookings(owner_id, status, start_date);
 CREATE INDEX IF NOT EXISTS idx_bookings_rentee ON bookings(rentee_id, status, start_date);
 CREATE INDEX IF NOT EXISTS idx_bookings_car ON bookings(car_id);
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conname = 'ex_bookings_approved_no_overlap'
+  ) THEN
+    ALTER TABLE bookings
+      ADD CONSTRAINT ex_bookings_approved_no_overlap
+      EXCLUDE USING gist (
+        car_id WITH =,
+        daterange(start_date, end_date, '[)') WITH &&
+      )
+      WHERE (status = 'approved');
+  END IF;
+END $$;
+
 CREATE INDEX IF NOT EXISTS idx_reviews_car ON reviews(car_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_reviews_reviewed_user ON reviews(reviewed_user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_reviews_reviewer ON reviews(reviewer_id);

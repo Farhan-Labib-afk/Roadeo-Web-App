@@ -19,6 +19,14 @@ vi.mock('../middleware/auth.js', () => ({
     };
     next();
   }),
+  requireRole: vi.fn((...roles: string[]) => (req: Request, res: Response, next: NextFunction) => {
+    const user = (req as Request & { user?: { userId: string; email: string; role: string } }).user;
+    if (!user || !roles.includes(user.role)) {
+      res.status(403).json({ error: { code: 'FORBIDDEN', message: 'Forbidden' } });
+      return;
+    }
+    next();
+  }),
 }));
 
 vi.mock('../middleware/validate.js', () => ({
@@ -28,6 +36,7 @@ vi.mock('../middleware/validate.js', () => ({
 }));
 
 import bookingsRouter from '../routes/bookings.js';
+import { AppError, errorHandler } from '../middleware/errorHandler.js';
 import {
   createBooking,
   getBookingById,
@@ -47,15 +56,7 @@ const mockAuthenticate = vi.mocked(authenticate);
 const app = express();
 app.use(express.json());
 app.use('/api', bookingsRouter);
-app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-  if (err && typeof err === 'object' && 'statusCode' in err) {
-    const { statusCode, code, message } = err as { statusCode: number; code: string; message: string };
-    res.status(statusCode).json({ error: { code, message } });
-    return;
-  }
-
-  res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Internal server error' } });
-});
+app.use(errorHandler);
 
 function setAuthUser(userId: string, role: 'renter' | 'rentee' | 'admin' = 'rentee') {
   mockAuthenticate.mockImplementation((req: Request, _res: Response, next: NextFunction) => {
@@ -144,6 +145,16 @@ describe('Bookings API routes', () => {
       expect(res.status).toBe(401);
       expect(mockGetUserBookings).not.toHaveBeenCalled();
     });
+
+    it('blocks authenticated users outside renter/rentee roles', async () => {
+      setAuthUser('user_admin_1', 'admin');
+
+      const res = await request(app).get('/api/bookings');
+
+      expect(res.status).toBe(403);
+      expect(mockGetUserBookings).not.toHaveBeenCalled();
+      expect(mockGetCarBookedDates).not.toHaveBeenCalled();
+    });
   });
 
   describe('GET /api/bookings/:id', () => {
@@ -176,8 +187,8 @@ describe('Bookings API routes', () => {
         .post('/api/bookings')
         .send({
           carId: 'car_1',
-          startDate: '2026-04-15T00:00:00.000Z',
-          endDate: '2026-04-18T00:00:00.000Z',
+          startDate: '2026-04-15',
+          endDate: '2026-04-18',
           message: 'Looking forward to it',
         });
 
@@ -189,10 +200,25 @@ describe('Bookings API routes', () => {
       expect(mockCreateBooking).toHaveBeenCalledWith({
         carId: 'car_1',
         renteeId: 'user_rentee_1',
-        startDate: '2026-04-15T00:00:00.000Z',
-        endDate: '2026-04-18T00:00:00.000Z',
+        startDate: '2026-04-15',
+        endDate: '2026-04-18',
         message: 'Looking forward to it',
       });
+    });
+
+    it('blocks non-rentees from creating bookings', async () => {
+      setAuthUser('user_owner_1', 'renter');
+
+      const res = await request(app)
+        .post('/api/bookings')
+        .send({
+          carId: 'car_1',
+          startDate: '2026-04-15',
+          endDate: '2026-04-18',
+        });
+
+      expect(res.status).toBe(403);
+      expect(mockCreateBooking).not.toHaveBeenCalled();
     });
   });
 
@@ -225,11 +251,9 @@ describe('Bookings API routes', () => {
     });
 
     it('propagates service errors through the route error handler', async () => {
-      mockUpdateBookingStatus.mockRejectedValue({
-        statusCode: 409,
-        code: 'CONFLICT',
-        message: 'Cannot cancel after trip start',
-      });
+      mockUpdateBookingStatus.mockRejectedValue(
+        new AppError(409, 'CONFLICT', 'Cannot cancel after trip start'),
+      );
 
       const res = await request(app)
         .patch('/api/bookings/booking_2/status')
@@ -242,6 +266,30 @@ describe('Bookings API routes', () => {
         error: {
           code: 'CONFLICT',
           message: 'Cannot cancel after trip start',
+        },
+      });
+    });
+
+    it('maps approved booking exclusion conflicts to DATE_CONFLICT', async () => {
+      const pgError = new Error('exclusion constraint failed') as Error & {
+        code: string;
+        constraint: string;
+      };
+      pgError.code = '23P01';
+      pgError.constraint = 'ex_bookings_approved_no_overlap';
+      mockUpdateBookingStatus.mockRejectedValue(pgError);
+
+      const res = await request(app)
+        .patch('/api/bookings/booking_3/status')
+        .send({
+          status: 'approved',
+        });
+
+      expect(res.status).toBe(409);
+      expect(res.body).toEqual({
+        error: {
+          code: 'DATE_CONFLICT',
+          message: 'This car already has an approved booking that overlaps with those dates',
         },
       });
     });

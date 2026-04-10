@@ -56,6 +56,7 @@ import {
   ListingServiceError,
   updateOwnerListing,
 } from '../services/listingService';
+import { addDaysToDateOnly, compareDateOnly, formatDateOnly, todayDateOnly } from '../utils/dateOnly';
 
 type ListingStatus = 'Published' | 'Paused' | 'Draft' | 'Archived';
 type FilterStatus = 'all' | 'published' | 'paused' | 'draft' | 'archived';
@@ -98,16 +99,14 @@ function parseDate(value: string): Date | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
-function floorDay(value: Date): Date {
-  const next = new Date(value);
-  next.setHours(0, 0, 0, 0);
-  return next;
-}
-
 function shortDate(value: string): string {
   const date = parseDate(value);
   if (!date) return 'Date pending';
   return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(date);
+}
+
+function shortDateOnly(value: string): string {
+  return formatDateOnly(value);
 }
 
 function initialsFromName(name?: string): string {
@@ -219,7 +218,7 @@ export function RenterListings() {
   const ownerArchivedListings = useMemo(() => archivedCars.filter((car) => car.ownerId === userId), [archivedCars, userId]);
   const ownerBookings = useMemo(() => bookings.filter((booking) => booking.ownerId === userId), [bookings, userId]);
   const approvedBookings = useMemo(() => ownerBookings.filter((booking) => booking.status === 'approved'), [ownerBookings]);
-  const today = useMemo(() => floorDay(new Date()), []);
+  const today = useMemo(() => todayDateOnly(), []);
 
   const activeListingViews = useMemo<ListingView[]>(() => {
     return ownerListings.map((car, index) => {
@@ -238,18 +237,11 @@ export function RenterListings() {
             : (() => {
                 const upcoming = approvedBookings
                   .filter((booking) => booking.carId === car.id)
-                  .filter((booking) => {
-                    const end = parseDate(booking.endDate);
-                    return end ? floorDay(end) >= today : false;
-                  })
-                  .sort((a, b) => (parseDate(a.startDate)?.getTime() ?? Number.POSITIVE_INFINITY) - (parseDate(b.startDate)?.getTime() ?? Number.POSITIVE_INFINITY));
+                  .filter((booking) => compareDateOnly(booking.endDate, today) > 0)
+                  .sort((a, b) => compareDateOnly(a.startDate, b.startDate));
 
                 if (!upcoming.length) return 'Available this week';
-                const end = parseDate(upcoming[0].endDate);
-                if (!end) return 'Availability updates soon';
-                const openDate = new Date(end);
-                openDate.setDate(openDate.getDate() + 1);
-                return `Next open ${shortDate(openDate.toISOString())}`;
+                return `Next open ${shortDateOnly(addDaysToDateOnly(upcoming[0].endDate, 1))}`;
               })();
 
       return { car, status, imageUrl, includedKmPerDay, allowedZone, supportsDriver, nextAvailability };
@@ -327,8 +319,7 @@ export function RenterListings() {
     const pendingCount = ownerBookings.filter((booking) => booking.status === 'pending').length;
     const upcomingCount = ownerBookings.filter((booking) => {
       if (booking.status !== 'approved') return false;
-      const end = parseDate(booking.endDate);
-      return end ? floorDay(end) >= today : false;
+      return compareDateOnly(booking.endDate, today) > 0;
     }).length;
     return { pendingCount, upcomingCount };
   }, [ownerBookings, today]);

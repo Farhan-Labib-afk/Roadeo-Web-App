@@ -8,6 +8,10 @@ import { useAuth } from '../context/authShared';
 import { clearStoredDraft, readStoredDraft, writeStoredDraft } from '../services/draftStorage';
 import type { CargoPreset } from '../types';
 import { CARGO_PRESET_OPTIONS, cargoPresetLabel } from '../utils/cargoFit';
+import {
+  dateOnlyFromCalendarDate,
+  formatDateOnlyRange,
+} from '../utils/dateOnly';
 
 type DriverMode = 'with' | 'without';
 type TripZone = 'within_city' | 'within_province' | 'cross_province' | 'not_sure';
@@ -56,23 +60,12 @@ function addDays(base: Date, days: number): Date {
 }
 
 function toInputDate(value: Date): string {
-  return value.toISOString().slice(0, 10);
-}
-
-function toDateFromInput(value: string): Date | undefined {
-  if (!value) return undefined;
-  const parsed = new Date(`${value}T00:00:00`);
-  return Number.isNaN(parsed.getTime()) ? undefined : parsed;
-}
-
-function formatDate(value: string): string {
-  const parsed = toDateFromInput(value);
-  if (!parsed) return 'Date pending';
-  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(parsed);
+  return dateOnlyFromCalendarDate(value);
 }
 
 function formatDateWindow(fromDate: string, toDate: string): string {
-  return `${formatDate(fromDate)} - ${formatDate(toDate)}`;
+  if (!fromDate || !toDate) return 'Date pending';
+  return formatDateOnlyRange(fromDate, toDate);
 }
 
 function normalizeDriverMode(value: string | null): DriverMode {
