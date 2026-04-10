@@ -683,6 +683,12 @@ export function RenterBookings() {
                 >
                   Messages
                 </Link>
+                <Link
+                  to="/renter/earnings"
+                  className="text-sm font-medium transition-colors hover:text-[#D85C2F]"
+                >
+                  Earnings
+                </Link>
               </div>
 
               <div className="flex items-center gap-2 sm:gap-3">
@@ -823,6 +829,12 @@ export function RenterBookings() {
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium text-[#121417] focus:bg-[#D85C2F]/14 focus:text-[#121417]"
+                      onSelect={() => navigate('/renter/earnings')}
+                    >
+                      Earnings
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium text-[#121417] focus:bg-[#D85C2F]/14 focus:text-[#121417]"
                       onSelect={() => navigate('/renter/dashboard#support')}
                     >
                       <LifeBuoy className="mr-2 size-4" />
@@ -865,6 +877,12 @@ export function RenterBookings() {
                 className="inline-flex shrink-0 rounded-full border border-current/24 bg-white/10 px-3 py-1.5 text-xs font-medium tracking-wide"
               >
                 Messages
+              </Link>
+              <Link
+                to="/renter/earnings"
+                className="inline-flex shrink-0 rounded-full border border-current/24 bg-white/10 px-3 py-1.5 text-xs font-medium tracking-wide"
+              >
+                Earnings
               </Link>
             </div>
           </div>

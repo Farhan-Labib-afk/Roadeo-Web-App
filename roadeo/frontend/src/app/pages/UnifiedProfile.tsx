@@ -334,6 +334,18 @@ export function UnifiedProfile() {
     prefsMutation.mutate({ notificationsEnabled: !prefs.notificationsEnabled });
   };
 
+  const toggleTrackClass = (enabled: boolean) =>
+    `relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border p-[2px] transition-colors duration-200 ${
+      enabled
+        ? 'border-[#D85C2F]/40 bg-[#D85C2F]'
+        : 'border-[#2C2F33]/12 bg-[#2C2F33]/18'
+    }`;
+
+  const toggleThumbClass = (enabled: boolean) =>
+    `absolute left-[2px] top-1/2 h-[22px] w-[22px] -translate-y-1/2 rounded-full bg-white shadow-[0_2px_8px_rgba(18,20,23,0.16)] transition-transform duration-200 ${
+      enabled ? 'translate-x-[22px] -translate-y-1/2' : 'translate-x-0 -translate-y-1/2'
+    }`;
+
   if (!user) return null;
 
   const isLoading = profileQuery.isLoading || prefsQuery.isLoading;
@@ -377,6 +389,14 @@ export function UnifiedProfile() {
               >
                 Dashboard
               </Link>
+              {isRenterContext && (
+                <Link
+                  to="/renter/earnings"
+                  className="inline-flex h-10 items-center justify-center rounded-full border border-current/25 bg-white/10 px-4 text-sm font-medium transition hover:scale-[1.03]"
+                >
+                  Earnings
+                </Link>
+              )}
               <Link
                 to={inboxPath}
                 className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-current/25 bg-white/10 px-4 text-sm font-medium transition hover:scale-[1.03]"
@@ -779,14 +799,11 @@ export function UnifiedProfile() {
                   <button
                     type="button"
                     onClick={handleToggleNotifications}
-                    className={`relative h-7 w-12 rounded-full transition-colors ${
-                      prefs.notificationsEnabled ? 'bg-[#D85C2F]' : 'bg-[#2C2F33]/20'
-                    }`}
+                    aria-pressed={prefs.notificationsEnabled}
+                    className={toggleTrackClass(prefs.notificationsEnabled)}
                   >
                     <span
-                      className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-transform ${
-                        prefs.notificationsEnabled ? 'translate-x-5' : 'translate-x-0.5'
-                      }`}
+                      className={toggleThumbClass(prefs.notificationsEnabled)}
                     />
                   </button>
                 </div>
@@ -873,14 +890,11 @@ export function UnifiedProfile() {
                     <button
                       type="button"
                       onClick={() => handleUpdateOwnerPrefs({ withDriverOffering: !prefs.owner.withDriverOffering })}
-                      className={`relative h-7 w-12 rounded-full transition-colors ${
-                        prefs.owner.withDriverOffering ? 'bg-[#D85C2F]' : 'bg-[#2C2F33]/20'
-                      }`}
+                      aria-pressed={prefs.owner.withDriverOffering}
+                      className={toggleTrackClass(prefs.owner.withDriverOffering)}
                     >
                       <span
-                        className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-transform ${
-                          prefs.owner.withDriverOffering ? 'translate-x-5' : 'translate-x-0.5'
-                        }`}
+                        className={toggleThumbClass(prefs.owner.withDriverOffering)}
                       />
                     </button>
                   </div>
