@@ -5,37 +5,6 @@ import { Car, ShieldCheck, Eye, EyeClosed } from "lucide-react";
 import { useAuth } from "../../context/authShared";
 
 type LoginMode = "rent" | "list";
-type DemoAccount = {
-  label: string;
-  hint: string;
-  email: string;
-  password: string;
-  mode: LoginMode;
-};
-
-const DEMO_ACCOUNTS: DemoAccount[] = [
-  {
-    label: "Admin demo",
-    hint: "Moderation and platform health",
-    email: "admin@roadeo.ca",
-    password: "password123",
-    mode: "rent",
-  },
-  {
-    label: "Owner demo",
-    hint: "Listings and booking requests",
-    email: "sarah@example.com",
-    password: "password123",
-    mode: "list",
-  },
-  {
-    label: "Renter demo",
-    hint: "Search, request, and message",
-    email: "alex@example.com",
-    password: "password123",
-    mode: "rent",
-  },
-];
 
 function modeFromQuery(value: string | null): LoginMode {
   return value === "list" ? "list" : "rent";
@@ -76,13 +45,6 @@ export function LoginPage() {
     const nextParams = new URLSearchParams(searchParams);
     nextParams.set("mode", mode);
     setSearchParams(nextParams, { replace: true });
-  };
-
-  const fillDemoAccount = (account: DemoAccount) => {
-    setEmail(account.email);
-    setPassword(account.password);
-    setError("");
-    onModeSelect(account.mode);
   };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -173,35 +135,6 @@ export function LoginPage() {
                 ? "Access your account to browse and request trips."
                 : "Access your account to manage listings and booking requests."}
             </p>
-          </div>
-
-          <div className="mb-6 rounded-2xl border border-[#2C2F33]/10 bg-[#FFF7EF] p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="text-sm font-semibold text-[#121417]">Quick demo access</p>
-                <p className="mt-1 text-xs text-[#2C2F33]/72">
-                  One tap fills a seeded account and the correct demo password.
-                </p>
-              </div>
-              <p className="text-xs font-medium text-[#D85C2F]">Password: password123</p>
-            </div>
-
-            <div className="mt-4 grid gap-3 sm:grid-cols-3">
-              {DEMO_ACCOUNTS.map((account) => (
-                <button
-                  key={account.label}
-                  type="button"
-                  onClick={() => fillDemoAccount(account)}
-                  className="group rounded-2xl border border-[#2C2F33]/10 bg-white/70 px-4 py-3 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-[#D85C2F]/45 hover:bg-white hover:shadow-[0_12px_28px_rgba(18,20,23,0.08)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D85C2F]/40"
-                >
-                  <p className="text-sm font-semibold text-[#121417] transition-colors group-hover:text-[#D85C2F]">
-                    {account.label}
-                  </p>
-                  <p className="mt-1 text-xs text-[#2C2F33]/70">{account.hint}</p>
-                  <p className="mt-2 text-xs text-[#2C2F33]/55">{account.email}</p>
-                </button>
-              ))}
-            </div>
           </div>
 
           <form noValidate onSubmit={handleSubmit} className="space-y-4">

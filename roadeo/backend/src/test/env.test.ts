@@ -32,6 +32,7 @@ describe('env config', () => {
     expect(env.SMTP_FROM).toBe('noreply@roadeo.ca');
     expect(env.FRONTEND_URL).toBe('http://localhost:5173');
     expect(env.LLM_API_KEY).toBeUndefined();
+    expect(env.LLM_MODEL).toBeUndefined();
   });
 
   it('preserves explicitly provided optional env values', async () => {
@@ -44,6 +45,7 @@ describe('env config', () => {
       SMTP_FROM: 'mailer@roadeo.ca',
       FRONTEND_URL: 'http://localhost:4173',
       LLM_API_KEY: 'llm-key',
+      LLM_MODEL: 'provider-model-id',
       SMTP_HOST: 'smtp.example.com',
       SMTP_USER: 'smtp-user',
       SMTP_PASS: 'smtp-pass',
@@ -58,6 +60,7 @@ describe('env config', () => {
     expect(env.SMTP_FROM).toBe('mailer@roadeo.ca');
     expect(env.FRONTEND_URL).toBe('http://localhost:4173');
     expect(env.LLM_API_KEY).toBe('llm-key');
+    expect(env.LLM_MODEL).toBe('provider-model-id');
     expect(env.SMTP_HOST).toBe('smtp.example.com');
     expect(env.SMTP_USER).toBe('smtp-user');
     expect(env.SMTP_PASS).toBe('smtp-pass');

@@ -188,26 +188,14 @@ describe("LoginPage", () => {
     expect(toastError).toHaveBeenCalledWith("Invalid email or password");
   });
 
-  it("fills the seeded demo credentials with one tap", async () => {
+  it("switches helper copy when owner mode is selected from the segmented control", async () => {
     const user = userEvent.setup();
     renderLoginPage("/login?mode=rent");
 
-    await user.click(screen.getByRole("button", { name: /Admin demo/i }));
-
-    expect(screen.getByLabelText("Email")).toHaveValue("admin@roadeo.ca");
-    expect(screen.getByLabelText("Password")).toHaveValue("password123");
-  });
-
-  it("switches to owner mode when the owner demo account is selected", async () => {
-    const user = userEvent.setup();
-    renderLoginPage("/login?mode=rent");
-
-    await user.click(screen.getByRole("button", { name: /Owner demo/i }));
+    await user.click(screen.getByRole("button", { name: "List a car" }));
 
     expect(
       screen.getByText("Access your account to manage listings and booking requests."),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText("Email")).toHaveValue("sarah@example.com");
-    expect(screen.getByLabelText("Password")).toHaveValue("password123");
   });
 });

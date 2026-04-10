@@ -8,7 +8,6 @@ roadeo-backend-implementation.md
 *.toc
 
 # Local-only directories
-.claude/
 project info/
 
 # Environment files with secrets

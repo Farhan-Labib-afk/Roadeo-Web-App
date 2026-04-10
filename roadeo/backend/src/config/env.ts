@@ -8,6 +8,7 @@
     DATABASE_URL: z.string().min(1, 'DATABASE_URL is required. Example: postgres://user:pass@localhost:5432/roadeo'),
     JWT_SECRET: z.string().min(16, 'JWT_SECRET must be at least 16 characters for security'),
     LLM_API_KEY: z.string().optional(),
+    LLM_MODEL: z.string().optional(),
     NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
     CORS_ORIGIN: z.string().default('http://localhost:5173'),
     SMTP_HOST: z.string().optional(), // [STUDENT FEATURE] SMTP config for verification emails — optional, skips sending if unset

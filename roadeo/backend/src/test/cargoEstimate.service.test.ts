@@ -5,6 +5,7 @@ const { mockCreate, mockAnthropic, mockEnv, mockInferCargoSpecsFromCar } = vi.ho
   mockAnthropic: vi.fn(),
   mockEnv: {
     LLM_API_KEY: 'test-llm-key' as string | undefined,
+    LLM_MODEL: 'provider-model-id' as string | undefined,
   },
   mockInferCargoSpecsFromCar: vi.fn(),
 }));
@@ -58,6 +59,7 @@ const fallbackSpecs = {
 beforeEach(() => {
   vi.clearAllMocks();
   mockEnv.LLM_API_KEY = 'test-llm-key';
+  mockEnv.LLM_MODEL = 'provider-model-id';
   mockInferCargoSpecsFromCar.mockReturnValue(fallbackSpecs);
 });
 

@@ -29,13 +29,14 @@ services:
       NODE_ENV: ${NODE_ENV:-development}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:4173}
       LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
       # [STUDENT FEATURE] SMTP credentials for sending verification emails
-      SMTP_HOST: smtp.gmail.com
-      SMTP_PORT: "587"
-      SMTP_USER: mdwahid989@gmail.com
-      SMTP_PASS: bfatbajgfvcwecle
-      SMTP_FROM: mdwahid989@gmail.com
-      FRONTEND_URL: http://localhost:4173
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-noreply@roadeo.ca}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:4173}
     depends_on:
       postgres:
         condition: service_healthy
