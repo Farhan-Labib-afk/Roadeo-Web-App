@@ -12,11 +12,31 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash TEXT NOT NULL,
   name TEXT NOT NULL,
   role TEXT NOT NULL,
+  account_status TEXT NOT NULL DEFAULT 'active',
+  account_status_reason TEXT NOT NULL DEFAULT '',
   phone TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 
-  CONSTRAINT chk_users_role CHECK (role IN ('renter', 'rentee', 'admin'))
+  CONSTRAINT chk_users_role CHECK (role IN ('renter', 'rentee', 'admin')),
+  CONSTRAINT chk_users_account_status CHECK (account_status IN ('active', 'suspended'))
 );
+
+ALTER TABLE users
+  ADD COLUMN IF NOT EXISTS account_status TEXT NOT NULL DEFAULT 'active',
+  ADD COLUMN IF NOT EXISTS account_status_reason TEXT NOT NULL DEFAULT '';
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conname = 'chk_users_account_status'
+  ) THEN
+    ALTER TABLE users
+      ADD CONSTRAINT chk_users_account_status
+      CHECK (account_status IN ('active', 'suspended'));
+  END IF;
+END $$;
 
 -- 2. User profiles (extends users with location + verification)
 CREATE TABLE IF NOT EXISTS user_profiles (
@@ -91,6 +111,9 @@ CREATE TABLE IF NOT EXISTS cars (
   seats_fold_flat BOOLEAN NOT NULL DEFAULT false,
   description TEXT NOT NULL,
   available BOOLEAN NOT NULL DEFAULT true,
+  admin_status TEXT NOT NULL DEFAULT 'approved',
+  admin_status_reason TEXT NOT NULL DEFAULT '',
+  featured_by_admin BOOLEAN NOT NULL DEFAULT false,
   deleted_at TIMESTAMPTZ,
   features JSONB NOT NULL DEFAULT '[]'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -100,8 +123,27 @@ CREATE TABLE IF NOT EXISTS cars (
   CONSTRAINT chk_cars_price CHECK (price_per_day > 0),
   CONSTRAINT chk_cars_seats CHECK (seats >= 1 AND seats <= 12),
   CONSTRAINT chk_cars_transmission CHECK (transmission IN ('automatic', 'manual')),
-  CONSTRAINT chk_cars_fuel CHECK (fuel_type IN ('petrol', 'diesel', 'electric', 'hybrid'))
+  CONSTRAINT chk_cars_fuel CHECK (fuel_type IN ('petrol', 'diesel', 'electric', 'hybrid')),
+  CONSTRAINT chk_cars_admin_status CHECK (admin_status IN ('approved', 'review', 'hidden'))
 );
+
+ALTER TABLE cars
+  ADD COLUMN IF NOT EXISTS admin_status TEXT NOT NULL DEFAULT 'approved',
+  ADD COLUMN IF NOT EXISTS admin_status_reason TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS featured_by_admin BOOLEAN NOT NULL DEFAULT false;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conname = 'chk_cars_admin_status'
+  ) THEN
+    ALTER TABLE cars
+      ADD CONSTRAINT chk_cars_admin_status
+      CHECK (admin_status IN ('approved', 'review', 'hidden'));
+  END IF;
+END $$;
 
 -- 5. Bookings
 CREATE TABLE IF NOT EXISTS bookings (

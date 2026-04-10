@@ -129,6 +129,7 @@ export function deriveInventoryTraits(car: {
   pricePerDay: string | number;
   seats: number;
   driverOption: string | null;
+  featuredByAdmin?: boolean;
 }, ownerData?: {
   ratingAvg: string | number | null;
   ratingCount: number | null;
@@ -167,6 +168,7 @@ export function deriveInventoryTraits(car: {
     carType,
     zoneBadge,
     badges: [
+      ...(car.featuredByAdmin ? ['Featured by Roadeo'] : []),
       `${includedKmPerDay} km/day included`,
       zoneBadge,
       driverBadge,
@@ -186,6 +188,7 @@ export function enrichInventoryItem(car: {
   pricePerDay: string | number;
   seats: number;
   driverOption: string | null;
+  featuredByAdmin?: boolean;
   imageUrl: string;
   location: string;
   city: string;
@@ -286,6 +289,8 @@ export async function searchInventory(filters: InventorySearchFilters) {
   const conditions = [
     sql`${cars.deletedAt} IS NULL`,
     eq(cars.available, true),
+    eq(cars.adminStatus, 'approved'),
+    eq(users.accountStatus, 'active'),
   ];
 
   const trimmedCity = filters.city?.trim();
@@ -402,10 +407,15 @@ export async function getInventoryDetail(carId: string) {
     .from(cars)
     .innerJoin(users, eq(cars.ownerId, users.id))
     .leftJoin(userProfiles, eq(cars.ownerId, userProfiles.userId))
-    .where(eq(cars.id, carId))
+    .where(and(eq(cars.id, carId), eq(users.accountStatus, 'active')))
     .limit(1);
 
-  if (result.length === 0 || !result[0].car.available || result[0].car.deletedAt !== null) {
+  if (
+    result.length === 0 ||
+    !result[0].car.available ||
+    result[0].car.deletedAt !== null ||
+    result[0].car.adminStatus !== 'approved'
+  ) {
     throw new AppError(404, 'NOT_FOUND', 'Car listing not found');
   }
 

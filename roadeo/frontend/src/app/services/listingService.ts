@@ -162,6 +162,14 @@ function normalizeCar(value: unknown): Car {
     seatsFoldFlat: readBoolean(record.seatsFoldFlat, "car.seatsFoldFlat"),
     description: readString(record.description, "car.description"),
     available: readBoolean(record.available, "car.available"),
+    adminStatus:
+      record.adminStatus === "approved" ||
+      record.adminStatus === "review" ||
+      record.adminStatus === "hidden"
+        ? record.adminStatus
+        : undefined,
+    adminStatusReason: readOptionalString(record.adminStatusReason),
+    featuredByAdmin: typeof record.featuredByAdmin === "boolean" ? record.featuredByAdmin : undefined,
     features: Array.isArray(record.features)
       ? record.features.filter((item): item is string => typeof item === "string")
       : [],

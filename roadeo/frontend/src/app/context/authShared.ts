@@ -1,6 +1,8 @@
 import { createContext, useContext } from "react";
 import type { User, UserRole } from "../types";
 
+type RegisterRole = Exclude<UserRole, "admin">;
+
 export type AuthActionResult = {
   success: boolean;
   error?: string;
@@ -10,7 +12,7 @@ export type RegisterData = {
   email: string;
   password: string;
   name: string;
-  role: UserRole;
+  role: RegisterRole;
   phone?: string;
 };
 

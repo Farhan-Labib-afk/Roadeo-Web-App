@@ -10,7 +10,9 @@ type Props = {
 };
 
 function roleDashboard(role: string): string {
-  return role === 'renter' ? '/renter/dashboard' : '/rentee/dashboard';
+  if (role === 'renter') return '/renter/dashboard';
+  if (role === 'admin') return '/admin/dashboard';
+  return '/rentee/dashboard';
 }
 
 /**
@@ -65,4 +67,8 @@ export function RenteeGuard({ children }: { children: ReactNode }) {
 
 export function AuthGuard({ children }: { children: ReactNode }) {
   return <ProtectedRoute>{children}</ProtectedRoute>;
+}
+
+export function AdminGuard({ children }: { children: ReactNode }) {
+  return <ProtectedRoute requiredRole="admin">{children}</ProtectedRoute>;
 }

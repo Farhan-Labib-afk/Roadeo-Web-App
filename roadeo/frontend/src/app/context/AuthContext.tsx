@@ -58,7 +58,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       if (!mountedRef.current) return;
 
-      if (error instanceof AuthServiceError && error.status === 401) {
+      if (
+        error instanceof AuthServiceError &&
+        (error.status === 401 || error.code === 'ACCOUNT_SUSPENDED')
+      ) {
         clearAuthToken();
         clearCachedAuthUser();
         setUser(null);

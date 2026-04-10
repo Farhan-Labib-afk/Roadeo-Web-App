@@ -1,5 +1,5 @@
 import type { Request, Response, NextFunction } from 'express';
-import { verifyToken } from '../services/auth.service.js';
+import { getAuthUserAccess, verifyToken } from '../services/auth.service.js';
 import { AppError } from './errorHandler.js';
 import type { UserRole } from '../types/index.js';
 
@@ -12,20 +12,28 @@ import type { UserRole } from '../types/index.js';
  * JWT verification errors (expired, invalid) are caught by the global error handler.
  */
 export function authenticate(req: Request, _res: Response, next: NextFunction): void {
-  const authHeader = req.headers.authorization;
+  try {
+    const authHeader = req.headers.authorization;
 
-  if (!authHeader) {
-    throw new AppError(401, 'TOKEN_MISSING', 'Authentication required. Please log in');
+    if (!authHeader) {
+      throw new AppError(401, 'TOKEN_MISSING', 'Authentication required. Please log in');
+    }
+
+    const [scheme, token, ...rest] = authHeader.trim().split(/\s+/);
+    if (scheme !== 'Bearer' || !token || rest.length > 0) {
+      throw new AppError(401, 'TOKEN_INVALID', 'Invalid authentication token. Please log in again');
+    }
+
+    const payload = verifyToken(token);
+    void getAuthUserAccess(payload.userId)
+      .then((access) => {
+        req.user = access;
+        next();
+      })
+      .catch(next);
+  } catch (error) {
+    next(error);
   }
-
-  const [scheme, token, ...rest] = authHeader.trim().split(/\s+/);
-  if (scheme !== 'Bearer' || !token || rest.length > 0) {
-    throw new AppError(401, 'TOKEN_INVALID', 'Invalid authentication token. Please log in again');
-  }
-
-  const payload = verifyToken(token);
-  req.user = payload;
-  next();
 }
 
 /**

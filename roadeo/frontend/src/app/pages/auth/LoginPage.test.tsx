@@ -59,6 +59,7 @@ function renderLoginPage(initialEntry = "/login?mode=rent") {
       { path: "/login", element: <LoginPage /> },
       { path: "/rentee/dashboard", element: <div>Rentee Dashboard</div> },
       { path: "/renter/dashboard", element: <div>Renter Dashboard</div> },
+      { path: "/admin/dashboard", element: <div>Admin Dashboard</div> },
     ],
     { initialEntries: [initialEntry] },
   );
@@ -149,6 +150,26 @@ describe("LoginPage", () => {
     expect(loginWithBackendMock).toHaveBeenCalledWith("rentee@example.com", "password123");
     expect(toastSuccess).toHaveBeenCalledWith("Signed in successfully");
     expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("redirects admin users to the admin dashboard after sign in", async () => {
+    const user = userEvent.setup();
+    renderLoginPage("/login?mode=rent");
+
+    loginWithBackendMock.mockResolvedValue({
+      id: "admin_login_test",
+      email: "admin@roadeo.ca",
+      name: "Admin User",
+      role: "admin",
+      createdAt: "2026-03-22T10:00:00Z",
+    });
+
+    await user.type(screen.getByLabelText("Email"), "admin@roadeo.ca");
+    await user.type(screen.getByLabelText("Password"), "password123");
+    await user.click(screen.getByRole("button", { name: "Sign In" }));
+
+    expect(await screen.findByText("Admin Dashboard")).toBeInTheDocument();
+    expect(toastSuccess).toHaveBeenCalledWith("Signed in successfully");
   });
 
   it("renders backend auth failures in the existing inline error area", async () => {

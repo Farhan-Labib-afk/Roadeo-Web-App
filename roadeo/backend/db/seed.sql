@@ -191,6 +191,22 @@ INSERT INTO cars (id, owner_id, owner_name_snapshot, make, model, year, image_ur
     true, '["8 Seats", "AWD", "Large Cargo Space", "Parking Assist"]', '2026-02-02T14:55:00Z')
 ON CONFLICT (id) DO NOTHING;
 
+UPDATE cars
+SET featured_by_admin = true
+WHERE id IN ('car_4', 'car_10');
+
+UPDATE cars
+SET
+  admin_status = 'review',
+  admin_status_reason = 'Waiting on refreshed interior photos before the listing can go live again.'
+WHERE id = 'car_6';
+
+UPDATE cars
+SET
+  admin_status = 'hidden',
+  admin_status_reason = 'Temporarily hidden while vehicle coverage details are reviewed.'
+WHERE id = 'car_16';
+
 -- ============================================================
 -- Bookings (various states for demo)
 -- ============================================================
