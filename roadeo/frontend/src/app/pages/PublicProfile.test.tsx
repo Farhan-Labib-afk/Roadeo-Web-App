@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { PublicProfile } from "./PublicProfile";
 
@@ -11,7 +11,7 @@ const mockUseParams = vi.fn();
 vi.mock("react-router", () => ({
   useNavigate: () => mockNavigate,
   useParams: () => mockUseParams(),
-  Link: ({ children }: any) => <div>{children}</div>,
+  Link: ({ children }: {children: React.ReactNode}) => <div>{children}</div>,
 }));
 
 vi.mock("../context/authShared", () => ({
@@ -21,7 +21,7 @@ vi.mock("../context/authShared", () => ({
 const mockUseQuery = vi.fn();
 
 vi.mock("@tanstack/react-query", () => ({
-  useQuery: (args: any) => mockUseQuery(args),
+  useQuery: (args: unknown) => mockUseQuery(args),
 }));
 
 // ---------------- TESTS ----------------
