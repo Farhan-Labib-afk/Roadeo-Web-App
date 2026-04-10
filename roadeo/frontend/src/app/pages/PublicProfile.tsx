@@ -1,5 +1,5 @@
 import { useParams, Link, useNavigate } from 'react-router';
-import { useEffect, useMemo } from 'react';
+import { useEffect } from 'react';
 import {
   ArrowLeft,
   CalendarRange,
@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { fetchPublicProfile } from '../services/profileService';
-import { fetchUserReviews, type UserReviewsResponse } from '../services/reviewService';
+import { fetchUserReviews } from '../services/reviewService';
 import { useAuth } from '../context/authShared';
 
 function formatMemberSince(iso: string): string {
@@ -82,14 +82,13 @@ export function PublicProfile() {
   const profile = profileQuery.data;
   const reviews = reviewsQuery.data;
 
-  const initials = useMemo(() => {
-    if (!profile?.name) return '?';
-    return profile.name
-      .split(' ')
-      .slice(0, 2)
-      .map((w) => w[0]?.toUpperCase() ?? '')
-      .join('');
-  }, [profile?.name]);
+  const initials = profile?.name
+    ? profile.name
+        .split(' ')
+        .slice(0, 2)
+        .map((word) => word[0]?.toUpperCase() ?? '')
+        .join('')
+    : '?';
 
   if (!id) {
     return (
