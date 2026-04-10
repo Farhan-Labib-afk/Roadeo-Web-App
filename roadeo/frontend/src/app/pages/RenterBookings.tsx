@@ -195,7 +195,9 @@ export function RenterBookings() {
     },
     enabled: !!user,
   });
-  const bookings = ownerBookingsQuery.data ?? [];
+  
+  const bookings = useMemo(() => ownerBookingsQuery.data ?? [], [ownerBookingsQuery.data]);
+  
   const cars = useMemo(
     () =>
       bookings
@@ -205,7 +207,6 @@ export function RenterBookings() {
   );
   const isLoading = ownerBookingsQuery.isLoading;
   const errorMessage = ownerBookingsQuery.isError ? 'Could not load booking requests right now.' : null;
-
   useEffect(() => {
     if (!isAuthReady) return;
     if (!user) navigate('/login?mode=list');
