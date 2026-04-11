@@ -31,6 +31,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu';
+import { ToggleSwitch } from '../components/ui/toggle-switch';
 import { useAuth } from '../context/authShared';
 import { toast } from 'sonner';
 import {
@@ -333,18 +334,6 @@ export function UnifiedProfile() {
     if (!prefs) return;
     prefsMutation.mutate({ notificationsEnabled: !prefs.notificationsEnabled });
   };
-
-  const toggleTrackClass = (enabled: boolean) =>
-    `relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border p-[2px] transition-colors duration-200 ${
-      enabled
-        ? 'border-[#D85C2F]/40 bg-[#D85C2F]'
-        : 'border-[#2C2F33]/12 bg-[#2C2F33]/18'
-    }`;
-
-  const toggleThumbClass = (enabled: boolean) =>
-    `absolute left-[2px] top-1/2 h-[22px] w-[22px] -translate-y-1/2 rounded-full bg-white shadow-[0_2px_8px_rgba(18,20,23,0.16)] transition-transform duration-200 ${
-      enabled ? 'translate-x-[22px] -translate-y-1/2' : 'translate-x-0 -translate-y-1/2'
-    }`;
 
   if (!user) return null;
 
@@ -787,16 +776,11 @@ export function UnifiedProfile() {
                       <p className="text-xs text-[#2C2F33]/60">Receive booking and message alerts</p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleToggleNotifications}
-                    aria-pressed={prefs.notificationsEnabled}
-                    className={toggleTrackClass(prefs.notificationsEnabled)}
-                  >
-                    <span
-                      className={toggleThumbClass(prefs.notificationsEnabled)}
-                    />
-                  </button>
+                  <ToggleSwitch
+                    checked={prefs.notificationsEnabled}
+                    onCheckedChange={() => handleToggleNotifications()}
+                    ariaLabel="Toggle notifications"
+                  />
                 </div>
               </div>
 
@@ -878,16 +862,15 @@ export function UnifiedProfile() {
                       <p className="text-sm font-medium">Offer driver option</p>
                       <p className="text-xs text-[#2C2F33]/60">Allow renters to book with a driver</p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleUpdateOwnerPrefs({ withDriverOffering: !prefs.owner.withDriverOffering })}
-                      aria-pressed={prefs.owner.withDriverOffering}
-                      className={toggleTrackClass(prefs.owner.withDriverOffering)}
-                    >
-                      <span
-                        className={toggleThumbClass(prefs.owner.withDriverOffering)}
-                      />
-                    </button>
+                    <ToggleSwitch
+                      checked={prefs.owner.withDriverOffering}
+                      onCheckedChange={() =>
+                        handleUpdateOwnerPrefs({
+                          withDriverOffering: !prefs.owner.withDriverOffering,
+                        })
+                      }
+                      ariaLabel="Toggle driver offering"
+                    />
                   </div>
                 </div>
               </div>

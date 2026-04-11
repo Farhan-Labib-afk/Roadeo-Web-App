@@ -3,6 +3,7 @@ import { StrictMode, useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AUTH_TOKEN_STORAGE_KEY,
+  AUTH_USER_STORAGE_KEY,
   writeCachedAuthUser,
 } from "../services/authStorage";
 import { AuthProvider } from "./AuthContext";
@@ -223,6 +224,45 @@ describe("AuthProvider", () => {
     expect(screen.getByTestId("user-email")).toHaveTextContent("none");
   });
 
+  it("clears stale local auth state when a login attempt fails", async () => {
+    renderAuthProvider();
+
+    localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, "stale-login-token");
+    writeCachedAuthUser({
+      id: "user_cached_login",
+      email: "cached-login@example.com",
+      name: "Cached Login User",
+      role: "renter",
+      createdAt: "2026-04-08T10:00:00Z",
+    });
+    loginWithBackendMock.mockRejectedValue(
+      new MockAuthServiceError("Invalid email or password", 401, "INVALID_CREDENTIALS"),
+    );
+
+    await act(async () => {
+      await latestAuth!.login("cached-login@example.com", "wrong-password");
+    });
+
+    expect(localStorage.getItem(AUTH_TOKEN_STORAGE_KEY)).toBeNull();
+    expect(localStorage.getItem(AUTH_USER_STORAGE_KEY)).toBeNull();
+    expect(screen.getByTestId("authenticated")).toHaveTextContent("no");
+  });
+
+  it("surfaces unexpected login errors instead of collapsing them into a generic fallback", async () => {
+    renderAuthProvider();
+
+    loginWithBackendMock.mockRejectedValue(new Error("Temporary network issue"));
+
+    let result: Awaited<ReturnType<AuthContextType["login"]>> | undefined;
+
+    await act(async () => {
+      result = await latestAuth!.login("rentee@example.com", "password123");
+    });
+
+    expect(result).toEqual({ success: false, error: "Temporary network issue" });
+    expect(screen.getByTestId("authenticated")).toHaveTextContent("no");
+  });
+
   it("registers successfully without auto-login or token persistence", async () => {
     renderAuthProvider();
 
@@ -290,9 +330,9 @@ describe("AuthProvider", () => {
 
     await waitFor(() => {
       expect(fetchCurrentUserMock).toHaveBeenCalledWith({ token: "sync-token" });
+      expect(screen.getByTestId("authenticated")).toHaveTextContent("yes");
     });
 
-    expect(screen.getByTestId("authenticated")).toHaveTextContent("yes");
     expect(screen.getByTestId("user-role")).toHaveTextContent("renter");
   });
 });

@@ -195,9 +195,7 @@ export function RenterBookings() {
     },
     enabled: !!user,
   });
-  
   const bookings = useMemo(() => ownerBookingsQuery.data ?? [], [ownerBookingsQuery.data]);
-  
   const cars = useMemo(
     () =>
       bookings

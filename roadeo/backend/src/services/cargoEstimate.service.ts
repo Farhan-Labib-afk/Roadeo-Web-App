@@ -73,22 +73,28 @@ const cargoInterpretationSchema = z.object({
 });
 
 /**
- * Use Claude to estimate real-world cargo dimensions for a specific vehicle.
+ * Use the configured LLM to estimate real-world cargo dimensions for a specific vehicle.
  * Falls back to rule-based estimates on failure but always tells the caller why.
  */
 export async function estimateCargoDimensions(input: EstimateInput): Promise<CargoEstimateResult> {
   const vehicleLabel = `${input.year} ${input.make} ${input.model}`;
+  const llmModel = env.LLM_MODEL?.trim();
 
   if (!env.LLM_API_KEY) {
     const fallback = inferCargoSpecsFromCar(input);
     return { ...fallback, source: 'fallback', fallbackReason: 'LLM_API_KEY is not configured', vehicleLabel };
   }
 
+  if (!llmModel) {
+    const fallback = inferCargoSpecsFromCar(input);
+    return { ...fallback, source: 'fallback', fallbackReason: 'LLM_MODEL is not configured', vehicleLabel };
+  }
+
   try {
     const client = new Anthropic({ apiKey: env.LLM_API_KEY });
 
     const response = await client.messages.create({
-      model: 'claude-haiku-4-5-20251001',
+      model: llmModel,
       max_tokens: 300,
       messages: [
         {
@@ -131,21 +137,31 @@ Use real manufacturer specs or close approximations. All numbers must be integer
 }
 
 /**
- * Use Claude to estimate which standard features a vehicle typically includes.
+ * Use the configured LLM to estimate which standard features a vehicle typically includes.
  * Falls back to year-based defaults on failure but always tells the caller why.
  */
 export async function estimateFeatures(input: EstimateInput): Promise<FeaturesEstimateResult> {
   const vehicleLabel = `${input.year} ${input.make} ${input.model}`;
+  const llmModel = env.LLM_MODEL?.trim();
 
   if (!env.LLM_API_KEY) {
     return { features: getDefaultFeatures(input.year), source: 'fallback', fallbackReason: 'LLM_API_KEY is not configured', vehicleLabel };
+  }
+
+  if (!llmModel) {
+    return {
+      features: getDefaultFeatures(input.year),
+      source: 'fallback',
+      fallbackReason: 'LLM_MODEL is not configured',
+      vehicleLabel,
+    };
   }
 
   try {
     const client = new Anthropic({ apiKey: env.LLM_API_KEY });
 
     const response = await client.messages.create({
-      model: 'claude-haiku-4-5-20251001',
+      model: llmModel,
       max_tokens: 300,
       messages: [
         {
@@ -192,6 +208,7 @@ export async function interpretCargoSearchPrompt(
   input: { prompt: string },
 ): Promise<CargoSearchInterpretationResult> {
   const prompt = input.prompt.trim();
+  const llmModel = env.LLM_MODEL?.trim();
 
   if (!prompt) {
     return invalidCargoInterpretation(
@@ -205,11 +222,15 @@ export async function interpretCargoSearchPrompt(
     return fallbackCargoInterpretation(prompt, 'LLM_API_KEY is not configured');
   }
 
+  if (!llmModel) {
+    return fallbackCargoInterpretation(prompt, 'LLM_MODEL is not configured');
+  }
+
   try {
     const client = new Anthropic({ apiKey: env.LLM_API_KEY });
 
     const response = await client.messages.create({
-      model: 'claude-haiku-4-5-20251001',
+      model: llmModel,
       max_tokens: 350,
       messages: [
         {

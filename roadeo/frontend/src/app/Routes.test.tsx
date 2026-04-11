@@ -66,6 +66,9 @@ vi.mock("./pages/CarSearch", () => ({
 vi.mock("./pages/TripDetailsFilters", () => ({
   TripDetailsFilters: () => <div>TripDetailsFilters</div>,
 }));
+vi.mock("./pages/CargoQuiz", () => ({
+  CargoQuiz: () => <div>CargoQuiz</div>,
+}));
 vi.mock("./pages/CarDetails", () => ({
   CarDetails: () => <div>CarDetails</div>,
 }));
@@ -221,6 +224,7 @@ describe("routes", () => {
     const children = getChildren(routes);
 
     expect(getRouteByPath(children, "rentee/dashboard")).toBeDefined();
+    expect(getRouteByPath(children, "rentee/cargo-quiz")).toBeDefined();
     expect(getRouteByPath(children, "rentee/trip-details")).toBeDefined();
     expect(getRouteByPath(children, "rentee/search")).toBeDefined();
     expect(getRouteByPath(children, "rentee/car/:id")).toBeDefined();
@@ -258,7 +262,7 @@ describe("routes", () => {
     const { routes } = await loadRoutesModule();
     const children = getChildren(routes);
 
-    expect(children).toHaveLength(30);
+    expect(children).toHaveLength(31);
   });
 
   it("wraps login with a guest route element", async () => {
